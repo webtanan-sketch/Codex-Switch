@@ -1,5 +1,27 @@
 # Validation record
 
+## Local Windows update 0.1.8
+
+- The official Codex 0.174.0 CLI renewed a synthetic file-backed session and saved the replacement credentials against a loopback test service. Separate quota checks for two synthetic accounts used only access tokens and made no refresh requests. The same quota checks handled expired access without a network request and classified an explicit unsupported-region response. [Codex 0.174.0](https://github.com/openai/codex/releases/tag/rust-v0.174.0)
+- The Windows suite passed 69 Rust tests, including preservation of a refreshed account changed outside the app and recovery of a stale main copy from the isolated home. All 8 JavaScript unit tests passed.
+- Moli verified the Persian and English dashboard, day-log access, the regional pause, and the session action opening VS Code for the intended profile. A quota timeout offered no sign-in action.
+
+## Local Windows update 0.1.7
+
+- Compared the published Codex 0.172.0 App Server quota schema with the 0.171.0 schema. Quota reads still use `account/rateLimits/read`. Individual spend-limit details are optional, and their reset time invalidates the cached reading. [Codex 0.172.0 quota schema](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/app-server-protocol/schema/json/v2/GetAccountRateLimitsResponse.json)
+- Windows tests verified that a disabled profile retains its position, cannot be selected or polled, and can be enabled again. Disabling the current profile preserves the current Codex login.
+- All 65 Rust and 8 JavaScript tests passed. Moli verified the Persian and English dashboard, account controls, and individual spend-limit display.
+
+## Local Windows update 0.1.6
+
+Validated on Windows x64 on 2026-11-20.
+
+- Account usage, workspace matching, and earned-reset details passed through the official Codex App Server with two synthetic accounts and a local test service. Tested with the 0.171.0 stable CLI and the 0.171.0-alpha.13 CLI bundled with the installed VS Code extension. [Codex 0.171.0](https://github.com/openai/codex/releases/tag/rust-v0.171.0)
+- The installed desktop app opened and automatically switched to the eligible test account in priority order. The background read fetched the reset-credit count. The detailed read fetched the credit list.
+- An isolated VS Code window opened through the launcher. VS Code reported the installed companion at 0.1.6.
+- All 63 Rust and 8 JavaScript tests passed. Formatting, Clippy, TypeScript, the source credential scan, and the Persian and English Moli checks passed.
+- The NSIS update preserved eight encrypted profiles and the saved settings and SMS key. The installed executable matched the release build after accounting for Tauri's NSIS marker. Checksums were verified for the installer, standalone executable, and VSIX.
+- Account switching and SMS were tested with synthetic data and local test services.
 
 ## Release acceptance - 0.1.3
 

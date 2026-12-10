@@ -10,9 +10,9 @@ A Windows desktop account manager with a VS Code companion. Save your ChatGPT si
 
 </div>
 
-**[Project page](https://webtanan-sketch.github.io/Codex-Switch/) · [Download Windows installer](https://github.com/webtanan-sketch/Codex-Switch/releases/download/v0.1.3/codex-account-manager-0.1.3-x64-setup.exe) · [Standalone EXE](https://github.com/webtanan-sketch/Codex-Switch/releases/download/v0.1.3/codex-account-manager-0.1.3.exe) · [VS Code companion](https://github.com/webtanan-sketch/Codex-Switch/releases/download/v0.1.3/codex-account-manager-0.1.3.vsix) · [Release details and SHA-256](https://github.com/webtanan-sketch/Codex-Switch/releases/tag/v0.1.3)**
+**[Project page](https://webtanan-sketch.github.io/Codex-Switch/) · [Download Windows installer](https://github.com/webtanan-sketch/Codex-Switch/releases/download/v0.1.8/codex-account-manager-0.1.8-x64-setup.exe) · [Standalone EXE](https://github.com/webtanan-sketch/Codex-Switch/releases/download/v0.1.8/codex-account-manager-0.1.8.exe) · [VS Code companion](https://github.com/webtanan-sketch/Codex-Switch/releases/download/v0.1.8/codex-account-manager-0.1.8.vsix) · [Release details and SHA-256](https://github.com/webtanan-sketch/Codex-Switch/releases/tag/v0.1.8)**
 
-> **Windows release — v0.1.3.** The installer and standalone executable are unsigned, so Windows SmartScreen may warn that the publisher is unknown. Verify the SHA-256 checksums on the [release page](https://github.com/webtanan-sketch/Codex-Switch/releases/tag/v0.1.3).
+> **Windows release v0.1.8.** The installer and standalone executable are unsigned, so Windows SmartScreen may warn that the publisher is unknown. Verify the SHA-256 checksums on the [release page](https://github.com/webtanan-sketch/Codex-Switch/releases/tag/v0.1.8).
 >
 > An independent community project by Webtanan. Not affiliated with or endorsed by OpenAI or Microsoft.
 
@@ -35,16 +35,16 @@ A Windows desktop account manager with a VS Code companion. Save your ChatGPT si
 | Desktop runtime | Microsoft Edge WebView2 Runtime; the NSIS bootstrapper can install it when needed |
 | Editor | Local Microsoft Visual Studio Code with the official OpenAI Codex extension |
 | Authentication | A supported ChatGPT/Codex login and explicit file-backed credential storage |
-| Login tool | Codex CLI native `codex.exe`, available on `PATH`, found under a standard npm installation, or selected in Settings |
+| Login tool | Native `codex.exe` from the official Windows installer, `PATH`, npm, the official VS Code extension, or a path selected in Settings |
 | Companion | Install the `.vsix` built from this repository |
 
 The manager does not provide Codex access, a subscription, additional quota, or permission to use another person's account. Normal Codex login and service connectivity are still required. API-key, workload-federation, remote SSH, WSL, and dev-container profiles are outside the supported scope.
 
 ## Install and start
 
-### Windows release v0.1.3
+### Windows release v0.1.8
 
-Download the [Windows x64 installer](https://github.com/webtanan-sketch/Codex-Switch/releases/download/v0.1.3/codex-account-manager-0.1.3-x64-setup.exe), [standalone EXE](https://github.com/webtanan-sketch/Codex-Switch/releases/download/v0.1.3/codex-account-manager-0.1.3.exe), or [VS Code companion](https://github.com/webtanan-sketch/Codex-Switch/releases/download/v0.1.3/codex-account-manager-0.1.3.vsix) from the [v0.1.3 release page](https://github.com/webtanan-sketch/Codex-Switch/releases/tag/v0.1.3). Verify the SHA-256 checksum listed there before running the unsigned Windows app.
+Download the [Windows x64 installer](https://github.com/webtanan-sketch/Codex-Switch/releases/download/v0.1.8/codex-account-manager-0.1.8-x64-setup.exe), [standalone EXE](https://github.com/webtanan-sketch/Codex-Switch/releases/download/v0.1.8/codex-account-manager-0.1.8.exe), or [VS Code companion](https://github.com/webtanan-sketch/Codex-Switch/releases/download/v0.1.8/codex-account-manager-0.1.8.vsix) from the [v0.1.8 release page](https://github.com/webtanan-sketch/Codex-Switch/releases/tag/v0.1.8). Verify the SHA-256 checksum listed there before running the unsigned Windows app.
 
 1. Run the Windows NSIS installer (`*-setup.exe`). Unsigned development builds may trigger Windows SmartScreen; verify the source and checksum before installing.
 2. Start **Codex Account Manager** as your normal Windows user. Administrator access is not needed.
@@ -91,9 +91,11 @@ A global switch does not change these isolated windows. The companion's global p
 
 ## Usage limits and switching setup
 
-The active account now shows the remaining quota percentage, the window length reported by Codex, and the next reset date/countdown. A five-hour or weekly window is shown only when Codex actually reports it. Missing quota data is shown as unavailable, never as unused quota. The reset countdown is informational; it does not promise that usage is permitted after that time.
+The dashboard shows used and remaining quota for all enabled accounts, along with the window lengths and reset times reported by Codex. The per-account view also shows reported reset credits and individual spend limits. Missing quota data appears as unavailable.
 
-Quota metadata is read through the configured native `codex.exe` using the official [app-server account methods](https://developers.openai.com/codex/app-server): `account/read` with `refreshToken: false`, then `account/rateLimits/read`. The manager does not start an AI turn, log in/out, redeem reset credits, or activate an inactive saved account to inspect it. Normal credential refresh, if needed, remains the official Codex process's responsibility. Reads are cached for one minute; the panel refreshes automatically every five minutes. Account changes and late responses are checked before applying a result.
+Quota metadata comes from the official App Server method `account/rateLimits/read` in the native `codex.exe`. The quota process uses the selected account's access token in memory and starts with an empty credential store. Codex renews sessions during normal use and Codex Switch saves the newest credential for each account from the main and isolated Codex homes. If the quota view reports expired or rejected access, use **Try renewing the session in VS Code** to open that account. If Codex asks you to sign in after attempting renewal, use the account's sign-in action. [Codex App Server documentation](https://developers.openai.com/codex/app-server)
+
+The dashboard shows reset-credit counts when available. An account's usage panel shows credit details, model-specific windows, and individual spend limits when Codex reports them. An explicit unsupported-region error pauses quota checks for 15 minutes. Open the daily diagnostic logs from Recovery.
 
 If file-backed storage is not configured, **Switch account** opens an explicit setup confirmation with the target account name. Confirming backs up `config.toml`, enables file storage through the existing configuration adapter, then switches. Starting the manager or reading quota does not change this setting.
 

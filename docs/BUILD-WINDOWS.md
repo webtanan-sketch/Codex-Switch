@@ -30,7 +30,7 @@ npm run extension:package
 Outputs:
 
 - Installer: `target\release\bundle\nsis\*-setup.exe`
-- Companion: `apps\vscode-extension\codex-account-manager-0.1.0.vsix`
+- Companion: `apps\vscode-extension\codex-account-manager-<version>.vsix`
 
 Install the companion through VS Code's **Extensions: Install from VSIX…** command. It is packaged locally and is not published to Marketplace.
 

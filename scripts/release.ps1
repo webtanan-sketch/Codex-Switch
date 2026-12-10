@@ -30,11 +30,10 @@ $manifest = foreach ($artifact in $sourceFiles) {
 }
 $manifest | Set-Content -LiteralPath (Join-Path $artifactDirectory "SHA256SUMS-$version.txt") -Encoding ascii
 
-$gitCommand = Get-Command git.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source
-if (-not $gitCommand -and (Test-Path 'C:\Program Files\Git\cmd\git.exe')) {
+$gitCommand = 'git'
+if (Test-Path 'C:\Program Files\Git\cmd\git.exe') {
     $gitCommand = 'C:\Program Files\Git\cmd\git.exe'
 }
-if (-not $gitCommand) { $gitCommand = 'git' }
 $sourceCommit = (& $gitCommand rev-parse HEAD | Out-String).Trim()
 if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($sourceCommit)) {
     throw 'Could not determine the source commit.'
@@ -43,16 +42,11 @@ $buildInfo = [ordered]@{
     version = $version
     sourceCommit = $sourceCommit
     tag = $tag
-    builtAt = [DateTimeOffset]::Now.ToString('o')
+    stagedAt = [DateTimeOffset]::UtcNow.ToString('o')
     platform = 'Windows x64'
     releaseChannel = 'stable'
     signed = $false
-    rustTests = 47
-    typeScriptTests = 7
-    rustFormatting = 'passed'
-    typeCheck = 'passed'
-    sourceCredentialScan = 'passed'
-    manualAcceptance = 'maintainer-confirmed-complete'
+    validation = "https://github.com/webtanan-sketch/Codex-Switch/blob/$tag/docs/VALIDATION.md"
     sha256 = $hashes
 }
 $buildInfo | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $artifactDirectory "build-info-$version.json") -Encoding utf8

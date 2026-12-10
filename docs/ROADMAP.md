@@ -1,6 +1,6 @@
 # Delivery plan
 
-## Implemented and released in v0.1.3
+## Implemented and released in v0.1.8
 
 - Rust workspace and safe, opaque authentication adapter.
 - Windows DPAPI vault and protected managed directories.
@@ -10,11 +10,13 @@
 - Native executable discovery, isolated login and independent VS Code launch.
 - One-way, access-restricted Windows named-pipe broadcast server.
 - VS Code companion with metadata validation, reconnect, home filtering, restart/reload fallback, conflict prompt, and restart-loop prevention.
+- All-account quota dashboard, switching priority, optional automatic switching, Windows and IPPanel alerts, and per-account disabling.
+- Session recovery in VS Code, read-only quota checks, and daily diagnostic logs.
 - English/Persian documentation, automated core/protocol tests, Windows build and draft release workflows.
 
 ## Release status
 
-Maintainer-confirmed manual acceptance scenarios are complete for the v0.1.3 release. The project remains unsigned and has not received an independent security audit; these are separate hardening tasks, not pending account-switch acceptance.
+See the [validation record](VALIDATION.md) for v0.1.8 test coverage.
 - Complete independent dependency/security review and establish code signing with a verifiable publisher identity.
 
 ## Follow-up features

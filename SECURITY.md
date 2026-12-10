@@ -2,7 +2,7 @@
 
 ## Supported scope
 
-The current release is v0.1.3. The maintainer confirms that release acceptance testing is complete; the project has not received an independent security audit. Use only on a trusted Windows user account.
+The current release is v0.1.8. The validation record describes the Windows and Codex compatibility checks. The project has not received an independent security audit. Use only on a trusted Windows user account.
 
 ## Handling credentials
 
