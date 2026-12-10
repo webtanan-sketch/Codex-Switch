@@ -16,11 +16,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Arc::new(profile_vault::Dpapi),
     )?;
     let before = manager.usage_profile_id()?;
-    let exe = manager
-        .settings()?
-        .codex_path
-        .map(PathBuf::from)
-        .or_else(system::discover_codex)
+    let exe = system::resolve_codex(manager.settings()?.codex_path.as_deref())
         .ok_or("Native Codex CLI not found")?;
     let usage = manager.read_usage(&exe)?;
     println!(

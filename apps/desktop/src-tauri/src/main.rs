@@ -1,10 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod monitor;
 use account_core::{system, usage::UsageSnapshot, Manager, Profile, Settings};
-use std::{
-    collections::HashMap,
-    path::PathBuf,
-    sync::{Arc, Mutex},
-};
+use std::{collections::HashMap, path::PathBuf, sync::Arc};
 use tauri::{Emitter, Manager as _};
 use vscode_ipc::{Broadcaster, ProfileEvent};
 struct App {
@@ -12,7 +9,7 @@ struct App {
     bus: Broadcaster,
     user: PathBuf,
     ipc_ready: bool,
-    usage_cache: Mutex<Option<UsageSnapshot>>,
+    monitor: monitor::Monitor,
 }
 fn err(e: account_core::Error) -> String {
     e.to_string()
@@ -53,14 +50,9 @@ fn refresh_tray(handle: &tauri::AppHandle) -> tauri::Result<()> {
     use tauri::menu::{Menu, MenuItem};
     let app = handle.state::<App>();
     let menu = Menu::new(handle)?;
-    for p in app.manager.state().map(|s| s.profiles).unwrap_or_default() {
-        let active = app
-            .manager
-            .state()
-            .ok()
-            .and_then(|s| s.active_profile_id)
-            .as_deref()
-            == Some(&p.id);
+    let state = app.manager.state().unwrap_or_default();
+    for p in state.profiles.iter().filter(|profile| !profile.disabled) {
+        let active = state.active_profile_id.as_deref() == Some(p.id.as_str());
         menu.append(&MenuItem::with_id(
             handle,
             format!("switch:{}", p.id),
@@ -100,7 +92,16 @@ async fn switch_profile(handle: tauri::AppHandle, id: String) -> Result<(), Stri
     let copy = handle.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let app = copy.state::<App>();
-        let p = app.manager.switch(&id).map_err(err)?;
+        let started = std::time::Instant::now();
+        let result = app.manager.switch(&id);
+        account_core::audit_result(
+            &app.manager.root,
+            "switch",
+            Some(&id),
+            started.elapsed(),
+            &result,
+        );
+        let p = result.map_err(err)?;
         broadcast(&app, Some(&p), "PROFILE_CHANGED");
         let _ = refresh_tray(&copy);
         let _ = copy.emit("profiles-updated", ());
@@ -125,18 +126,25 @@ fn configure_file_storage(app: tauri::State<App>) -> Result<(), String> {
     app.manager.configure_file_storage().map_err(err)
 }
 #[tauri::command]
-fn save_settings(app: tauri::State<App>, settings: Settings) -> Result<(), String> {
-    app.manager.save_settings(settings).map_err(err)
+fn save_settings(
+    app: tauri::State<App>,
+    settings: Settings,
+    sms_api_key: Option<String>,
+    clear_sms_key: Option<bool>,
+) -> Result<(), String> {
+    let key = sms_api_key.map(zeroize::Zeroizing::new);
+    app.manager
+        .save_settings_with_sms(
+            settings,
+            key.as_deref().map(String::as_str),
+            clear_sms_key.unwrap_or(false),
+        )
+        .map_err(err)
 }
 fn open_code(app: &App, id: &str) -> Result<(), String> {
     let home = app.manager.prepare_isolated(id).map_err(err)?;
-    let exe = app
-        .manager
-        .settings()
-        .map_err(err)?
-        .vscode_path
-        .map(PathBuf::from)
-        .or_else(system::discover_vscode)
+    let settings = app.manager.settings().map_err(err)?;
+    let exe = system::resolve_vscode(settings.vscode_path.as_deref())
         .ok_or("VS Code executable was not found")?;
     let result = system::launch_vscode(&exe, &home, &app.manager.hub.join("vscode-data").join(id));
     account_core::audit(&app.manager.root, "launch", result.is_ok());
@@ -149,48 +157,148 @@ async fn open_vscode(handle: tauri::AppHandle, id: String) -> Result<(), String>
         .map_err(|_| "VS Code setup task failed".to_string())?
 }
 #[tauri::command]
-async fn read_usage(handle: tauri::AppHandle) -> Result<UsageSnapshot, String> {
+async fn read_profile_usage(
+    handle: tauri::AppHandle,
+    profile_id: String,
+) -> Result<UsageSnapshot, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let app = handle.state::<App>();
-        let profile_id = app.manager.usage_profile_id().map_err(err)?;
-        let mut cache = app
-            .usage_cache
-            .lock()
-            .map_err(|_| "Usage limits are unavailable".to_string())?;
-        if let Some(cached) = cache.as_ref().filter(|value| {
-            value.profile_id == profile_id
-                && account_core::now().saturating_sub(value.checked_at) < 60
-        }) {
-            return Ok(cached.clone());
-        }
-        let exe = app
-            .manager
-            .settings()
-            .map_err(err)?
-            .codex_path
-            .map(PathBuf::from)
-            .or_else(system::discover_codex)
-            .ok_or("Codex native executable was not found; select codex.exe in Settings")?;
-        let usage = app.manager.read_usage(&exe).map_err(err)?;
-        *cache = Some(usage.clone());
-        Ok(usage)
+        let result = app.monitor.read_profile(&app, &profile_id);
+        let _ = handle.emit("usage-updated", app.monitor.dashboard());
+        result
     })
     .await
     .map_err(|_| "Background operation failed".to_string())?
 }
 #[tauri::command]
+fn read_all_profile_usage(handle: tauri::AppHandle) -> monitor::UsageDashboard {
+    let dashboard = handle.state::<App>().monitor.dashboard();
+    if dashboard.refresh_due() {
+        let copy = handle.clone();
+        tauri::async_runtime::spawn_blocking(move || copy.state::<App>().monitor.refresh(&copy));
+    }
+    dashboard
+}
+#[tauri::command]
+fn test_notification(handle: tauri::AppHandle) -> Result<(), String> {
+    monitor::show_notification(&handle, "اعلان آزمایشی Codex Account Manager")
+}
+#[tauri::command]
 fn begin_login(app: tauri::State<App>) -> Result<String, String> {
-    let exe = app
-        .manager
-        .settings()
-        .map_err(err)?
-        .codex_path
-        .map(PathBuf::from)
-        .or_else(system::discover_codex)
+    let settings = app.manager.settings().map_err(err)?;
+    let exe = system::resolve_codex(settings.codex_path.as_deref())
         .ok_or("Codex native executable was not found; select codex.exe in Settings")?;
     let (id, home) = app.manager.prepare_login().map_err(err)?;
-    system::launch_login(&exe, &home).map_err(err)?;
+    if let Err(error) = system::launch_login(&exe, &home) {
+        let _ = app.manager.cancel_profile_login(&id);
+        return Err(err(error));
+    }
     Ok(id)
+}
+#[tauri::command]
+fn begin_profile_login(app: tauri::State<App>, profile_id: String) -> Result<String, String> {
+    let settings = app.manager.settings().map_err(err)?;
+    let exe = system::resolve_codex(settings.codex_path.as_deref())
+        .ok_or("Codex native executable was not found; select codex.exe in Settings")?;
+    let (login_id, home) = app
+        .manager
+        .prepare_profile_login(&profile_id)
+        .map_err(err)?;
+    if let Err(error) = system::launch_login(&exe, &home) {
+        let _ = app.manager.cancel_profile_login(&login_id);
+        return Err(err(error));
+    }
+    Ok(login_id)
+}
+#[tauri::command]
+fn finish_profile_login(
+    handle: tauri::AppHandle,
+    app: tauri::State<App>,
+    login_id: String,
+    profile_id: String,
+) -> Result<(), String> {
+    let started = std::time::Instant::now();
+    let result = app.manager.finish_profile_login(&login_id, &profile_id);
+    account_core::audit_result(
+        &app.manager.root,
+        "relogin",
+        Some(&profile_id),
+        started.elapsed(),
+        &result,
+    );
+    let profile = result.map_err(err)?;
+    app.monitor.invalidate(&profile_id);
+    broadcast(&app, Some(&profile), "PROFILE_CHANGED");
+    let _ = refresh_tray(&handle);
+    let _ = handle.emit("profiles-updated", ());
+    Ok(())
+}
+#[tauri::command]
+fn cancel_profile_login(app: tauri::State<App>, login_id: String) -> Result<(), String> {
+    app.manager.cancel_profile_login(&login_id).map_err(err)
+}
+#[tauri::command]
+fn set_profile_disabled(
+    handle: tauri::AppHandle,
+    app: tauri::State<App>,
+    id: String,
+    disabled: bool,
+) -> Result<(), String> {
+    let started = std::time::Instant::now();
+    let result = app.manager.set_profile_disabled(&id, disabled);
+    account_core::audit_result(
+        &app.manager.root,
+        "profile_toggle",
+        Some(&id),
+        started.elapsed(),
+        &result,
+    );
+    result.map_err(err)?;
+    app.monitor.invalidate(&id);
+    let _ = refresh_tray(&handle);
+    let _ = handle.emit("profiles-updated", ());
+    Ok(())
+}
+#[tauri::command]
+fn open_logs(app: tauri::State<App>) -> Result<(), String> {
+    let path = app.manager.root.join("logs");
+    profile_vault::private_dir(&path).map_err(|error| err(error.into()))?;
+    let system_root =
+        std::env::var_os("SystemRoot").ok_or_else(|| err(account_core::Error::Executable))?;
+    std::process::Command::new(PathBuf::from(system_root).join("explorer.exe"))
+        .arg(path)
+        .spawn()
+        .map_err(|error| err(error.into()))?;
+    Ok(())
+}
+#[tauri::command]
+fn move_profile(
+    handle: tauri::AppHandle,
+    app: tauri::State<App>,
+    id: String,
+    direction: String,
+) -> Result<(), String> {
+    let up = match direction.as_str() {
+        "up" => true,
+        "down" => false,
+        _ => return Err("Invalid priority direction".into()),
+    };
+    app.manager.move_profile(&id, up).map_err(err)?;
+    let _ = refresh_tray(&handle);
+    let _ = handle.emit("profiles-updated", ());
+    Ok(())
+}
+#[tauri::command]
+async fn send_test_sms(handle: tauri::AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        handle
+            .state::<App>()
+            .manager
+            .send_sms("پیام آزمایشی Codex Account Manager")
+            .map_err(err)
+    })
+    .await
+    .map_err(|_| "Background operation failed".to_string())?
 }
 #[tauri::command]
 fn finish_login(
@@ -228,6 +336,7 @@ fn reset_state(app: tauri::State<App>) -> Result<(), String> {
 }
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_single_instance::init(|handle, _, _| {
             if let Some(w) = handle.get_webview_window("main") {
                 let _ = w.show();
@@ -249,6 +358,7 @@ fn main() {
                 Arc::new(profile_vault::Dpapi),
             )?;
             let recovery = manager.recover_startup();
+            account_core::audit(&manager.root, "startup", true);
             if recovery.is_err() {
                 account_core::audit(&manager.root, "recovery", false);
             }
@@ -259,7 +369,7 @@ fn main() {
                 bus,
                 user,
                 ipc_ready,
-                usage_cache: Mutex::new(None),
+                monitor: monitor::Monitor::new(&manager.root),
             };
             let state = manager.state()?;
             let p = state
@@ -310,6 +420,14 @@ fn main() {
             })
             .build(handle)?;
             refresh_tray(handle.handle())?;
+            let monitor_handle = handle.handle().clone();
+            std::thread::spawn(move || loop {
+                monitor_handle
+                    .state::<App>()
+                    .monitor
+                    .refresh(&monitor_handle);
+                std::thread::sleep(std::time::Duration::from_secs(60));
+            });
             let handle = handle.handle().clone();
             std::thread::spawn(move || {
                 let mut observed = HashMap::new();
@@ -335,13 +453,22 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             snapshot,
-            read_usage,
+            read_profile_usage,
+            read_all_profile_usage,
             switch_profile,
             import_current,
             configure_file_storage,
             save_settings,
             open_vscode,
             begin_login,
+            begin_profile_login,
+            finish_profile_login,
+            cancel_profile_login,
+            move_profile,
+            set_profile_disabled,
+            open_logs,
+            send_test_sms,
+            test_notification,
             finish_login,
             restore_previous,
             recover,

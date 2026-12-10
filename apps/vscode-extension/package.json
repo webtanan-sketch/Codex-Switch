@@ -1,7 +1,7 @@
 {
   "name": "codex-account-manager", "displayName": "Codex Account Manager — Companion",
   "description": "Local companion for Codex Account Manager: active profile status and automatic Codex refresh.",
-  "version": "0.1.3", "publisher": "webtanan", "license": "Apache-2.0",
+  "version": "0.1.8", "publisher": "webtanan", "license": "Apache-2.0",
   "repository": {"type":"git","url":"https://github.com/webtanan-sketch/Codex-Switch.git"},
   "engines": {"vscode":"^1.95.0"}, "categories": ["Other"],
   "extensionKind": ["ui"], "activationEvents": ["onStartupFinished"], "main": "./dist/extension.js",

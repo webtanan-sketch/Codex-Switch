@@ -1,5 +1,6 @@
 //! Read-only quota metadata through the official Codex app-server protocol.
-use crate::{system, Error, Manager, Result};
+use crate::{system, Error, Manager, Result, State};
+use codex_auth::{AuthPayload, CredentialStore};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
@@ -19,29 +20,62 @@ pub struct UsageWindow {
     pub resets_at: Option<u64>,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UsageSnapshot {
     pub profile_id: String,
     pub checked_at: u64,
     pub windows: Vec<UsageWindow>,
     pub ordinary_usage_allowed: Option<bool>,
+    pub provider_blocked: bool,
+    pub spend_limit_reached: bool,
+    pub spend_limit: Option<SpendLimit>,
+    pub reset_credits_available: Option<u64>,
+    pub reset_credits: Option<Vec<UsageResetCredit>>,
+    pub additional_limits: Vec<UsageBucket>,
 }
 
-fn parse_rate_limits(result: &Value) -> Result<Vec<UsageWindow>> {
-    let bucket = result
-        .get("rateLimitsByLimitId")
-        .and_then(|v| v.get("codex"))
-        .filter(|v| v.is_object())
-        .or_else(|| result.get("rateLimits"))
-        .ok_or(Error::UsageUnavailable)?;
-    if bucket
-        .get("limitId")
-        .and_then(Value::as_str)
-        .is_some_and(|id| id != "codex")
-    {
-        return Err(Error::UsageUnavailable);
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SpendLimit {
+    pub remaining_percent: u64,
+    pub resets_at: Option<u64>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageBucket {
+    pub id: String,
+    pub name: String,
+    pub windows: Vec<UsageWindow>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageResetCredit {
+    pub title: Option<String>,
+    pub status: &'static str,
+    pub expires_at: Option<u64>,
+}
+
+impl UsageSnapshot {
+    pub fn is_current(&self, now: u64, max_age: u64) -> bool {
+        self.checked_at <= now
+            && now - self.checked_at <= max_age
+            && !self
+                .windows
+                .iter()
+                .filter_map(|window| window.resets_at)
+                .chain(self.spend_limit.as_ref().and_then(|limit| limit.resets_at))
+                .any(|reset| self.checked_at < reset && reset <= now)
     }
+}
+
+// Bound timestamps to the range used by the desktop date formatter.
+fn timestamp(value: &Value) -> Option<u64> {
+    value.as_u64().filter(|seconds| *seconds <= 253_402_300_799)
+}
+fn parse_windows(bucket: &Value) -> Result<Vec<UsageWindow>> {
     let mut windows = Vec::new();
     for kind in ["primary", "secondary"] {
         let Some(window) = bucket.get(kind).filter(|v| !v.is_null()) else {
@@ -52,27 +86,132 @@ fn parse_rate_limits(result: &Value) -> Result<Vec<UsageWindow>> {
             .and_then(Value::as_f64)
             .filter(|v| v.is_finite() && *v >= 0.0)
             .ok_or(Error::UsageUnavailable)?;
-        let optional_number = |key| -> Result<Option<u64>> {
-            match window.get(key) {
-                None | Some(Value::Null) => Ok(None),
-                Some(value) => value.as_u64().map(Some).ok_or(Error::UsageUnavailable),
-            }
-        };
-        let duration_mins = optional_number("windowDurationMins")?;
-        if duration_mins == Some(0) {
-            return Err(Error::UsageUnavailable);
-        }
         windows.push(UsageWindow {
             kind: kind.into(),
             used_percent,
-            duration_mins,
-            resets_at: optional_number("resetsAt")?,
+            duration_mins: optional_number(window, "windowDurationMins", |value| {
+                value.as_u64().filter(|minutes| *minutes > 0)
+            })?,
+            resets_at: optional_number(window, "resetsAt", timestamp)?,
         });
     }
-    if windows.is_empty() {
+    Ok(windows)
+}
+
+fn optional_number(
+    object: &Value,
+    key: &str,
+    parse: impl FnOnce(&Value) -> Option<u64>,
+) -> Result<Option<u64>> {
+    match object.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => parse(value).map(Some).ok_or(Error::UsageUnavailable),
+    }
+}
+
+fn label(value: Option<&str>) -> Option<String> {
+    value
+        .filter(|text| !text.is_empty() && text.len() <= 256 && !text.chars().any(char::is_control))
+        .map(str::to_owned)
+}
+
+fn parse_quota(
+    result: &Value,
+    profile_id: &str,
+    workspace_id: Option<&str>,
+) -> Result<UsageSnapshot> {
+    if let (Some(reported), Some(expected)) = (result["accountId"].as_str(), workspace_id) {
+        if reported != expected {
+            return Err(Error::ConcurrentWrite);
+        }
+    }
+    let buckets = result["rateLimitsByLimitId"].as_object();
+    let bucket = buckets
+        .and_then(|map| map.get("codex"))
+        .filter(|value| value.is_object())
+        .or_else(|| {
+            result["rateLimits"]
+                .as_object()
+                .map(|_| &result["rateLimits"])
+        })
+        .filter(|bucket| bucket["limitId"].as_str().is_none_or(|id| id == "codex"))
+        .ok_or(Error::UsageUnavailable)?;
+    let windows = parse_windows(bucket)?;
+    let spend_limit_reached = bucket["spendControlReached"].as_bool() == Some(true);
+    let individual_limit = &bucket["individualLimit"];
+    let spend_limit = individual_limit["remainingPercent"]
+        .as_u64()
+        .filter(|percent| *percent <= 100)
+        .map(|remaining_percent| SpendLimit {
+            remaining_percent,
+            resets_at: timestamp(&individual_limit["resetsAt"]),
+        });
+    let provider_blocked = spend_limit_reached
+        || matches!(
+            bucket["rateLimitReachedType"].as_str(),
+            Some(
+                "rate_limit_reached"
+                    | "workspace_owner_credits_depleted"
+                    | "workspace_member_credits_depleted"
+                    | "workspace_owner_usage_limit_reached"
+                    | "workspace_member_usage_limit_reached"
+            )
+        );
+    let ordinary_usage_allowed = result["ordinaryUsageAllowed"].as_bool();
+    let reset_summary = &result["rateLimitResetCredits"];
+    let reset_credits_available = reset_summary["availableCount"].as_u64();
+    let reset_credits = reset_summary["credits"].as_array().map(|credits| {
+        credits
+            .iter()
+            .filter(|credit| credit.is_object())
+            .map(|credit| UsageResetCredit {
+                title: label(credit["title"].as_str()),
+                status: match credit["status"].as_str() {
+                    Some("available") => "available",
+                    Some("redeeming") => "redeeming",
+                    Some("redeemed") => "redeemed",
+                    _ => "unknown",
+                },
+                expires_at: timestamp(&credit["expiresAt"]),
+            })
+            .collect()
+    });
+    let mut additional_limits: Vec<_> = buckets
+        .into_iter()
+        .flatten()
+        .filter(|(id, _)| id.as_str() != "codex")
+        .filter_map(|(id, bucket)| {
+            let windows = parse_windows(bucket).ok()?;
+            if windows.is_empty() {
+                return None;
+            }
+            let id = label(Some(id))?;
+            let name = label(bucket["limitName"].as_str()).unwrap_or_else(|| id.clone());
+            Some(UsageBucket { id, name, windows })
+        })
+        .collect();
+    additional_limits.sort_unstable_by(|left, right| left.id.cmp(&right.id));
+    if windows.is_empty()
+        && ordinary_usage_allowed.is_none()
+        && !provider_blocked
+        && spend_limit.is_none()
+        && reset_credits_available.is_none()
+        && additional_limits.is_empty()
+    {
         return Err(Error::UsageUnavailable);
     }
-    Ok(windows)
+    Ok(UsageSnapshot {
+        profile_id: profile_id.into(),
+        checked_at: crate::now(),
+        windows,
+        ordinary_usage_allowed,
+        provider_blocked,
+        spend_limit_reached,
+        spend_limit,
+        reset_credits_available,
+        reset_credits,
+        additional_limits,
+    })
 }
 
 // Own the process even on timeout/protocol errors. Its stderr and all raw
@@ -109,10 +248,26 @@ fn response(rx: &Receiver<Result<Value>>, id: u64, deadline: Instant) -> Result<
             mpsc::RecvTimeoutError::Timeout => Error::UsageTimeout,
             mpsc::RecvTimeoutError::Disconnected => Error::UsageUnavailable,
         })??;
-        if message.get("id").and_then(Value::as_u64) != Some(id) {
+        if message["method"] == "account/chatgptAuthTokens/refresh" {
+            return Err(Error::UsageSessionRejected);
+        }
+        if message.get("method").is_some() || message.get("id").and_then(Value::as_u64) != Some(id)
+        {
             continue;
         }
-        if message.get("error").is_some() {
+        if let Some(error) = message.get("error") {
+            if region_restricted(error) {
+                return Err(Error::UsageRegionRestricted);
+            }
+            if error["message"].as_str().is_some_and(|text| {
+                text.starts_with("failed to fetch codex rate limits:")
+                    && text
+                        .split("; body=")
+                        .next()
+                        .is_some_and(|head| head.contains("401 Unauthorized"))
+            }) {
+                return Err(Error::UsageSessionRejected);
+            }
             return Err(Error::UsageUnavailable);
         }
         return message
@@ -122,16 +277,56 @@ fn response(rx: &Receiver<Result<Value>>, id: u64, deadline: Instant) -> Result<
     }
 }
 
-fn fetch(exe: &Path, home: &Path) -> Result<Value> {
+fn region_restricted(error: &Value) -> bool {
+    let restricted = |value: &Value| {
+        [
+            value.pointer("/code").and_then(Value::as_str),
+            value.pointer("/error/code").and_then(Value::as_str),
+        ]
+        .contains(&Some("unsupported_country_region_territory"))
+    };
+    restricted(&error["data"])
+        || error["message"].as_str().is_some_and(|text| {
+            text.split_once("; body=")
+                .and_then(|(_, body)| serde_json::from_str::<Value>(body).ok())
+                .is_some_and(|body| restricted(&body))
+        })
+}
+
+fn send(input: &mut impl Write, value: &impl Serialize) -> Result<()> {
+    serde_json::to_writer(&mut *input, value).map_err(|_| Error::UsageUnavailable)?;
+    input.write_all(b"\n")?;
+    input.flush()?;
+    Ok(())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AccessLogin<'a> {
+    #[serde(rename = "type")]
+    kind: &'static str,
+    access_token: &'a str,
+    chatgpt_account_id: &'a str,
+    chatgpt_plan_type: Option<&'a str>,
+}
+
+fn fetch(exe: &Path, home: &Path, auth: &AuthPayload, details: bool) -> Result<Value> {
     system::validate_exe(exe)?;
+    let workspace_id = auth.workspace_id().ok_or(Error::UsageUnavailable)?;
+    if auth.access_expired(crate::now()) {
+        return Err(Error::UsageAccessExpired);
+    }
     let mut command = Command::new(exe);
     system::clean_env(&mut command);
     command
         .env("CODEX_HOME", home)
+        .env_remove("RUST_LOG")
         .current_dir(home)
         .args([
             "-c",
-            "cli_auth_credentials_store=\"file\"",
+            "cli_auth_credentials_store=\"ephemeral\"",
+            "-c",
+            "features.plugins=false",
             "app-server",
             "--listen",
             "stdio://",
@@ -167,51 +362,146 @@ fn fetch(exe: &Path, home: &Path) -> Result<Value> {
             }
         })
         .map_err(|_| Error::UsageUnavailable)?;
-    let mut send = |value: Value| -> Result<()> {
-        serde_json::to_writer(&mut input, &value).map_err(|_| Error::UsageUnavailable)?;
-        input.write_all(b"\n")?;
-        input.flush()?;
-        Ok(())
-    };
     let deadline = Instant::now() + Duration::from_secs(20);
-    send(serde_json::json!({"id":1,"method":"initialize","params":{
-        "clientInfo":{"name":"codex_account_manager","title":"Codex Account Manager","version":"0.1.1"}
-    }}))?;
+    send(
+        &mut input,
+        &serde_json::json!({"id":1,"method":"initialize","params":{
+            "capabilities":{"experimentalApi":true},
+            "clientInfo":{"name":"codex_account_manager","title":"Codex Account Manager","version":env!("CARGO_PKG_VERSION")}
+        }}),
+    )?;
     response(&rx, 1, deadline)?;
-    send(serde_json::json!({"method":"initialized","params":{}}))?;
-    send(serde_json::json!({"id":2,"method":"account/read","params":{"refreshToken":false}}))?;
-    let account = response(&rx, 2, deadline)?;
-    if account.pointer("/account/type").and_then(Value::as_str) != Some("chatgpt") {
+    send(&mut input, &serde_json::json!({"method":"initialized"}))?;
+    #[derive(Serialize)]
+    struct LoginRequest<'a> {
+        id: u64,
+        method: &'static str,
+        params: AccessLogin<'a>,
+    }
+    send(
+        &mut input,
+        &LoginRequest {
+            id: 2,
+            method: "account/login/start",
+            params: AccessLogin {
+                kind: "chatgptAuthTokens",
+                access_token: auth.access_token(),
+                chatgpt_account_id: workspace_id,
+                chatgpt_plan_type: auth.identity.plan.as_deref(),
+            },
+        },
+    )?;
+    if response(&rx, 2, deadline)?["type"] != "chatgptAuthTokens" {
         return Err(Error::UsageUnavailable);
     }
-    // No thread/turn, login, logout, reset-credit redemption, or inference call.
-    send(serde_json::json!({"id":3,"method":"account/rateLimits/read","params":{}}))?;
+    let params = if details {
+        serde_json::json!({})
+    } else {
+        serde_json::json!({"excludeResetCreditDetails":true})
+    };
+    send(
+        &mut input,
+        &serde_json::json!({"id":3,"method":"account/rateLimits/read","params":params}),
+    )?;
     response(&rx, 3, deadline)
 }
 
+fn read_auth(home: &Path) -> Result<AuthPayload> {
+    Ok(AuthPayload::parse(std::fs::read(home.join("auth.json"))?)?)
+}
+
 impl Manager {
-    pub fn usage_profile_id(&self) -> Result<String> {
-        let auth = codex_auth::AuthPayload::parse(std::fs::read(self.home.join("auth.json"))?)?;
+    fn usage_profile(&self) -> Result<crate::Profile> {
+        let auth = read_auth(&self.home)?;
         self.state()?
             .profiles
             .into_iter()
             .find(|profile| profile.identity.fingerprint == auth.identity.fingerprint)
-            .map(|profile| profile.id)
             .ok_or(Error::UnknownActive)
     }
 
+    pub fn usage_profile_id(&self) -> Result<String> {
+        self.usage_profile().map(|profile| profile.id)
+    }
+
     pub fn read_usage(&self, exe: &Path) -> Result<UsageSnapshot> {
-        let profile_id = self.usage_profile_id()?;
-        let result = fetch(exe, &self.home)?;
-        if self.usage_profile_id()? != profile_id {
+        let profile = self.usage_profile()?;
+        self.read_profile_usage(exe, &profile.id, true)
+    }
+
+    pub fn read_profile_usage(
+        &self,
+        exe: &Path,
+        profile_id: &str,
+        details: bool,
+    ) -> Result<UsageSnapshot> {
+        let state = self.state()?;
+        let (auth, config_home) = self.usage_auth(&state, profile_id)?;
+        let temp = tempfile::Builder::new()
+            .prefix("quota-")
+            .tempdir_in(&self.root)?;
+        profile_vault::private_dir(temp.path())?;
+        // Keep the intended provider and workspace settings, with no managed auth file in this home.
+        match std::fs::read(config_home.join("config.toml")) {
+            Ok(config) => profile_vault::atomic_write(&temp.path().join("config.toml"), &config)?,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
+            Err(error) => return Err(error.into()),
+        }
+        let result = fetch(exe, temp.path(), &auth, details)?;
+        let (current, current_home) = self.usage_auth(&self.state()?, profile_id)?;
+        if current_home != config_home || current.access_token() != auth.access_token() {
             return Err(Error::ConcurrentWrite);
         }
-        Ok(UsageSnapshot {
-            profile_id,
-            checked_at: crate::now(),
-            windows: parse_rate_limits(&result)?,
-            ordinary_usage_allowed: result.get("ordinaryUsageAllowed").and_then(Value::as_bool),
-        })
+        parse_quota(&result, profile_id, auth.workspace_id())
+    }
+
+    fn usage_auth(
+        &self,
+        state: &State,
+        profile_id: &str,
+    ) -> Result<(AuthPayload, std::path::PathBuf)> {
+        let profile = state.enabled_profile(profile_id)?;
+        let isolated = self.profile_home(profile_id)?;
+        let global = read_auth(&self.home)
+            .ok()
+            .filter(|auth| auth.identity.fingerprint == profile.identity.fingerprint);
+        let global = match global {
+            Some(auth)
+                if matches!(
+                    self.storage()?,
+                    CredentialStore::File | CredentialStore::Unspecified
+                ) =>
+            {
+                Some(auth)
+            }
+            _ => None,
+        };
+        let local = read_auth(&isolated).ok();
+        if global.is_none()
+            && local
+                .as_ref()
+                .is_some_and(|auth| auth.identity.fingerprint != profile.identity.fingerprint)
+        {
+            return Err(Error::ConcurrentWrite);
+        }
+        let config_home = if global.is_some() {
+            self.home.clone()
+        } else {
+            isolated
+        };
+        let local = local.filter(|auth| auth.identity.fingerprint == profile.identity.fingerprint);
+        let live = match (global, local) {
+            (Some(global), Some(local)) if local.has_newer_refresh_than(&global) => Some(local),
+            (Some(global), _) => Some(global),
+            (_, local) => local,
+        };
+        let saved = self.payload(profile_id, state);
+        let auth = match (live, saved) {
+            (Some(live), Ok(saved)) if saved.has_newer_refresh_than(&live) => saved,
+            (Some(live), _) => live,
+            (_, saved) => saved?,
+        };
+        Ok((auth, config_home))
     }
 }
 
@@ -219,6 +509,9 @@ impl Manager {
 mod tests {
     use super::*;
     use serde_json::json;
+    fn parse_rate_limits(result: &Value) -> Result<Vec<UsageWindow>> {
+        Ok(parse_quota(result, "TEST_PROFILE", None)?.windows)
+    }
 
     #[test]
     fn rpc_frames_are_bounded_and_invalid_frames_fail_closed() {
@@ -250,6 +543,38 @@ mod tests {
         assert!(matches!(
             response(&rx, 4, Instant::now()),
             Err(Error::UsageTimeout)
+        ));
+    }
+
+    #[test]
+    fn region_error_requires_the_exact_provider_code() {
+        assert!(region_restricted(
+            &json!({"message":"failed to fetch codex rate limits: 403 Forbidden; body={\"error\":{\"code\":\"unsupported_country_region_territory\"}}"})
+        ));
+        assert!(region_restricted(
+            &json!({"data":{"code":"unsupported_country_region_territory"}})
+        ));
+        assert!(!region_restricted(
+            &json!({"message":"failed to fetch codex rate limits: 403 Forbidden; body={\"error\":{\"code\":\"permission_denied\"}}"})
+        ));
+    }
+
+    #[test]
+    fn quota_login_uses_bearer_only_and_declines_refresh_requests() {
+        let payload = AccessLogin {
+            kind: "chatgptAuthTokens",
+            access_token: "TEST_ACCESS",
+            chatgpt_account_id: "TEST_WORKSPACE",
+            chatgpt_plan_type: None,
+        };
+        let fields = serde_json::to_value(payload).unwrap();
+        assert_eq!(fields["accessToken"], "TEST_ACCESS");
+        assert!(fields.get("refreshToken").is_none());
+        let (tx, rx) = mpsc::channel();
+        tx.send(Ok(json!({"id":3,"method":"account/chatgptAuthTokens/refresh","params":{"reason":"unauthorized"}}))).unwrap();
+        assert!(matches!(
+            response(&rx, 3, Instant::now() + Duration::from_secs(1)),
+            Err(Error::UsageSessionRejected)
         ));
     }
 
@@ -313,5 +638,60 @@ mod tests {
         assert!(!output.contains("TEST_ONLY"));
         assert!(!output.contains("PRIVATE_TEST"));
         assert_eq!(windows[0].used_percent, 105.0);
+    }
+
+    #[test]
+    fn spend_limit_reports_percentage_without_guessing_currency_or_usage_eligibility() {
+        let value = json!({"rateLimits": {"limitId": "codex", "spendControlReached": true,
+            "individualLimit": {"remainingPercent": 0, "resetsAt": 1793600000,
+                "limit": "PRIVATE_TEST_LIMIT", "used": "PRIVATE_TEST_USED"}
+        }});
+        let mut snapshot = parse_quota(&value, "TEST_PROFILE", None).unwrap();
+        snapshot.checked_at = 1793599999;
+        assert!(snapshot.spend_limit_reached && snapshot.provider_blocked);
+        assert_eq!(snapshot.spend_limit.as_ref().unwrap().remaining_percent, 0);
+        assert!(!snapshot.is_current(1793600000, 120));
+        assert!(!serde_json::to_string(&snapshot)
+            .unwrap()
+            .contains("PRIVATE_TEST"));
+    }
+
+    #[test]
+    fn current_schema_keeps_reset_credits_and_model_limits_separate_from_main_usage() {
+        let result = json!({
+            "accountId":"TEST_WORKSPACE",
+            "ordinaryUsageAllowed":false,
+            "rateLimits":{"limitId":"codex","primary":null,"secondary":null},
+            "rateLimitsByLimitId":{
+                "codex":{"primary":null,"secondary":null,"spendControlReached":true},
+                "codex_test":{"limitName":"Test model","primary":{"usedPercent":42,"windowDurationMins":60}}
+            },
+            "rateLimitResetCredits":{"availableCount":2,"credits":[{
+                "id":"TEST_PRIVATE_OPAQUE_ID","status":"available","title":"Test reset",
+                "grantedAt":1793100000,"expiresAt":1793600000
+            }]},
+            "rateLimitUpsell":{"instructions":"TEST_PRIVATE_BANNER"}
+        });
+        let snapshot = parse_quota(&result, "TEST_PROFILE", Some("TEST_WORKSPACE")).unwrap();
+        assert!(snapshot.windows.is_empty());
+        assert!(snapshot.provider_blocked);
+        assert_eq!(snapshot.ordinary_usage_allowed, Some(false));
+        assert_eq!(snapshot.reset_credits_available, Some(2));
+        assert_eq!(
+            snapshot.reset_credits.as_ref().unwrap()[0].expires_at,
+            Some(1793600000)
+        );
+        assert_eq!(snapshot.additional_limits[0].windows[0].used_percent, 42.0);
+        let serialized = serde_json::to_string(&snapshot).unwrap();
+        assert!(!serialized.contains("TEST_PRIVATE") && !serialized.contains("TEST_WORKSPACE"));
+        assert!(matches!(
+            parse_quota(&result, "TEST_PROFILE", Some("OTHER_WORKSPACE")),
+            Err(Error::ConcurrentWrite)
+        ));
+        let mut count_only = result;
+        count_only["rateLimitResetCredits"]["credits"] = Value::Null;
+        let snapshot = parse_quota(&count_only, "TEST_PROFILE", Some("TEST_WORKSPACE")).unwrap();
+        assert_eq!(snapshot.reset_credits_available, Some(2));
+        assert!(snapshot.reset_credits.is_none());
     }
 }

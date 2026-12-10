@@ -1,9 +1,9 @@
 // Synthetic metadata only. Passed to Moli at document start; never bundled.
 (() => {
   const scenario = new URL(location.href).searchParams.get('case');
-  const profile = (id, name) => ({id,name,identity:{email:null,plan:'TEST'},createdAt:1700000000,lastUsedAt:null,lastSyncedAt:1700000000});
+  const profile = (id, name) => ({id,name,disabled:false,identity:{email:null,plan:'TEST'},createdAt:1700000000,lastUsedAt:null,lastSyncedAt:1700000000});
   const snapshot = {state:{profiles:[profile('a','Test A'),profile('b','Test B')],activeProfileId:'a',previousProfileId:null},
-    settings:{vscodePath:null,codexPath:null},ipcReady:true,
+    settings:{vscodePath:null,codexPath:null,notificationsEnabled:true,autoSwitchEnabled:false,smsEnabled:false,smsFrom:null,smsRecipient:null,smsConfigured:false},ipcReady:true,
     diagnostics:{windows:true,home:'TEST_HOME',authPresent:true,configPresent:true,storage:'unspecified',vscodePath:'TEST_Code.exe',codexPath:'TEST_codex.exe',recoveryPending:false}};
   window.testCalls = [];
   window.testErrors = [];
@@ -11,22 +11,57 @@
   addEventListener('unhandledrejection', event => window.testErrors.push(String(event.reason)));
   let nextCallback = 0;
   const callbacks = new Map();
+  const listeners = new Map();
+  window.testEmit = (event, payload) => { for (const [id, listener] of listeners) if (listener.event === event) callbacks.get(listener.handler)?.({event,id,payload}); };
+  const reading = (id, details = false) => ({profileId:scenario === 'wrong-profile' ? 'unrelated' : id,checkedAt:Math.floor(Date.now()/1000),
+    ordinaryUsageAllowed:null,providerBlocked:scenario==='provider-block' && id==='a',resetCreditsAvailable:id==='a'?2:0,
+    spendLimitReached:scenario==='provider-block' && id==='a',
+    spendLimit:id==='a'?{remainingPercent:scenario==='provider-block'?0:32,resetsAt:Math.floor(Date.now()/1000)+86400}:null,
+    windows:[{kind:'primary',usedPercent:id==='a'?23:38,durationMins:300,resetsAt:Math.floor(Date.now()/1000)+7200},
+             {kind:'secondary',usedPercent:61,durationMins:10080,resetsAt:Math.floor(Date.now()/1000)+172800}],
+    resetCredits:details && id==='a'?[{title:'Test reset credit',status:'available',expiresAt:Math.floor(Date.now()/1000)+86400}]:null,
+    additionalLimits:details && id==='a'?[{id:'codex_test',name:'Test model',windows:[{kind:'primary',usedPercent:42,durationMins:60,resetsAt:null}]}]:[]});
+  const usageError = id => {
+    if (scenario !== 'usage-error') return null;
+    return id === 'a'
+      ? 'اعتبار دسترسی این حساب پایان یافته است. Codex می‌تواند نشست ذخیره‌شده را هنگام استفاده تمدید کند.'
+      : 'Reading usage limits timed out. Try again shortly.';
+  };
+  const dashboard = () => ({records:snapshot.state.profiles.map(p=>({profileId:p.id,usage:usageError(p.id)?null:reading(p.id),error:usageError(p.id)})),refreshing:false,lastAlert:null,lastCheckedAt:Math.floor(Date.now()/1000),networkPausedUntil:scenario==='restricted-region'?Math.floor(Date.now()/1000)+900:null});
   window.__TAURI_EVENT_PLUGIN_INTERNALS__ = {unregisterListener:()=>{}};
   window.__TAURI_INTERNALS__ = {
     transformCallback(callback) { const id = ++nextCallback; callbacks.set(id,callback); return id; },
     unregisterCallback(id) { callbacks.delete(id); },
     async invoke(command, args = {}) {
       if (command === 'snapshot') return structuredClone(snapshot);
-      if (command.startsWith('plugin:event|')) return 1;
+      if (command === 'plugin:event|listen') { const id=++nextCallback; listeners.set(id,args); return id; }
+      if (command === 'plugin:event|unlisten') { listeners.delete(args.eventId); return; }
       window.testCalls.push({command,args});
-      if (command === 'read_usage') {
-        const id = snapshot.state.activeProfileId;
-        if (scenario === 'usage-error') throw new Error('TEST_UNAVAILABLE');
+      if (command === 'read_all_profile_usage') return dashboard();
+      if (command === 'read_profile_usage' || command === 'read_usage') {
+        const id = args.profileId ?? snapshot.state.activeProfileId;
+        const error = usageError(id);
+        if (error) throw error;
         if (scenario === 'usage-race' && id === 'a') await new Promise(resolve => setTimeout(resolve,3000));
-        return {profileId:scenario === 'wrong-profile' ? 'unrelated' : id,checkedAt:Math.floor(Date.now()/1000),ordinaryUsageAllowed:true,
-          windows:[{kind:'primary',usedPercent:id==='a'?23:38,durationMins:300,resetsAt:Math.floor(Date.now()/1000)+7200},
-                   {kind:'secondary',usedPercent:61,durationMins:10080,resetsAt:Math.floor(Date.now()/1000)+172800}]};
+        return reading(id, true);
       }
+      if (command === 'move_profile') {
+        const index = snapshot.state.profiles.findIndex(p=>p.id===args.id);
+        const target = index + (args.direction==='up'?-1:1);
+        [snapshot.state.profiles[index],snapshot.state.profiles[target]] = [snapshot.state.profiles[target],snapshot.state.profiles[index]];
+        return;
+      }
+      if (command === 'set_profile_disabled') {
+        snapshot.state.profiles.find(profile => profile.id === args.id).disabled = args.disabled;
+        return;
+      }
+      if (command === 'save_settings') {
+        const configured = args.clearSmsKey ? false : Boolean(args.smsApiKey || snapshot.settings.smsConfigured);
+        snapshot.settings = {...args.settings,smsConfigured:configured}; return;
+      }
+      if (command === 'send_test_sms' || command === 'test_notification' || command === 'open_logs') return;
+      if (command === 'begin_profile_login') return 'TEST_LOGIN_ID';
+      if (command === 'finish_profile_login' || command === 'cancel_profile_login') return;
       if (command === 'configure_file_storage') { snapshot.diagnostics.storage = 'file'; return; }
       if (command === 'switch_profile') {
         if (snapshot.diagnostics.storage !== 'file') throw new Error('TEST_STORAGE_MODE');

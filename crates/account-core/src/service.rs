@@ -80,17 +80,113 @@ impl Manager {
         json_read(&self.root.join("state.json"))
     }
     pub fn settings(&self) -> Result<Settings> {
-        json_read(&self.root.join("settings.json"))
+        let mut settings: Settings = json_read(&self.root.join("settings.json"))?;
+        settings.sms_configured = self.sms_key_path().exists();
+        Ok(settings)
     }
     pub fn save_settings(&self, settings: Settings) -> Result<()> {
+        self.save_settings_with_sms(settings, None, false)
+    }
+    pub fn save_settings_with_sms(
+        &self,
+        mut settings: Settings,
+        api_key: Option<&str>,
+        clear_key: bool,
+    ) -> Result<()> {
         let _lock = self.lock()?;
-        for s in [&settings.vscode_path, &settings.codex_path]
-            .into_iter()
-            .flatten()
-        {
-            system::validate_exe(Path::new(s))?;
+        let previous = self.settings()?;
+        for (requested, saved) in [
+            (&settings.vscode_path, &previous.vscode_path),
+            (&settings.codex_path, &previous.codex_path),
+        ] {
+            if requested != saved {
+                if let Some(path) = requested {
+                    system::validate_exe(Path::new(path))?;
+                }
+            }
         }
-        json_write(&self.root.join("settings.json"), &settings)
+        let key = api_key.map(str::trim).filter(|key| !key.is_empty());
+        if clear_key && key.is_some() {
+            return Err(Error::SmsNotConfigured);
+        }
+        settings.sms_configured = !clear_key && (key.is_some() || self.sms_key_path().exists());
+        crate::sms::validate_settings(&settings, key)?;
+        let previous_key = fs::read(self.sms_key_path()).ok();
+        if let Some(key) = key {
+            if key.len() > 512 || key.chars().any(char::is_control) {
+                return Err(Error::SmsNotConfigured);
+            }
+            save(
+                &self.sms_key_path(),
+                key.as_bytes(),
+                self.protector.as_ref(),
+            )?;
+        } else if clear_key && self.sms_key_path().exists() {
+            fs::remove_file(self.sms_key_path())?;
+        }
+        if let Err(error) = json_write(&self.root.join("settings.json"), &settings) {
+            if let Some(previous) = previous_key {
+                atomic_write(&self.sms_key_path(), &previous)?;
+            } else if self.sms_key_path().exists() {
+                fs::remove_file(self.sms_key_path())?;
+            }
+            return Err(error);
+        }
+        Ok(())
+    }
+    fn sms_key_path(&self) -> PathBuf {
+        self.root.join("sms-key.bin")
+    }
+    fn sms_key(&self) -> Result<zeroize::Zeroizing<String>> {
+        let key = load(&self.sms_key_path(), self.protector.as_ref())?;
+        String::from_utf8(key.to_vec())
+            .map(zeroize::Zeroizing::new)
+            .map_err(|_| Error::SmsNotConfigured)
+    }
+    pub fn send_sms(&self, message: &str) -> Result<()> {
+        let settings = self.settings()?;
+        if !settings.sms_enabled {
+            return Err(Error::SmsNotConfigured);
+        }
+        let key = self.sms_key()?;
+        crate::sms::send(&settings, &key, message)
+    }
+    pub fn move_profile(&self, id: &str, up: bool) -> Result<()> {
+        let _lock = self.lock()?;
+        self.require_no_journal()?;
+        let mut state = self.state()?;
+        let index = state
+            .profiles
+            .iter()
+            .position(|profile| profile.id == id)
+            .ok_or(Error::Profile)?;
+        let target = if up {
+            index.checked_sub(1)
+        } else if index + 1 < state.profiles.len() {
+            Some(index + 1)
+        } else {
+            None
+        };
+        if let Some(target) = target {
+            state.profiles.swap(index, target);
+            self.write_state(&state)?;
+        }
+        Ok(())
+    }
+    pub fn set_profile_disabled(&self, id: &str, disabled: bool) -> Result<()> {
+        let _lock = self.lock()?;
+        self.require_no_journal()?;
+        let mut state = self.state()?;
+        let profile = state
+            .profiles
+            .iter_mut()
+            .find(|profile| profile.id == id)
+            .ok_or(Error::Profile)?;
+        if profile.disabled == disabled {
+            return Ok(());
+        }
+        profile.disabled = disabled;
+        self.write_state(&state)
     }
     fn write_state(&self, state: &State) -> Result<()> {
         json_write(&self.root.join("state.json"), state)
@@ -102,7 +198,7 @@ impl Manager {
             Ok(())
         }
     }
-    fn payload(&self, id: &str, state: &State) -> Result<AuthPayload> {
+    pub(crate) fn payload(&self, id: &str, state: &State) -> Result<AuthPayload> {
         let p = state
             .profiles
             .iter()
@@ -114,15 +210,33 @@ impl Manager {
         }
         Ok(auth)
     }
-    fn sync_payload(&self, auth: &AuthPayload, state: &mut State) -> Result<String> {
+    fn store_payload(&self, auth: &AuthPayload, profile: &mut Profile) -> Result<()> {
+        save(
+            &self.vault(&profile.id)?,
+            auth.bytes(),
+            self.protector.as_ref(),
+        )?;
+        profile.last_synced_at = now();
+        profile.identity = auth.identity.clone();
+        Ok(())
+    }
+    fn sync_payload(&self, auth: &AuthPayload, state: &mut State) -> Result<(String, bool)> {
         let p = state
             .profiles
-            .iter_mut()
-            .find(|p| p.identity.fingerprint == auth.identity.fingerprint)
+            .iter()
+            .position(|p| p.identity.fingerprint == auth.identity.fingerprint)
             .ok_or(Error::UnknownActive)?;
-        save(&self.vault(&p.id)?, auth.bytes(), self.protector.as_ref())?;
-        p.last_synced_at = now();
-        Ok(p.id.clone())
+        let id = state.profiles[p].id.clone();
+        // Codex can rotate a refresh token while either home is open.
+        if self.payload(&id, state).is_ok_and(|saved| {
+            saved.bytes() == auth.bytes()
+                || saved.has_newer_refresh_than(auth)
+                || saved.has_equal_refresh_to(auth)
+        }) {
+            return Ok((id, false));
+        }
+        self.store_payload(auth, &mut state.profiles[p])?;
+        Ok((id, true))
     }
     pub fn import_current(&self, name: &str) -> Result<Profile> {
         let _lock = self.lock()?;
@@ -142,12 +256,11 @@ impl Manager {
         }
         if let Some(existing) = state
             .profiles
-            .iter()
+            .iter_mut()
             .find(|p| p.identity.fingerprint == auth.identity.fingerprint)
-            .cloned()
         {
-            self.sync_payload(&auth, state)?;
-            return Ok(existing);
+            self.store_payload(&auth, existing)?;
+            return Ok(existing.clone());
         }
         let profile = Profile {
             id: uuid::Uuid::new_v4().to_string(),
@@ -156,6 +269,7 @@ impl Manager {
             created_at: now(),
             last_used_at: None,
             last_synced_at: now(),
+            disabled: false,
         };
         save(
             &self.vault(&profile.id)?,
@@ -197,21 +311,61 @@ impl Manager {
     pub fn switch(&self, id: &str) -> Result<Profile> {
         self.switch_with_fault(id, Fault::None)
     }
+    pub fn switch_if_current(&self, expected: &str, target: &str) -> Result<Profile> {
+        self.switch_transaction(target, Fault::None, Some(expected))
+    }
     // Failure points are exposed for transaction tests, never through a desktop command.
     pub fn switch_with_fault(&self, id: &str, fault: Fault) -> Result<Profile> {
+        self.switch_transaction(id, fault, None)
+    }
+    fn switch_transaction(
+        &self,
+        id: &str,
+        fault: Fault,
+        expected: Option<&str>,
+    ) -> Result<Profile> {
         let _lock = self.lock()?;
         self.require_no_journal()?;
         if self.storage()? != CredentialStore::File {
             return Err(Error::StorageMode);
         }
         let mut state = self.state()?;
-        let target = self.payload(id, &state)?;
+        if let Some(expected) = expected {
+            if !self.settings()?.auto_switch_enabled
+                || state.active_profile_id.as_deref() != Some(expected)
+                || state.enabled_profile(expected).is_err()
+            {
+                return Err(Error::ConcurrentWrite);
+            }
+        }
+        state.enabled_profile(id)?;
+        let mut target = self.payload(id, &state)?;
+        // An isolated editor may finish a refresh before the watcher sees it.
+        if let Ok(isolated) = auth_read(&self.profile_home(id)?.join("auth.json")) {
+            if isolated.identity.fingerprint == target.identity.fingerprint
+                && isolated.has_newer_refresh_than(&target)
+            {
+                self.sync_payload(&isolated, &mut state)?;
+                target = isolated;
+            }
+        }
         let path = self.home.join("auth.json");
         let previous = match fs::read(&path) {
             Ok(b) => Some(AuthPayload::parse(b)?),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
             Err(_) => return Err(Error::Io),
         };
+        if let Some(expected) = expected {
+            let still_active = state.profiles.iter().any(|profile| {
+                profile.id == expected
+                    && previous.as_ref().is_some_and(|auth| {
+                        auth.identity.fingerprint == profile.identity.fingerprint
+                    })
+            });
+            if !still_active {
+                return Err(Error::ConcurrentWrite);
+            }
+        }
         // Deny concurrent writes to the old inode on Windows, permit atomic replacement.
         let _auth_guard = system::guard_auth(&path)?;
         let previous_id = if let Some(ref old) = previous {
@@ -219,12 +373,20 @@ impl Manager {
             if current.digest() != old.digest() {
                 return Err(Error::ConcurrentWrite);
             }
-            Some(self.sync_payload(old, &mut state)?)
+            Some(self.sync_payload(old, &mut state)?.0)
         } else {
             None
         };
         self.write_state(&state)?;
         if previous_id.as_deref() == Some(id) {
+            if let Some(old) = &previous {
+                if target.has_newer_refresh_than(old) {
+                    if auth_read(&path)?.digest() != old.digest() {
+                        return Err(Error::ConcurrentWrite);
+                    }
+                    atomic_write(&path, target.bytes())?;
+                }
+            }
             state.active_profile_id = Some(id.into());
             self.write_state(&state)?;
             return state
@@ -282,7 +444,6 @@ impl Manager {
         let selected = p.clone();
         self.write_state(&state)?;
         self.finish_journal()?;
-        audit(&self.root, "switch", true);
         Ok(selected)
     }
     fn finish_journal(&self) -> Result<()> {
@@ -358,17 +519,34 @@ impl Manager {
         let _lock = self.lock()?;
         self.require_no_journal()?;
         let mut state = self.state()?;
+        state.enabled_profile(id)?;
         let home = self.profile_home(id)?;
         private_dir(&home)?;
         let path = home.join("auth.json");
-        let saved = self.payload(id, &state)?;
+        let mut saved = self.payload(id, &state)?;
+        if let Ok(global) = auth_read(&self.home.join("auth.json")) {
+            if global.identity.fingerprint == saved.identity.fingerprint
+                && global.has_newer_refresh_than(&saved)
+            {
+                self.sync_payload(&global, &mut state)?;
+                self.write_state(&state)?;
+                saved = global;
+            }
+        }
         if path.exists() {
-            let active = auth_read(&path)?;
-            if active.identity.fingerprint != saved.identity.fingerprint {
+            let _guard = system::guard_auth(&path)?;
+            let isolated = auth_read(&path)?;
+            if isolated.identity.fingerprint != saved.identity.fingerprint {
                 return Err(Error::UnknownActive);
             }
-            self.sync_payload(&active, &mut state)?;
-            self.write_state(&state)?;
+            if saved.has_newer_refresh_than(&isolated) {
+                if auth_read(&path)?.bytes() != isolated.bytes() {
+                    return Err(Error::ConcurrentWrite);
+                }
+                atomic_write(&path, saved.bytes())?;
+            } else if self.sync_payload(&isolated, &mut state)?.1 {
+                self.write_state(&state)?;
+            }
         } else {
             atomic_write(&path, saved.bytes())?;
         }
@@ -378,10 +556,12 @@ impl Manager {
         } else {
             String::new()
         };
-        atomic_write(
-            &config_path,
-            codex_auth::file_storage_config(&config)?.as_bytes(),
-        )?;
+        if codex_auth::storage_mode(&config)? != CredentialStore::File {
+            atomic_write(
+                &config_path,
+                codex_auth::file_storage_config(&config)?.as_bytes(),
+            )?;
+        }
         Ok(home)
     }
     pub fn prepare_login(&self) -> Result<(String, PathBuf)> {
@@ -390,10 +570,16 @@ impl Manager {
         // Sync current credential without requiring a registered account for first run.
         if let Ok(auth) = auth_read(&self.home.join("auth.json")) {
             let mut state = self.state()?;
-            if self.sync_payload(&auth, &mut state).is_ok() {
+            if self
+                .sync_payload(&auth, &mut state)
+                .is_ok_and(|(_, changed)| changed)
+            {
                 self.write_state(&state)?;
             }
         }
+        self.create_login_home()
+    }
+    fn create_login_home(&self) -> Result<(String, PathBuf)> {
         let id = uuid::Uuid::new_v4().to_string();
         let home = self.root.join("logins").join(&id);
         private_dir(&home)?;
@@ -402,6 +588,127 @@ impl Manager {
             b"cli_auth_credentials_store = \"file\"\n",
         )?;
         Ok((id, home))
+    }
+    pub fn prepare_profile_login(&self, profile_id: &str) -> Result<(String, PathBuf)> {
+        let _lock = self.lock()?;
+        self.require_no_journal()?;
+        let state = self.state()?;
+        state.enabled_profile(profile_id)?;
+        self.payload(profile_id, &state)?;
+        self.create_login_home()
+    }
+    pub fn cancel_profile_login(&self, login_id: &str) -> Result<()> {
+        if !valid_id(login_id) {
+            return Err(Error::Profile);
+        }
+        let home = self.root.join("logins").join(login_id);
+        match fs::remove_dir_all(home) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(error.into()),
+        }
+    }
+    pub fn finish_profile_login(&self, login_id: &str, profile_id: &str) -> Result<Profile> {
+        let _lock = self.lock()?;
+        self.require_no_journal()?;
+        if !valid_id(login_id) {
+            return Err(Error::Profile);
+        }
+        let login_home = self.root.join("logins").join(login_id);
+        let auth = auth_read(&login_home.join("auth.json")).map_err(|_| Error::LoginPending)?;
+        let mut state = self.state()?;
+        state.enabled_profile(profile_id)?;
+        let profile_index = state
+            .profiles
+            .iter()
+            .position(|profile| profile.id == profile_id)
+            .ok_or(Error::Profile)?;
+        if auth.identity.fingerprint != state.profiles[profile_index].identity.fingerprint {
+            return Err(Error::LoginMismatch);
+        }
+
+        let previous_vault = self.payload(profile_id, &state)?;
+        let vault_path = self.vault(profile_id)?;
+        let mut destinations = Vec::new();
+        if state.active_profile_id.as_deref() == Some(profile_id) {
+            destinations.push(self.home.join("auth.json"));
+        }
+        let isolated_auth = self.profile_home(profile_id)?.join("auth.json");
+        if isolated_auth.exists() && !destinations.contains(&isolated_auth) {
+            destinations.push(isolated_auth);
+        }
+
+        let mut previous_files = Vec::with_capacity(destinations.len());
+        let mut guards = Vec::with_capacity(destinations.len());
+        for path in &destinations {
+            let previous = if path.exists() {
+                let payload = auth_read(path)?;
+                if payload.identity.fingerprint != auth.identity.fingerprint {
+                    return Err(Error::ConcurrentWrite);
+                }
+                Some(payload)
+            } else {
+                None
+            };
+            let guard = system::guard_auth(path)?;
+            let unchanged = match (&previous, path.exists()) {
+                (Some(old), true) => auth_read(path)?.digest() == old.digest(),
+                (None, false) => true,
+                _ => false,
+            };
+            if !unchanged {
+                return Err(Error::ConcurrentWrite);
+            }
+            previous_files.push((path.clone(), previous));
+            guards.push(guard);
+        }
+
+        for (index, path) in destinations.iter().enumerate() {
+            if let Err(error) = atomic_write(path, auth.bytes()) {
+                if !Self::restore_auth_files(&previous_files[..index]) {
+                    return Err(Error::Recovery);
+                }
+                return Err(error.into());
+            }
+        }
+        if let Err(error) = save(&vault_path, auth.bytes(), self.protector.as_ref()) {
+            if !Self::restore_auth_files(&previous_files) {
+                return Err(Error::Recovery);
+            }
+            return Err(error.into());
+        }
+        state.profiles[profile_index].last_synced_at = now();
+        state.profiles[profile_index].identity = auth.identity.clone();
+        let updated = state.profiles[profile_index].clone();
+        if let Err(error) = self.write_state(&state) {
+            let vault_restored =
+                save(&vault_path, previous_vault.bytes(), self.protector.as_ref()).is_ok();
+            let files_restored = Self::restore_auth_files(&previous_files);
+            if !vault_restored || !files_restored {
+                return Err(Error::Recovery);
+            }
+            return Err(error);
+        }
+        fs::remove_dir_all(login_home)?;
+        drop(guards);
+        Ok(updated)
+    }
+    fn restore_auth_files(previous: &[(PathBuf, Option<AuthPayload>)]) -> bool {
+        let mut restored = true;
+        for (path, payload) in previous.iter().rev() {
+            let succeeded = match payload {
+                Some(payload) => atomic_write(path, payload.bytes()).is_ok(),
+                None => match fs::remove_file(path) {
+                    Ok(()) => true,
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => true,
+                    Err(_) => false,
+                },
+            };
+            if !succeeded {
+                restored = false;
+            }
+        }
+        restored
     }
     pub fn finish_login(&self, id: &str, name: &str) -> Result<Profile> {
         let _lock = self.lock()?;
@@ -442,7 +749,7 @@ impl Manager {
         self.require_no_journal()?;
         let mut state = self.state()?;
         let mut changed = false;
-        let mut sources = vec![(self.home.join("auth.json"), state.active_profile_id.clone())];
+        let mut sources = vec![(self.home.join("auth.json"), None)];
         sources.extend(
             state
                 .profiles
@@ -456,24 +763,39 @@ impl Manager {
                 .collect::<Result<Vec<_>>>()?,
         );
         for (path, expected) in sources {
+            let elapsed = std::time::Instant::now();
             if !path.exists() {
                 continue;
             }
-            let auth = auth_read(&path)?;
+            let Ok(auth) = auth_read(&path) else {
+                continue;
+            };
             let digest = auth.digest();
             if observed.get(&path) == Some(&digest) {
                 continue;
             }
             // Require a stable snapshot without exposing bytes to a background log.
             std::thread::sleep(std::time::Duration::from_millis(80));
-            if auth_read(&path)?.digest() != digest {
+            if !auth_read(&path).is_ok_and(|current| current.digest() == digest) {
                 continue;
             }
-            let expected = expected.and_then(|id| state.profiles.iter().find(|p| p.id == id));
-            if expected.is_some_and(|p| p.identity.fingerprint == auth.identity.fingerprint) {
-                self.sync_payload(&auth, &mut state)?;
-                self.write_state(&state)?;
-                changed = true;
+            let profile = state
+                .profiles
+                .iter()
+                .find(|p| p.identity.fingerprint == auth.identity.fingerprint);
+            if profile.is_some_and(|p| expected.as_deref().is_none_or(|id| id == p.id)) {
+                let (id, updated) = self.sync_payload(&auth, &mut state)?;
+                if updated {
+                    self.write_state(&state)?;
+                    audit_result(
+                        &self.root,
+                        "session_sync",
+                        Some(&id),
+                        elapsed.elapsed(),
+                        &Ok(()),
+                    );
+                    changed = true;
+                }
             }
             observed.insert(path, digest);
         }

@@ -23,6 +23,8 @@ pub fn discover_vscode() -> Option<PathBuf> {
             for suffix in [
                 "Programs/Microsoft VS Code/Code.exe",
                 "Microsoft VS Code/Code.exe",
+                "Programs/Microsoft VS Code Insiders/Code - Insiders.exe",
+                "Microsoft VS Code Insiders/Code - Insiders.exe",
             ] {
                 let path = PathBuf::from(&base).join(suffix);
                 if path.is_file() {
@@ -31,13 +33,16 @@ pub fn discover_vscode() -> Option<PathBuf> {
             }
         }
     }
-    #[cfg(windows)]
-    if let Ok(out) = Command::new("where.exe").arg("code").output() {
-        for line in String::from_utf8_lossy(&out.stdout).lines() {
-            let cli = PathBuf::from(line.trim());
-            if let Some(root) = cli.parent().and_then(Path::parent) {
-                let exe = root.join("Code.exe");
-                if exe.is_file() {
+    for dir in path_dirs() {
+        for (cli, launcher) in [
+            ("code.cmd", "Code.exe"),
+            ("code-insiders.cmd", "Code - Insiders.exe"),
+        ] {
+            if dir.join(cli).is_file() {
+                if let Some(exe) = dir
+                    .parent()
+                    .and_then(|root| existing_exe(root.join(launcher)))
+                {
                     return Some(exe);
                 }
             }
@@ -45,41 +50,150 @@ pub fn discover_vscode() -> Option<PathBuf> {
     }
     None
 }
+fn path_dirs() -> Vec<PathBuf> {
+    std::env::var_os("PATH")
+        .map(|path| {
+            std::env::split_paths(&path)
+                .filter(|path| path.is_absolute())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+fn existing_exe(path: PathBuf) -> Option<PathBuf> {
+    validate_exe(&path).is_ok().then_some(path)
+}
+pub fn resolve_vscode(configured: Option<&str>) -> Option<PathBuf> {
+    configured
+        .and_then(|path| existing_exe(PathBuf::from(path)))
+        .or_else(discover_vscode)
+}
+pub fn resolve_codex(configured: Option<&str>) -> Option<PathBuf> {
+    configured
+        .and_then(|path| existing_exe(PathBuf::from(path)))
+        .or_else(discover_codex)
+}
 pub fn discover_codex() -> Option<PathBuf> {
-    // npm's codex.cmd is not run through a shell. Locate its native binary instead.
-    fn find(root: &Path, depth: usize) -> Option<PathBuf> {
-        if depth == 0 {
-            return None;
-        }
-        for entry in std::fs::read_dir(root).ok()?.flatten() {
-            let path = entry.path();
-            if entry.file_type().ok()?.is_symlink() {
-                continue;
-            }
-            if path
-                .file_name()
-                .is_some_and(|s| s.eq_ignore_ascii_case("codex.exe"))
-            {
-                return Some(path);
-            }
-            if path.is_dir() {
-                if let Some(p) = find(&path, depth - 1) {
-                    return Some(p);
+    if let Some(path) = std::env::var_os("CODEX_INSTALL_DIR")
+        .map(PathBuf::from)
+        .and_then(|dir| existing_exe(dir.join("codex.exe")))
+    {
+        return Some(path);
+    }
+    let dirs = path_dirs();
+    if let Some(path) = dirs
+        .iter()
+        .find_map(|dir| existing_exe(dir.join("codex.exe")))
+    {
+        return Some(path);
+    }
+    // The official standalone installer makes this directory a junction.
+    if let Some(path) = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .and_then(|dir| existing_exe(dir.join("Programs/OpenAI/Codex/bin/codex.exe")))
+    {
+        return Some(path);
+    }
+    let npm_dir = std::env::var_os("APPDATA").map(|dir| PathBuf::from(dir).join("npm"));
+    if let Some(path) = dirs
+        .iter()
+        .chain(npm_dir.iter())
+        .find_map(|dir| find_npm_codex(&dir.join("node_modules/@openai")))
+    {
+        return Some(path);
+    }
+    let user = PathBuf::from(std::env::var_os("USERPROFILE")?);
+    discover_extension_codex(&user)
+}
+
+fn windows_targets() -> [(&'static str, &'static str, &'static str); 2] {
+    let x64 = ("win32-x64", "x86_64-pc-windows-msvc", "windows-x86_64");
+    let arm = ("win32-arm64", "aarch64-pc-windows-msvc", "windows-aarch64");
+    if cfg!(target_arch = "aarch64")
+        || std::env::var("PROCESSOR_ARCHITEW6432")
+            .is_ok_and(|arch| arch.eq_ignore_ascii_case("ARM64"))
+    {
+        [arm, x64]
+    } else {
+        [x64, arm]
+    }
+}
+fn find_npm_codex(scope: &Path) -> Option<PathBuf> {
+    // Resolve npm shims to the native binary. The latest and legacy packages
+    // arrange their platform binary differently.
+    for (platform, target, _) in windows_targets() {
+        let platform_package = format!("codex-{platform}");
+        for dir in [
+            scope.join(&platform_package),
+            scope
+                .join("codex/node_modules/@openai")
+                .join(&platform_package),
+            scope.join("codex"),
+        ] {
+            for suffix in ["bin", "codex"] {
+                if let Some(exe) = existing_exe(
+                    dir.join("vendor")
+                        .join(target)
+                        .join(suffix)
+                        .join("codex.exe"),
+                ) {
+                    return Some(exe);
                 }
             }
         }
-        None
     }
-    if let Some(path) = std::env::var_os("PATH") {
-        for dir in std::env::split_paths(&path) {
-            let p = dir.join("codex.exe");
-            if p.is_file() {
-                return Some(p);
+    None
+}
+
+fn discover_extension_codex(user: &Path) -> Option<PathBuf> {
+    let mut latest = None;
+    for folder in [".vscode/extensions", ".vscode-insiders/extensions"] {
+        let root = user.join(folder);
+        let Ok(entries) = std::fs::read_dir(&root) else {
+            continue;
+        };
+        let obsolete = std::fs::read(root.join(".obsolete"))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+            .unwrap_or_default();
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let Some(name) = name
+                .to_str()
+                .filter(|name| name.starts_with("openai.chatgpt-"))
+            else {
+                continue;
+            };
+            if obsolete.get(name).and_then(serde_json::Value::as_bool) == Some(true) {
+                continue;
+            }
+            let path = entry.path();
+            let Some(version) = codex_extension_manifest(&path)
+                .and_then(|manifest| extension_version(manifest["version"].as_str()?))
+            else {
+                continue;
+            };
+            let exe = windows_targets().into_iter().find_map(|(_, _, target)| {
+                existing_exe(path.join("bin").join(target).join("codex.exe"))
+            });
+            if let Some(exe) = exe {
+                if latest
+                    .as_ref()
+                    .is_none_or(|(current, _)| version > *current)
+                {
+                    latest = Some((version, exe));
+                }
             }
         }
     }
-    std::env::var_os("APPDATA")
-        .and_then(|base| find(&PathBuf::from(base).join("npm/node_modules/@openai"), 10))
+    latest.map(|(_, exe)| exe)
+}
+fn extension_version(version: &str) -> Option<(u32, u32, u32)> {
+    let mut parts = version.split('.');
+    Some((
+        parts.next()?.parse().ok()?,
+        parts.next()?.parse().ok()?,
+        parts.next()?.parse().ok()?,
+    ))
 }
 pub(crate) fn clean_env(cmd: &mut Command) {
     // Authentication overrides would defeat profile selection in the child process.
@@ -165,19 +279,14 @@ fn codex_installed(extensions: &Path) -> bool {
         .into_iter()
         .flatten()
         .flatten()
-        .any(|entry| {
-            let manifest = entry.path().join("package.json");
-            let Ok(bytes) = std::fs::read(manifest) else {
-                return false;
-            };
-            let Ok(value) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
-                return false;
-            };
-            value["publisher"]
-                .as_str()
-                .is_some_and(|p| p.eq_ignore_ascii_case("openai"))
-                && value["name"].as_str() == Some("chatgpt")
-        })
+        .any(|entry| codex_extension_manifest(&entry.path()).is_some())
+}
+fn codex_extension_manifest(root: &Path) -> Option<serde_json::Value> {
+    let bytes = std::fs::read(root.join("package.json")).ok()?;
+    let value: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+    (value["publisher"].as_str()?.eq_ignore_ascii_case("openai")
+        && value["name"].as_str()? == "chatgpt")
+        .then_some(value)
 }
 pub fn launch_vscode(exe: &Path, home: &Path, data: &Path) -> Result<()> {
     validate_exe(exe)?;
@@ -259,12 +368,10 @@ pub fn diagnostics(manager: &Manager, user: &Path) -> Result<Diagnostics> {
         auth_present: manager.home.join("auth.json").is_file(),
         config_present: manager.home.join("config.toml").is_file(),
         storage: manager.storage()?,
-        vscode_path: settings
-            .vscode_path
-            .or_else(|| discover_vscode().map(|p| p.display().to_string())),
-        codex_path: settings
-            .codex_path
-            .or_else(|| discover_codex().map(|p| p.display().to_string())),
+        vscode_path: resolve_vscode(settings.vscode_path.as_deref())
+            .map(|path| path.display().to_string()),
+        codex_path: resolve_codex(settings.codex_path.as_deref())
+            .map(|path| path.display().to_string()),
         legacy_maintenance_present: user.join(".codex-switch/maintenance/v1").exists(),
         legacy_profiles_present: user.join(".codex-switch/profiles.json").is_file()
             && user.join(".codex-switch/profiles").is_dir(),
@@ -275,6 +382,39 @@ pub fn diagnostics(manager: &Manager, user: &Path) -> Result<Diagnostics> {
 #[cfg(test)]
 mod editor_tests {
     use super::*;
+    #[test]
+    fn finds_current_native_npm_layout_and_the_latest_non_obsolete_extension() {
+        let dir = tempfile::tempdir().unwrap();
+        let (platform, target, extension_target) = windows_targets()[0];
+        let npm = dir.path().join("npm/node_modules/@openai");
+        let exe = npm.join(format!("codex-{platform}/vendor/{target}/bin/codex.exe"));
+        std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        std::fs::write(&exe, []).unwrap();
+        assert_eq!(find_npm_codex(&npm), Some(exe));
+        let extensions = dir.path().join(".vscode/extensions");
+        for version in ["26.1119.5", "26.1119.10", "26.1120.1"] {
+            let root = extensions.join(format!("openai.chatgpt-{version}-{platform}"));
+            let native = root.join("bin").join(extension_target);
+            std::fs::create_dir_all(&native).unwrap();
+            std::fs::write(native.join("codex.exe"), []).unwrap();
+            std::fs::write(
+                root.join("package.json"),
+                serde_json::json!({
+                    "publisher": "openai", "name": "chatgpt", "version": version
+                })
+                .to_string(),
+            )
+            .unwrap();
+        }
+        std::fs::write(
+            extensions.join(".obsolete"),
+            format!(r#"{{"openai.chatgpt-26.1120.1-{platform}":true}}"#),
+        )
+        .unwrap();
+        let discovered = discover_extension_codex(dir.path()).unwrap();
+        assert!(discovered
+            .starts_with(extensions.join(format!("openai.chatgpt-26.1119.10-{platform}"))));
+    }
     #[test]
     fn installation_is_checked_by_manifest_not_folder_name() {
         let dir = tempfile::tempdir().unwrap();

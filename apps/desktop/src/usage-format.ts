@@ -1,7 +1,43 @@
 import type {Language} from "./i18n";
+import type {UsageSnapshot} from "@codex-manager/shared-types";
+
+const accessExpired = "اعتبار دسترسی این حساب پایان یافته است. Codex می‌تواند نشست ذخیره‌شده را هنگام استفاده تمدید کند.";
+const accessRejected = "Codex اعتبار دسترسی فعلی را نپذیرفت. ابتدا تمدید نشست را در VS Code امتحان کنید.";
+
+export function isSessionUsageError(error: unknown): boolean {
+  return error === accessExpired || error === accessRejected;
+}
+
+export function usageErrorMessage(error: unknown): string {
+  const message = String(error);
+  switch (message) {
+    case accessExpired:
+    case accessRejected:
+    case "OpenAI اتصال از این منطقه را نپذیرفت. بررسی خودکار مصرف موقتاً متوقف شد.":
+      return message;
+    case "Reading usage limits timed out. Try again shortly.":
+      return "زمان انتظار برای دریافت مصرف تمام شد. دوباره تلاش کنید.";
+    case "Choose a valid executable installed on this computer.":
+      return "مسیر فایل اجرایی Codex را در تنظیمات بررسی کنید.";
+    default:
+      return "دریافت مصرف ممکن نشد. دوباره تلاش کنید.";
+  }
+}
 
 export function remainingPercent(used: number): number {
   return Math.max(0, Math.min(100, 100 - used));
+}
+
+export function isCurrentUsage(usage: UsageSnapshot, now: number, maxAge = 120): boolean {
+  const spendReset = usage.spendLimit?.resetsAt;
+  const hasReset = (reset: number | null | undefined) => reset != null && usage.checkedAt < reset && reset <= now;
+  return usage.checkedAt <= now && now - usage.checkedAt <= maxAge
+    && !hasReset(spendReset) && !usage.windows.some(({resetsAt}) => hasReset(resetsAt));
+}
+
+export function isUsageBlocked(usage: UsageSnapshot): boolean {
+  return usage.providerBlocked || usage.ordinaryUsageAllowed === false
+    || (usage.ordinaryUsageAllowed !== true && usage.windows.some(window => window.usedPercent >= 100));
 }
 
 export function windowLabel(minutes: number | null, kind: string, language: Language): string {

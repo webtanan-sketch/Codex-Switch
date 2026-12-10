@@ -29,8 +29,8 @@ try {
     await call('Emulation.setDeviceMetricsOverride',{width,height:1000,deviceScaleFactor:1,mobile:false});
     await call('Page.navigate',{url:'http://127.0.0.1:1421/'});
     let ready=false;
-    for(let i=0;i<150;i++){if(await evaluate("document.querySelectorAll('.usage-window progress').length===2")){ready=true;break;}await new Promise(resolve=>setTimeout(resolve,100));}
-    assert.equal(ready,true,'Usage panel did not load');
+    for(let i=0;i<150;i++){if(await evaluate("document.querySelectorAll('.usage-table progress').length===4")){ready=true;break;}await new Promise(resolve=>setTimeout(resolve,100));}
+    assert.equal(ready,true,'Usage table did not load');
     assert.equal(await evaluate('innerWidth'),width);
     assert.equal(await evaluate('document.documentElement.scrollWidth<=innerWidth'),true,`Horizontal overflow at ${width}px`);
     assert.deepEqual(await evaluate('window.testErrors'),[]);

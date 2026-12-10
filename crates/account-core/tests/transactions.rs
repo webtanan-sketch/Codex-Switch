@@ -64,6 +64,156 @@ fn real_switch_preserves_unknown_bytes() {
     assert_eq!(f.read(), auth("TEST_B", 1));
     assert_eq!(f.manager.state().unwrap().active_profile_id, Some(b));
 }
+
+#[test]
+fn disabled_profiles_keep_their_position_and_cannot_be_selected() {
+    let f = Fixture::new();
+    let (a, b) = f.pair();
+    let before = f.read();
+    let mut settings = f.manager.settings().unwrap();
+    settings.auto_switch_enabled = true;
+    f.manager.save_settings(settings).unwrap();
+
+    f.manager.set_profile_disabled(&b, true).unwrap();
+    let state = f.manager.state().unwrap();
+    assert_eq!(state.profiles[1].id, b);
+    assert!(state.profiles[1].disabled);
+    assert!(matches!(f.manager.switch(&b), Err(Error::ProfileDisabled)));
+    assert!(matches!(
+        f.manager.switch_if_current(&a, &b),
+        Err(Error::ProfileDisabled)
+    ));
+    assert!(matches!(
+        f.manager.prepare_isolated(&b),
+        Err(Error::ProfileDisabled)
+    ));
+    assert!(matches!(
+        f.manager.prepare_profile_login(&b),
+        Err(Error::ProfileDisabled)
+    ));
+    assert!(matches!(
+        f.manager
+            .read_profile_usage(std::path::Path::new("unused"), &b, false),
+        Err(Error::ProfileDisabled)
+    ));
+    assert_eq!(f.read(), before);
+
+    f.manager.set_profile_disabled(&b, false).unwrap();
+    f.manager.set_profile_disabled(&a, true).unwrap();
+    assert_eq!(
+        f.manager.state().unwrap().active_profile_id.as_deref(),
+        Some(a.as_str())
+    );
+    assert_eq!(f.read(), before);
+    assert!(matches!(
+        f.manager.switch_if_current(&a, &b),
+        Err(Error::ConcurrentWrite)
+    ));
+    f.manager.switch(&b).unwrap();
+    assert_eq!(f.read(), auth("TEST_B", 1));
+}
+#[test]
+fn priority_changes_are_persisted_without_switching_accounts() {
+    let f = Fixture::new();
+    let (a, b) = f.pair();
+    let before = f.read();
+    f.manager.move_profile(&b, true).unwrap();
+    assert_eq!(f.manager.state().unwrap().profiles[0].id, b);
+    assert_eq!(
+        f.manager.state().unwrap().active_profile_id,
+        Some(a.clone())
+    );
+    assert_eq!(f.read(), before);
+    f.manager.move_profile(&b, false).unwrap();
+    assert_eq!(f.manager.state().unwrap().profiles[0].id, a);
+    assert!(f.manager.move_profile("not-found", true).is_err());
+}
+
+#[test]
+fn automatic_switch_refuses_to_replace_a_newer_manual_selection() {
+    let f = Fixture::new();
+    let (a, b) = f.pair();
+    let mut settings = f.manager.settings().unwrap();
+    settings.auto_switch_enabled = true;
+    f.manager.save_settings(settings).unwrap();
+    f.manager.switch(&b).unwrap();
+    let before = f.read();
+    assert!(matches!(
+        f.manager.switch_if_current(&a, &b),
+        Err(Error::ConcurrentWrite)
+    ));
+    assert_eq!(f.read(), before);
+    f.write("TEST_A", 2);
+    assert!(matches!(
+        f.manager.switch_if_current(&b, &a),
+        Err(Error::ConcurrentWrite)
+    ));
+    assert_eq!(f.read(), auth("TEST_A", 2));
+}
+
+#[test]
+fn automatic_switch_requires_setting_and_updates_only_the_intended_account() {
+    let f = Fixture::new();
+    let (a, b) = f.pair();
+    assert!(!f.manager.settings().unwrap().auto_switch_enabled);
+    assert!(f.manager.switch_if_current(&a, &b).is_err());
+    let mut settings = f.manager.settings().unwrap();
+    settings.auto_switch_enabled = true;
+    f.manager.save_settings(settings).unwrap();
+    f.manager.switch_if_current(&a, &b).unwrap();
+    assert_eq!(f.manager.state().unwrap().active_profile_id, Some(b));
+    assert_eq!(f.read(), auth("TEST_B", 1));
+}
+
+#[test]
+fn sms_key_is_encrypted_and_never_returned_or_saved_in_public_settings() {
+    let f = Fixture::new();
+    let mut settings = f.manager.settings().unwrap();
+    settings.sms_enabled = true;
+    settings.sms_from = Some("+983000505".into());
+    settings.sms_recipient = Some("+989120000000".into());
+    f.manager
+        .save_settings_with_sms(settings.clone(), Some("TEST_ONLY_SMS_KEY"), false)
+        .unwrap();
+    let saved = f.manager.settings().unwrap();
+    assert!(saved.sms_configured);
+    assert!(
+        !String::from_utf8_lossy(&fs::read(f.manager.root.join("sms-key.bin")).unwrap())
+            .contains("TEST_ONLY_SMS_KEY")
+    );
+    assert!(!serde_json::to_string(&saved)
+        .unwrap()
+        .contains("TEST_ONLY_SMS_KEY"));
+    assert!(!fs::read_to_string(f.manager.root.join("settings.json"))
+        .unwrap()
+        .contains("TEST_ONLY_SMS_KEY"));
+    f.manager.save_settings(settings.clone()).unwrap();
+    assert!(f.manager.settings().unwrap().sms_configured);
+    settings.sms_enabled = false;
+    f.manager
+        .save_settings_with_sms(settings, None, true)
+        .unwrap();
+    assert!(!f.manager.settings().unwrap().sms_configured);
+}
+
+#[test]
+fn stale_executable_override_does_not_block_saving_other_settings() {
+    let f = Fixture::new();
+    let mut settings = f.manager.settings().unwrap();
+    settings.codex_path = Some(f.manager.root.join("old-codex.exe").display().to_string());
+    assert!(matches!(
+        f.manager.save_settings(settings.clone()),
+        Err(Error::Executable)
+    ));
+    fs::write(
+        f.manager.root.join("settings.json"),
+        serde_json::to_vec(&settings).unwrap(),
+    )
+    .unwrap();
+    settings.auto_switch_enabled = true;
+    f.manager.save_settings(settings).unwrap();
+    assert!(f.manager.settings().unwrap().auto_switch_enabled);
+}
 #[test]
 fn usage_is_associated_with_the_actual_login_without_switching_it() {
     let f = Fixture::new();
@@ -99,9 +249,32 @@ fn refreshed_credentials_are_restored_on_later_switch() {
 fn watcher_does_not_rewrite_unchanged_profile() {
     let f = Fixture::new();
     f.pair();
+    f.write("TEST_A", 2);
     let mut observed = HashMap::new();
     assert!(f.manager.sync_files(&mut observed).unwrap());
     assert!(!f.manager.sync_files(&mut observed).unwrap());
+}
+#[test]
+fn watcher_and_isolated_launch_keep_the_newest_codex_refresh() {
+    let f = Fixture::new();
+    let (a, b) = f.pair();
+    let isolated_auth = f.manager.prepare_isolated(&a).unwrap().join("auth.json");
+    let with_refresh = |version, time| {
+        let mut payload: serde_json::Value =
+            serde_json::from_slice(&auth("TEST_A", version)).unwrap();
+        payload["last_refresh"] = serde_json::Value::String(time);
+        serde_json::to_vec(&payload).unwrap()
+    };
+    let old = with_refresh(2, "2026-11-20T00:00:00.05Z".into());
+    let fresh = with_refresh(3, "2026-11-19T21:00:00.1-03:00".into());
+    fs::write(&isolated_auth, &old).unwrap();
+    fs::write(f.manager.home.join("auth.json"), &fresh).unwrap();
+    f.manager.sync_files(&mut HashMap::new()).unwrap();
+    f.manager.switch(&b).unwrap();
+    f.manager.prepare_isolated(&a).unwrap();
+    assert_eq!(fs::read(isolated_auth).unwrap(), fresh);
+    f.manager.switch(&a).unwrap();
+    assert_eq!(f.read(), fresh);
 }
 #[test]
 fn watcher_does_not_capture_a_different_user() {
@@ -112,6 +285,36 @@ fn watcher_does_not_capture_a_different_user() {
     assert!(matches!(f.manager.switch(&b), Err(Error::UnknownActive)));
     f.write("TEST_A", 1);
     f.manager.switch(&a).unwrap();
+}
+#[test]
+fn watcher_preserves_a_known_login_changed_outside_the_app() {
+    let f = Fixture::new();
+    let (_, b) = f.pair();
+    f.write("TEST_B", 2);
+    assert!(f.manager.sync_files(&mut HashMap::new()).unwrap());
+    let isolated = f.manager.prepare_isolated(&b).unwrap();
+    assert_eq!(
+        fs::read(isolated.join("auth.json")).unwrap(),
+        auth("TEST_B", 2)
+    );
+}
+
+#[test]
+fn selecting_the_current_account_repairs_its_stale_global_copy() {
+    let f = Fixture::new();
+    let (a, b) = f.pair();
+    f.manager.switch(&b).unwrap();
+    f.manager.switch(&a).unwrap();
+    let isolated = f.manager.prepare_isolated(&a).unwrap();
+    let mut fresh: serde_json::Value = serde_json::from_slice(&auth("TEST_A", 2)).unwrap();
+    fresh["last_refresh"] = "2026-12-01T10:00:00Z".into();
+    let fresh = serde_json::to_vec(&fresh).unwrap();
+    fs::write(isolated.join("auth.json"), &fresh).unwrap();
+
+    f.manager.switch(&a).unwrap();
+
+    assert_eq!(f.read(), fresh);
+    assert_eq!(f.manager.state().unwrap().previous_profile_id, Some(b));
 }
 #[test]
 fn before_replace_leaves_original_intact_and_recovers() {
@@ -207,6 +410,45 @@ fn login_isolated_and_cleanup_follows_save() {
     assert_eq!(f.read(), before);
 }
 #[test]
+fn profile_relogin_updates_only_the_matching_saved_account() {
+    let f = Fixture::new();
+    let (a, b) = f.pair();
+    let isolated = f.manager.prepare_isolated(&a).unwrap();
+    let (login_id, login_home) = f.manager.prepare_profile_login(&a).unwrap();
+    fs::write(login_home.join("auth.json"), auth("TEST_A", 2)).unwrap();
+
+    let refreshed = f.manager.finish_profile_login(&login_id, &a).unwrap();
+
+    assert_eq!(refreshed.id, a);
+    assert_eq!(
+        fs::read(f.manager.home.join("auth.json")).unwrap(),
+        auth("TEST_A", 2)
+    );
+    assert_eq!(
+        fs::read(isolated.join("auth.json")).unwrap(),
+        auth("TEST_A", 2)
+    );
+    assert!(!login_home.exists());
+    f.manager.switch(&b).unwrap();
+    f.manager.switch(&a).unwrap();
+    assert_eq!(f.read(), auth("TEST_A", 2));
+}
+#[test]
+fn profile_relogin_rejects_a_different_identity_without_replacing_credentials() {
+    let f = Fixture::new();
+    let (a, b) = f.pair();
+    let (login_id, login_home) = f.manager.prepare_profile_login(&a).unwrap();
+    fs::write(login_home.join("auth.json"), auth("TEST_B", 2)).unwrap();
+
+    assert!(matches!(
+        f.manager.finish_profile_login(&login_id, &a),
+        Err(Error::LoginMismatch)
+    ));
+    f.manager.switch(&b).unwrap();
+    f.manager.switch(&a).unwrap();
+    assert_eq!(f.read(), auth("TEST_A", 1));
+}
+#[test]
 fn lock_prevents_parallel_switches() {
     use fs2::FileExt;
     let f = Fixture::new();
@@ -265,7 +507,16 @@ fn redaction_and_audit_never_emit_credentials() {
     let f = Fixture::new();
     f.pair();
     account_core::audit(&f.manager.root, "access_token TEST_ONLY_SECRET", false);
-    let log = fs::read_to_string(f.manager.root.join("app.log")).unwrap();
+    let dir = f.manager.root.join("logs");
+    let entry = fs::read_dir(dir).unwrap().next().unwrap().unwrap();
+    let log = fs::read_to_string(entry.path()).unwrap();
+    let event: serde_json::Value = serde_json::from_str(log.lines().last().unwrap()).unwrap();
+    assert_eq!(event["event"], "operation");
+    let timestamp = event["time"].as_str().unwrap();
+    assert_eq!(
+        entry.file_name().to_str().unwrap(),
+        format!("{}.jsonl", &timestamp[..10])
+    );
     assert!(!log.contains("TEST_ONLY"));
     assert!(redact("Authorization: Bearer TEST_ONLY_SECRET").contains("REDACTED"));
     assert!(!redact("access_token=TEST_ONLY_SECRET").contains("TEST_ONLY_SECRET"));

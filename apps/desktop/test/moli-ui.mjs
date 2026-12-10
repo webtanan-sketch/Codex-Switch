@@ -35,13 +35,9 @@ async function waitFor(expression) {
   throw new Error(`UI condition timed out: ${expression}; ${await evaluate('document.body.innerText')}`);
 }
 async function click(label,scope='document') {
-  // Moli refreshes its on-demand layout on screenshot capture. New React nodes
-  // retain zero geometry until this paint has happened.
-  await call('Page.captureScreenshot',{format:'png'});
-  const point=await evaluate(`(()=>{const root=${scope};const button=[...root.querySelectorAll('button')].find(b=>b.textContent.trim()===${JSON.stringify(label)});if(!button)throw new Error('Button not found');const r=button.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2,disabled:button.disabled};})()`);
-  assert.equal(point.disabled,false,`Button disabled: ${label}`);
-  await call('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',clickCount:1,x:point.x,y:point.y});
-  await call('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount:1,x:point.x,y:point.y});
+  // Dispatch functional DOM clicks. Moli's on-demand geometry does not reliably
+  // update scrolled coordinates; screenshot/layout inspection is separate below.
+  await evaluate(`(()=>{const root=${scope};const button=[...root.querySelectorAll('button')].find(b=>b.textContent.trim()===${JSON.stringify(label)});if(!button)throw new Error('Button not found');if(button.disabled)throw new Error('Button disabled');button.click();})()`);
 }
 async function navigate(scenario='') {
   await call('Page.navigate',{url:`${base}/${scenario ? `?case=${scenario}` : ''}`});
@@ -54,10 +50,34 @@ try {
   await call('Page.enable'); await call('Runtime.enable');
   await call('Emulation.setDeviceMetricsOverride',{width:1120,height:1400,deviceScaleFactor:1,mobile:false});
   await navigate();
-  await waitFor("document.querySelectorAll('.usage-window progress').length===2");
-  assert.equal(await evaluate("document.querySelector('.usage-window progress').getAttribute('value')"),'77');
+  if (await evaluate("document.documentElement.lang === 'en'")) {
+    await evaluate("localStorage.setItem('ui-language', 'fa')");
+    await navigate();
+  }
+  await waitFor("document.querySelectorAll('.usage-table progress').length===4");
+  await waitFor("document.documentElement.lang==='fa'");
+  assert.match(await evaluate("getComputedStyle(document.documentElement).fontFamily"), /Vazirmatn/);
+  assert.equal(await evaluate("document.querySelector('.usage-table progress').getAttribute('value')"),'77');
   assert.equal(await evaluate('document.documentElement.dir'),'rtl');
-  assert.match(await evaluate("document.querySelector('.usage-panel').textContent"),/هفتگی/);
+  assert.match(await evaluate("document.querySelector('.usage-dashboard').textContent"),/هفتگی/);
+  assert.match(await evaluate("document.querySelector('.usage-dashboard').textContent"),/اعتبار بازنشانی موجود\s*۲/);
+  await click('مشاهدهٔ مصرف',"document.querySelectorAll('.card')[0]");
+  await waitFor("document.querySelector('.reset-credit-list')?.textContent.includes('Test reset credit')");
+  assert.match(await evaluate("document.querySelector('.usage-panel').textContent"), /سقف هزینهٔ فردی/);
+  await evaluate("document.querySelector('.usage-detail summary').click()");
+  await waitFor("document.querySelector('.usage-bucket')?.textContent.includes('Test model')");
+  await click('بستن مصرف',"document.querySelectorAll('.card')[0]");
+  await click('غیرفعال‌کردن حساب',"document.querySelectorAll('.card')[0]");
+  await waitFor("document.querySelector('.card.selected').textContent.includes('غیرفعال در برنامه')");
+  assert.equal(await evaluate("document.querySelector('.card.selected').querySelectorAll('.card-actions button:disabled').length"),3);
+  assert.equal(await evaluate("document.querySelector('.usage-table tbody tr:first-child').querySelectorAll('progress').length"),0);
+  await click('فعال‌سازی دوباره',"document.querySelectorAll('.card')[0]");
+  await waitFor("document.querySelectorAll('.usage-table progress').length===4");
+  await click('↑',"document.querySelectorAll('.usage-table tbody tr')[1]");
+  await waitFor("document.querySelector('.account-table-name')?.textContent==='Test B'");
+  assert.equal(await evaluate("document.querySelector('.card.selected h3').textContent"),'Test A');
+  await click('↓',"document.querySelectorAll('.usage-table tbody tr')[0]");
+  await waitFor("document.querySelector('.account-table-name')?.textContent==='Test A'");
   await click('تعویض حساب',"document.querySelectorAll('.card')[1]");
   await waitFor("Boolean(document.querySelector('.storage-prompt'))");
   assert.equal(await evaluate("window.testCalls.some(c=>c.command==='configure_file_storage'||c.command==='switch_profile')"),false);
@@ -67,34 +87,67 @@ try {
   await click('تعویض حساب',"document.querySelectorAll('.card')[1]");
   await waitFor("Boolean(document.querySelector('.storage-prompt'))");
   await click('فعال‌سازی و تعویض حساب');
-  await waitFor("document.querySelector('.card.selected h3')?.textContent==='Test B' && document.querySelector('.usage-window progress')?.getAttribute('value')==='62'");
+  await waitFor("document.querySelector('.card.selected h3')?.textContent==='Test B'");
   assert.deepEqual(await evaluate("window.testCalls.filter(c=>c.command==='configure_file_storage'||c.command==='switch_profile').map(c=>c.command)"),['configure_file_storage','switch_profile']);
   await click('باز کردن VS Code ↗',"document.querySelectorAll('.card')[1]");
   await waitFor("window.testCalls.some(c=>c.command==='open_vscode'&&c.args.id==='b')");
   await noErrors();
-  console.log('PASS: quota rendering, consent/cancel, file-storage setup, switching, and VS Code action');
+  console.log('PASS: all-account quotas, saved priority changes, switching, and VS Code action');
   await mkdir('target',{recursive:true});
   const screenshot=await call('Page.captureScreenshot',{format:'png'});
   await writeFile('target/moli-accounts-fa.png',Buffer.from(screenshot.data,'base64'));
-  console.log('PASS: Moli layout screenshot saved; viewport-size parity is checked separately');
+  console.log('PASS: Moli layout screenshot saved');
   await call('Emulation.setDeviceMetricsOverride',{width:1120,height:1400,deviceScaleFactor:1,mobile:false});
+  await navigate('provider-block');
+  await waitFor("document.querySelectorAll('.quota-status.exhausted').length===1");
+  assert.equal(await evaluate("document.querySelector('.quota-status.exhausted').closest('tr').querySelector('.account-table-name').textContent"),'Test A');
   await navigate('usage-error');
-  await waitFor("Boolean(document.querySelector('.usage-error'))");
-  assert.equal(await evaluate("document.querySelectorAll('.usage-window progress').length"),0);
+  await waitFor("document.querySelectorAll('.quota-status.unknown').length===2");
+  assert.equal(await evaluate("document.querySelectorAll('.usage-table progress').length"),0);
+  assert.equal(await evaluate("document.querySelectorAll('.usage-table tbody tr')[1].querySelectorAll('td:last-child button').length"),0);
+  await click('تلاش برای تمدید نشست در VS Code',"document.querySelectorAll('.usage-table tbody tr')[0]");
+  await waitFor("window.testCalls.some(c=>c.command==='open_vscode'&&c.args.id==='a')&&!document.querySelector('main').matches('[aria-busy=true]')");
+  assert.equal(await evaluate("window.testCalls.some(c=>c.command==='begin_profile_login')"),false);
+  await click('ورود مجدد به این حساب',"document.querySelectorAll('.usage-table tbody tr')[0]");
+  await waitFor("Boolean(document.querySelector('.login-state'))");
+  await click('تأیید ورود');
+  await waitFor("!document.querySelector('.login-state')");
   await noErrors();
   console.log('PASS: unavailable quota never appears as zero consumption');
   await navigate('wrong-profile');
-  await waitFor("Boolean(document.querySelector('.usage-error'))");
-  assert.equal(await evaluate("document.querySelectorAll('.usage-window progress').length"),0);
+  await waitFor("document.querySelectorAll('.quota-status.unknown').length===2");
+  assert.equal(await evaluate("document.querySelectorAll('.usage-table progress').length"),0);
   await noErrors();
   console.log('PASS: another account quota is rejected');
-  await navigate('usage-race');
-  await click('تعویض حساب',"document.querySelectorAll('.card')[1]");
-  await waitFor("Boolean(document.querySelector('.storage-prompt'))");
-  await click('فعال‌سازی و تعویض حساب');
-  await waitFor("document.querySelector('.usage-window progress')?.getAttribute('value')==='62'");
-  await new Promise(resolve=>setTimeout(resolve,3500));
-  assert.equal(await evaluate("document.querySelector('.usage-window progress').getAttribute('value')"),'62');
+  await navigate('restricted-region');
+  await waitFor("document.querySelector('.usage-dashboard [role=status]')?.textContent.includes('زمان بررسی بعدی')");
+  assert.equal(await evaluate("document.querySelector('.usage-dashboard .usage-heading button').disabled"), true);
+  await evaluate("document.querySelectorAll('nav button')[2].click()");
+  await waitFor("Boolean(document.querySelector('.recovery-actions'))");
+  await click('باز کردن پوشهٔ گزارش‌ها');
+  await waitFor("window.testCalls.some(call=>call.command==='open_logs')");
   await noErrors();
-  console.log('PASS: late quota response cannot replace the newly selected account quota');
+  console.log('PASS: regional pause and access to daily logs');
+  await navigate();
+  await evaluate("document.querySelectorAll('nav button')[1].click()");
+  await waitFor("Boolean(document.querySelector('.automation-settings'))");
+  await evaluate("document.querySelectorAll('.automation-settings input[type=checkbox]')[0].click()");
+  await evaluate("document.querySelectorAll('.automation-settings input[type=checkbox]')[2].click()");
+  await evaluate(`(()=>{const inputs=document.querySelectorAll('.sms-fields input');const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;for(const [i,value] of ['TEST_ONLY_SMS_KEY','+983000505','+989120000000'].entries()){set.call(inputs[i],value);inputs[i].dispatchEvent(new Event('input',{bubbles:true}));}})()`);
+  await click('ذخیرهٔ تنظیمات اعلان');
+  await waitFor("window.testCalls.some(c=>c.command==='save_settings'&&c.args.settings.autoSwitchEnabled&&c.args.settings.smsEnabled&&c.args.smsApiKey==='TEST_ONLY_SMS_KEY')");
+  await waitFor("document.querySelector('.sms-fields input[type=password]')?.value===''");
+  await click('ارسال پیامک آزمایشی با تنظیمات ذخیره‌شده');
+  await waitFor("window.testCalls.some(c=>c.command==='send_test_sms')");
+  await click('آزمایش اعلان ویندوز');
+  await waitFor("window.testCalls.some(c=>c.command==='test_notification')");
+  await evaluate("window.testEmit('usage-alert',{message:'TEST_AUTO_SWITCH',kind:'switched',createdAt:Math.floor(Date.now()/1000),smsStatus:'failed',notificationStatus:'sent'})");
+  await waitFor("document.body.textContent.includes('TEST_AUTO_SWITCH')&&document.body.textContent.includes('ارسال پیامک انجام نشد')");
+  await noErrors();
+  console.log('PASS: automation settings, secret input clearing, SMS/notification tests, and failed SMS status');
+  await evaluate(`(()=>{const select=document.querySelector('select');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,'en');select.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('nav button').click();})()`);
+  await waitFor("document.documentElement.dir==='ltr'&&document.querySelector('#all-usage-title')?.textContent==='All account usage'");
+  assert.match(await evaluate("document.querySelector('.usage-table').textContent"),/remaining/);
+  await noErrors();
+  console.log('PASS: English labels and LTR dashboard');
 } finally { socket.close(); }

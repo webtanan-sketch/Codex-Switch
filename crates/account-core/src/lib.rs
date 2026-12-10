@@ -1,6 +1,10 @@
+pub mod automation;
+mod diagnostics_log;
 mod service;
+pub mod sms;
 pub mod system;
 pub mod usage;
+pub use diagnostics_log::{audit, audit_result};
 use serde::{Deserialize, Serialize};
 pub use service::*;
 use std::{
@@ -22,6 +26,8 @@ pub enum Error {
     UnknownActive,
     #[error("Profile was not found or its encrypted credentials are damaged.")]
     Profile,
+    #[error("ابتدا این حساب را در فهرست حساب‌ها دوباره فعال کنید.")]
+    ProfileDisabled,
     #[error("Codex changed authentication during the operation. Retry after Codex is idle.")]
     ConcurrentWrite,
     #[error("Credential storage must explicitly be configured as file. Review System Check.")]
@@ -38,8 +44,22 @@ pub enum Error {
     UsageUnavailable,
     #[error("Reading usage limits timed out. Try again shortly.")]
     UsageTimeout,
+    #[error("اعتبار دسترسی این حساب پایان یافته است. Codex می‌تواند نشست ذخیره‌شده را هنگام استفاده تمدید کند.")]
+    UsageAccessExpired,
+    #[error("Codex اعتبار دسترسی فعلی را نپذیرفت. ابتدا تمدید نشست را در VS Code امتحان کنید.")]
+    UsageSessionRejected,
+    #[error("OpenAI اتصال از این منطقه را نپذیرفت. بررسی خودکار مصرف موقتاً متوقف شد.")]
+    UsageRegionRestricted,
+    #[error(
+        "SMS settings are incomplete. Add an IPPanel API key, sender, and recipient in Settings."
+    )]
+    SmsNotConfigured,
+    #[error("IPPanel could not send the SMS. Check the API key, sender, recipient, and network connection.")]
+    SmsFailed,
     #[error("The login is not complete. Finish Codex login in the opened terminal.")]
     LoginPending,
+    #[error("The new login belongs to a different account. The saved account was left unchanged; sign in with the same account and retry.")]
+    LoginMismatch,
     #[error("Profile name must have 1–80 characters and no control characters.")]
     Name,
 }
@@ -64,6 +84,8 @@ pub struct Profile {
     pub created_at: u64,
     pub last_used_at: Option<u64>,
     pub last_synced_at: u64,
+    #[serde(default)]
+    pub disabled: bool,
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -72,11 +94,53 @@ pub struct State {
     pub active_profile_id: Option<String>,
     pub previous_profile_id: Option<String>,
 }
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+impl State {
+    pub(crate) fn enabled_profile(&self, id: &str) -> Result<&Profile> {
+        let profile = self
+            .profiles
+            .iter()
+            .find(|profile| profile.id == id)
+            .ok_or(Error::Profile)?;
+        if profile.disabled {
+            return Err(Error::ProfileDisabled);
+        }
+        Ok(profile)
+    }
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
     pub vscode_path: Option<String>,
     pub codex_path: Option<String>,
+    #[serde(default = "default_true")]
+    pub notifications_enabled: bool,
+    #[serde(default)]
+    pub auto_switch_enabled: bool,
+    #[serde(default)]
+    pub sms_enabled: bool,
+    #[serde(default)]
+    pub sms_recipient: Option<String>,
+    #[serde(default)]
+    pub sms_from: Option<String>,
+    #[serde(default)]
+    pub sms_configured: bool,
+}
+fn default_true() -> bool {
+    true
+}
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            vscode_path: None,
+            codex_path: None,
+            notifications_enabled: true,
+            auto_switch_enabled: false,
+            sms_enabled: false,
+            sms_recipient: None,
+            sms_from: None,
+            sms_configured: false,
+        }
+    }
 }
 fn json_read<T: serde::de::DeserializeOwned + Default>(path: &Path) -> Result<T> {
     match fs::read(path) {
@@ -91,25 +155,6 @@ fn json_write<T: Serialize>(path: &Path, value: &T) -> Result<()> {
         &serde_json::to_vec_pretty(value).map_err(|_| Error::Io)?,
     )?;
     Ok(())
-}
-/// Only structured, allowlisted events are written; no arbitrary error strings.
-pub fn audit(root: &Path, operation: &str, ok: bool) {
-    use std::io::Write;
-    let allowed = [
-        "switch", "sync", "import", "recovery", "watcher", "launch", "login",
-    ];
-    let op = if allowed.contains(&operation) {
-        operation
-    } else {
-        "operation"
-    };
-    let path = root.join("app.log");
-    if fs::metadata(&path).is_ok_and(|m| m.len() > 1024 * 1024) {
-        let _ = fs::rename(&path, root.join("app.previous.log"));
-    }
-    if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(path) {
-        let _ = writeln!(f, "{} operation={} success={}", now(), op, ok);
-    }
 }
 /// Defense in depth for future diagnostics; never log payloads even after redaction.
 pub fn redact(input: &str) -> String {
