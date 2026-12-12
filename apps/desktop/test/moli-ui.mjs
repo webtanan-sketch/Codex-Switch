@@ -291,6 +291,16 @@ try {
   });if(!button)throw new Error('New Studio conversation tab not found');button.click();})()`);
   await waitFor(`${studioScope}.querySelector('.studio-chat #studio-prompt')!==null`);
   assert.equal(await evaluate(`${studioScope}.querySelector('.studio-native-history').open`),false);
+  assert.equal(await evaluate(`${studioScope}.querySelector('.studio-shortcut-help')?.textContent.includes('Ctrl+PageUp')`),true);
+  const selectedTabBeforeShortcut = await evaluate("document.querySelector('.studio-conversation-nav button[aria-current=page]')?.getAttribute('aria-label')");
+  await evaluate("document.dispatchEvent(new KeyboardEvent('keydown',{key:'PageDown',ctrlKey:true,bubbles:true,cancelable:true}))");
+  await waitFor(`document.querySelector('.studio-conversation-nav button[aria-current=page]')?.getAttribute('aria-label')!==${JSON.stringify(selectedTabBeforeShortcut)}`);
+  await evaluate("document.dispatchEvent(new KeyboardEvent('keydown',{key:'PageUp',ctrlKey:true,bubbles:true,cancelable:true}))");
+  await waitFor(`document.querySelector('.studio-conversation-nav button[aria-current=page]')?.getAttribute('aria-label')===${JSON.stringify(selectedTabBeforeShortcut)}`);
+  const inputTabBeforeShortcut = await evaluate("(()=>{const textarea=document.querySelector('#studio-prompt');textarea.focus();return document.querySelector('.studio-conversation-nav button[aria-current=page]')?.getAttribute('aria-label')})()");
+  await evaluate("document.querySelector('#studio-prompt').dispatchEvent(new KeyboardEvent('keydown',{key:'PageDown',ctrlKey:true,bubbles:true,cancelable:true}))");
+  assert.equal(await evaluate("document.querySelector('.studio-conversation-nav button[aria-current=page]')?.getAttribute('aria-label')"),inputTabBeforeShortcut);
+  console.log('PASS: Ctrl+PageUp/PageDown switches conversation tabs and leaves the composer untouched');
   await evaluate(`(()=>{const select=[...document.querySelectorAll('select')].find(item=>[...item.options].some(option=>option.value==='fa')&&[...item.options].some(option=>option.value==='en'));if(!select)throw new Error('Language selector not found');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,'fa');select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
   await waitFor("document.documentElement.lang==='fa'&&document.documentElement.dir==='rtl'");
   assert.equal(await evaluate("document.querySelector('.studio-conversation-nav button[aria-current=page]')?.getAttribute('aria-label')?.startsWith('گفت‌وگوی Studio: ')"),true);
@@ -370,7 +380,18 @@ try {
   await click('Saved project discussion', studioScope);
   await waitFor("document.querySelector('.studio-chat .studio-chat-transcript')?.textContent.includes('پاسخ ذخیره‌شده <b>safe</b>')");
   await waitFor(`${studioScope}.textContent.includes('A response is running in another conversation.')`);
-  await click('Return to running conversation', studioScope);
+  assert.equal(await evaluate("[...document.querySelectorAll('.studio-conversation-nav button')].some(button=>button.textContent.includes('Codex'))"),true);
+  assert.equal(await evaluate("[...document.querySelectorAll('.studio-conversation-nav button')].filter(button=>button.textContent.includes('Codex')).every(button=>button.disabled)"),true);
+  const activeRunShortcutSetup = await evaluate(`(()=>{const tabs=[...document.querySelectorAll('.studio-conversation-nav button')];const startIndex=tabs.findIndex((tab,index)=>tab.getAttribute('aria-label')?.startsWith('Studio conversation: ')&&tabs[index+1]?.textContent.includes('Codex'));if(startIndex<0)return null;const studioTabs=tabs.filter(tab=>tab.getAttribute('aria-label')?.startsWith('Studio conversation: ')).map(tab=>tab.getAttribute('aria-label'));const startLabel=tabs[startIndex].getAttribute('aria-label');const startStudioIndex=studioTabs.indexOf(startLabel);tabs[startIndex].click();return {startLabel,expectedNext:studioTabs[(startStudioIndex+1)%studioTabs.length],studioCount:studioTabs.length}})()`);
+  assert.ok(activeRunShortcutSetup);
+  assert.ok(activeRunShortcutSetup.studioCount>=2);
+  assert.notEqual(activeRunShortcutSetup.startLabel,activeRunShortcutSetup.expectedNext);
+  await waitFor(`document.querySelector('.studio-conversation-nav button[aria-current=page]')?.getAttribute('aria-label')===${JSON.stringify(activeRunShortcutSetup.startLabel)}`);
+  await evaluate("document.dispatchEvent(new KeyboardEvent('keydown',{key:'PageDown',ctrlKey:true,bubbles:true,cancelable:true}))");
+  await waitFor(`document.querySelector('.studio-conversation-nav button[aria-current=page]')?.getAttribute('aria-label')===${JSON.stringify(activeRunShortcutSetup.expectedNext)}`);
+  if (!await evaluate("[...document.querySelectorAll('.studio-chat button')].some(button=>button.textContent.includes('Stop response'))")) {
+    await click('Return to running conversation', studioScope);
+  }
   await waitFor("Array.from(document.querySelectorAll('.studio-chat button')).some(button=>button.textContent.includes('Stop response'))");
   console.log('PASS: switch to saved chat and return while a response keeps running');
   await click('Stop response', "document.querySelector('.studio-chat')");

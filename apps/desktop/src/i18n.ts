@@ -528,4 +528,5 @@ export const english: Record<string,string> = {
   "بررسی شد؛ پاک‌کردن هشدار": "Reviewed; dismiss warning",
   "اجرای ناتمام برای این حساب و پروژه پیدا نشد.": "No unfinished run was found for this account and project.",
   "زمان ثبت نامعتبر است.": "The recorded time is invalid.",
+  "میان‌بر جابه‌جایی بین گفت‌وگوها:": "Switch conversations:",
 };

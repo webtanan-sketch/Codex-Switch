@@ -82,6 +82,7 @@ function StudioProjectSessions({projectId, profileId, t}: {
   const [reviewingRecovery, setReviewingRecovery] = useState<string | null>(null);
   const [recoveryRefresh, setRecoveryRefresh] = useState(0);
   const viewCounter = useRef(0);
+  const conversationTabRefs = useRef(new Map<string, HTMLButtonElement>());
   const [views, setViews] = useState<ConversationView[]>([{key:"studio:new:0",thread:null,native:false}]);
   const [selectedViewKey, setSelectedViewKey] = useState("studio:new:0");
   const selectedView = views.find(item => item.key === selectedViewKey) ?? views[0];
@@ -164,6 +165,28 @@ function StudioProjectSessions({projectId, profileId, t}: {
       .finally(() => { if (active) setRecoveryLoading(false); });
     return () => { active = false; };
   }, [projectId, profileId, status, recoveryRefresh]);
+
+  useEffect(() => {
+    function switchConversation(event: KeyboardEvent) {
+      if (!event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || event.isComposing || event.repeat) return;
+      if (event.key !== "PageUp" && event.key !== "PageDown") return;
+      const target = event.target;
+      if (target instanceof HTMLElement && (target.isContentEditable || target.closest("input, textarea, select, [contenteditable=\"true\"]"))) return;
+      if (busy || configurationBusy) return;
+      const availableViews = views.filter(item => !activeRun || !item.native);
+      if (availableViews.length < 2) return;
+      const currentIndex = availableViews.findIndex(item => item.key === selectedViewKey);
+      if (currentIndex < 0) return;
+      const step = event.key === "PageUp" ? -1 : 1;
+      const next = availableViews[(currentIndex + step + availableViews.length) % availableViews.length];
+      if (!next) return;
+      event.preventDefault();
+      setSelectedViewKey(next.key);
+      requestAnimationFrame(() => conversationTabRefs.current.get(next.key)?.focus());
+    }
+    document.addEventListener("keydown", switchConversation);
+    return () => document.removeEventListener("keydown", switchConversation);
+  }, [activeRun, busy, configurationBusy, selectedViewKey, views]);
 
   async function load(command: "studio_scope_status" | "authorize_studio_scope" | "begin_studio_login", renew = false) {
     setBusy(true);
@@ -285,14 +308,21 @@ function StudioProjectSessions({projectId, profileId, t}: {
         {views.map(view => {
           const label = view.title || (view.thread ? t("گفت‌وگوی ذخیره‌شده") : t("گفت‌وگوی تازه"));
           const type = t(view.native ? "گفت‌وگوی Codex" : "گفت‌وگوی Studio");
-          return <button key={view.key} type="button" title={`${type}: ${label}`}
+          return <button key={view.key} ref={element => {
+              if (element) conversationTabRefs.current.set(view.key, element);
+              else conversationTabRefs.current.delete(view.key);
+            }} type="button" title={`${type}: ${label}`}
             aria-label={`${type}: ${label}`} aria-current={selectedView.key === view.key ? "page" : undefined}
+            aria-keyshortcuts="Control+PageUp Control+PageDown"
             disabled={busy || configurationBusy || (view.native && Boolean(activeRun))}
             onClick={() => setSelectedViewKey(view.key)}>
             <span>{type}</span><bdi>{label}</bdi>
           </button>;
         })}
       </nav>
+      {views.length > 1 && <p className="hint studio-shortcut-help">
+        {t("میان‌بر جابه‌جایی بین گفت‌وگوها:")} <kbd dir="ltr">Ctrl+PageUp</kbd> / <kbd dir="ltr">Ctrl+PageDown</kbd>
+      </p>}
       <StudioCodexHistory projectId={projectId} profileId={profileId} disabled={chatBusy}
         activeThread={selectedView.native ? selectedView.thread : null}
         onOpenThread={(thread, title) => showConversation(thread, true, title)} t={t}/>
