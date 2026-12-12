@@ -279,6 +279,10 @@
         const {projectId,profileId,threadId,cursor} = args;
         if (!projectScopes.has(`${projectId}/${profileId}`) || studioLogins.get(profileId) !== 'ready') throw 'account';
         if (threadId === 'new-fixture-thread') return {messages:[],nextCursor:null};
+        if (threadId === 'interrupted-thread-1') return {messages:[
+          {id:'interrupted-user',turnId:'interrupted-turn-1',role:'user',text:'Interrupted request for review (synthetic fixture)',truncated:false},
+          {id:'interrupted-assistant',turnId:'interrupted-turn-1',role:'assistant',text:'Saved response before interruption (synthetic fixture)',truncated:false},
+        ],nextCursor:null};
         if (threadId !== 'fixture-thread') throw 'scope';
         if (cursor === 'fixture-older') return {messages:[{id:'early',turnId:'early-turn',role:'user',text:'پیام قدیمی‌تر',truncated:false}],nextCursor:null};
         return {messages:[

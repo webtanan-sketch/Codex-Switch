@@ -235,6 +235,10 @@ try {
     {projectId:'project-a',profileId:'b'});
   await click('Open conversation for review', studioScope);
   await waitFor("window.testCalls.some(call=>call.command==='read_studio_chat' && call.args.threadId==='interrupted-thread-1')");
+  await waitFor(`${studioScope}.querySelector('.studio-chat-transcript')?.textContent.includes('Interrupted request for review (synthetic fixture)')`);
+  assert.deepEqual(await evaluate("window.testCalls.find(call=>call.command==='studio_thread_history' && call.args.threadId==='interrupted-thread-1').args"),
+    {projectId:'project-a',profileId:'b',threadId:'interrupted-thread-1',cursor:null});
+  assert.equal(await evaluate(`${studioScope}.querySelector('.studio-history .usage-error')===null`),true);
   assert.equal(await evaluate(`${studioScope}.querySelectorAll('.studio-conversation-nav button').length>0`),true);
   await click('Reviewed; dismiss warning', studioScope);
   await waitFor(`${studioScope}.querySelector('.studio-recovery-list')?.querySelectorAll('li').length===1`);
