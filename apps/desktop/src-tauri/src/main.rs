@@ -25,6 +25,8 @@ struct App {
     #[cfg(feature = "studio-v2")]
     studio_git: std::sync::Mutex<()>,
     #[cfg(feature = "studio-v2")]
+    studio_search: std::sync::Mutex<()>,
+    #[cfg(feature = "studio-v2")]
     studio_login: std::sync::Mutex<studio_scope::LoginProcess>,
     #[cfg(feature = "studio-v2")]
     studio_chat: std::sync::Mutex<studio_chat::ChatJobs>,
@@ -406,6 +408,8 @@ fn main() {
                 #[cfg(feature = "studio-v2")]
                 studio_git: std::sync::Mutex::new(()),
                 #[cfg(feature = "studio-v2")]
+                studio_search: std::sync::Mutex::new(()),
+                #[cfg(feature = "studio-v2")]
                 studio_login: std::sync::Mutex::default(),
                 #[cfg(feature = "studio-v2")]
                 studio_chat: std::sync::Mutex::default(),
@@ -538,6 +542,8 @@ fn main() {
             studio::list_studio_project_changes,
             #[cfg(feature = "studio-v2")]
             studio::read_studio_project_patch,
+            #[cfg(feature = "studio-v2")]
+            studio::search_studio_project,
             read_profile_usage,
             read_all_profile_usage,
             switch_profile,

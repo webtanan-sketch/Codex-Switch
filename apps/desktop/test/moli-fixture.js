@@ -106,6 +106,15 @@
         if (args.id !== firstProject.id) throw 'unknown';
         return fixtureProject(firstProject);
       }
+      if (command === 'search_studio_project') {
+        const {projectId,query}=args;
+        if (![firstProject.id,secondProject.id].includes(projectId)) throw 'unknown';
+        const gitInventory = projectId === firstProject.id;
+        const path = gitInventory ? 'src/یادداشت.md' : 'release.txt';
+        const file = {path,source:gitInventory?'tracked':'local',size:24,modifiedAt:1700000000,sha256:'7'.repeat(64),
+          lines:query.mode==='text'?[{number:7,excerpt:'needle <b>safe</b>'}]:[],moreLines:false};
+        return {files:[file],inspected:3,skipped:1,limited:false,gitInventory};
+      }
       if (command === 'list_studio_project_changes') {
         if (args.projectId !== firstProject.id) throw 'git-worktree';
         return {changes:[

@@ -170,8 +170,17 @@ try {
   assert.equal(await evaluate("document.querySelectorAll('.studio-project-tabs button[aria-pressed]').length"), 2);
   await click('Release notes', "document.querySelector('.studio-project-tabs')");
   await waitFor("document.querySelector('.studio-project-detail')?.textContent.includes('No Git repository found.')");
+  assert.equal(await evaluate("window.testCalls.some(call=>call.command==='search_studio_project')"),false);
+  const searchScope = "document.querySelector('.studio-project-search')";
+  await evaluate(`${searchScope}.querySelector('summary').click()`);
+  await evaluate(`(()=>{const root=${searchScope};const select=root.querySelector('select');select.value='path';select.dispatchEvent(new Event('change',{bubbles:true}));const input=root.querySelector('input[type=search]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'release');input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+  await click('Search files', searchScope);
+  await waitFor(`${searchScope}.querySelector('.studio-search-results')?.textContent.includes('release.txt')`);
+  assert.deepEqual(await evaluate("window.testCalls.find(call=>call.command==='search_studio_project').args"),
+    {projectId:'project-b',query:{term:'release',mode:'path',matchCase:false,exclude:[]}});
   await click('Close active project', "document.querySelector('.studio-project-tabs')");
   await waitFor("document.querySelector('.studio-project-detail')?.textContent.includes('feature/studio')");
+  assert.equal(await evaluate(`${searchScope}.querySelector('.studio-search-results')===null`),true);
   console.log('PASS: choose and reopen local projects, cancellation, Git metadata and open-project switching');
   const gitScope = "document.querySelector('.studio-git-review')";
   await click('Show changes', gitScope);
@@ -188,6 +197,17 @@ try {
   await click('Refresh changes', gitScope);
   await waitFor(`${gitScope}.querySelector('.studio-git-patch')===null && ${gitScope}.querySelectorAll('li').length===3`);
   console.log('PASS: scoped Git review, safe patch display, protected-file preview and refresh');
+  await evaluate(`${searchScope}.querySelector('summary').click()`);
+  await evaluate(`(()=>{const root=${searchScope};const input=root.querySelector('input[type=search]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'needle');input.dispatchEvent(new Event('input',{bubbles:true}));root.querySelector('input[type=checkbox]').click();root.querySelector('form details summary').click();const excluded=root.querySelector('textarea');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(excluded,'ignored');excluded.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+  await click('Search files', searchScope);
+  await waitFor(`${searchScope}.querySelector('.studio-search-lines pre')?.textContent.includes('needle <b>safe</b>')`);
+  assert.equal(await evaluate(`${searchScope}.querySelector('.studio-search-lines b')===null`),true);
+  await evaluate(`${searchScope}.querySelector('.studio-search-results summary').click()`);
+  await waitFor(`${searchScope}.querySelector('.studio-search-results details')?.open`);
+  assert.equal(await evaluate(`${searchScope}.querySelector('.studio-search-metadata').textContent.includes('SHA-256')`),true);
+  assert.deepEqual(await evaluate("window.testCalls.filter(call=>call.command==='search_studio_project').at(-1).args"),
+    {projectId:'project-a',query:{term:'needle',mode:'text',matchCase:true,exclude:['ignored']}});
+  console.log('PASS: local file and content search, Git labels, exclusions, safe excerpts and project isolation');
   const studioScope = "document.querySelector('.studio-session-scope')";
   async function selectStudioAccount(id) {
     await evaluate(`(()=>{const select=${studioScope}.querySelector('select');select.value=${JSON.stringify(id)};select.dispatchEvent(new Event('change',{bubbles:true}));})()`);

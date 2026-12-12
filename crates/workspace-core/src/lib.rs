@@ -10,6 +10,7 @@ use uuid::Uuid;
 mod draft;
 mod git_review;
 mod scope;
+mod search;
 mod token_ledger;
 pub use draft::{
     AttachmentInfo, AttachmentKind, Draft, DraftAttachment, DraftSubmission, MAX_ATTACHMENT_INPUT,
@@ -17,6 +18,7 @@ pub use draft::{
 };
 pub use git_review::{GitReview, GitReviewError, ProjectChanges, ReviewPatch};
 pub use scope::{AccountStatus, RuntimeScope};
+pub use search::{ProjectSearchResults, SearchError, SearchMode, SearchQuery};
 pub use token_ledger::{TokenLedger, TokenTally, TurnTokenRecord};
 
 const SCHEMA_VERSION: i64 = 6;

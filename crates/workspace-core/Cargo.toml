@@ -7,8 +7,10 @@ license.workspace = true
 [dependencies]
 base64 = "0.22"
 codex-auth = { path = "../codex-auth" }
+ignore = "0.4.25"
 image = { version = "=0.25.8", default-features = false, features = ["png", "jpeg", "webp"] }
 profile-vault = { path = "../profile-vault" }
+regex = "1"
 rusqlite = { version = "=0.40.2", default-features = false, features = ["bundled"] }
 serde.workspace = true
 sha1 = "=0.10.6"

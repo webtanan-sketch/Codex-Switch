@@ -137,7 +137,7 @@ impl Catalog {
 }
 
 impl GitReview {
-    fn new(project: &Path) -> Result<Self, GitReviewError> {
+    pub(super) fn new(project: &Path) -> Result<Self, GitReviewError> {
         let info = git_info(project).ok_or(GitReviewError::Worktree)?;
         let root = canonical_folder(Path::new(&info.root)).map_err(|_| GitReviewError::Worktree)?;
         let prefix = project
@@ -183,6 +183,43 @@ impl GitReview {
             changes: display,
             truncated,
         })
+    }
+
+    pub(super) fn search_paths(&self) -> Result<(BTreeMap<String, bool>, bool), GitReviewError> {
+        let mut paths = BTreeMap::new();
+        let mut skipped = false;
+        for (tracked, flags) in [
+            (true, &["ls-files", "-z", "--cached"][..]),
+            (
+                false,
+                &[
+                    "ls-files",
+                    "-z",
+                    "--others",
+                    "--exclude-per-directory=.gitignore",
+                ][..],
+            ),
+        ] {
+            let output = self.scoped_command(flags)?;
+            for path in output
+                .split(|byte| *byte == 0)
+                .filter(|path| !path.is_empty())
+            {
+                let relative = entry_path(path, &self.prefix).and_then(|path| {
+                    Path::new(&path)
+                        .strip_prefix(&self.prefix)
+                        .ok()?
+                        .to_str()
+                        .map(|path| path.replace('\\', "/"))
+                });
+                if let Some(relative) = relative {
+                    paths.entry(relative).or_insert(tracked);
+                } else {
+                    skipped = true;
+                }
+            }
+        }
+        Ok((paths, skipped))
     }
 
     pub fn preview(&self, change_id: &str) -> Result<ReviewPatch, GitReviewError> {
@@ -561,7 +598,10 @@ fn working_file(root: &Path, relative: &str) -> Result<Option<Vec<u8>>, GitRevie
     Ok(Some(bytes))
 }
 
-fn working_metadata(root: &Path, relative: &str) -> Result<Option<Metadata>, GitReviewError> {
+pub(super) fn working_metadata(
+    root: &Path,
+    relative: &str,
+) -> Result<Option<Metadata>, GitReviewError> {
     let mut path = root.to_owned();
     let mut last = None;
     for component in Path::new(relative).components() {
@@ -586,7 +626,7 @@ fn working_metadata(root: &Path, relative: &str) -> Result<Option<Metadata>, Git
     Ok(last)
 }
 
-fn viewable_text(data: &[u8]) -> Option<&str> {
+pub(super) fn viewable_text(data: &[u8]) -> Option<&str> {
     let data = std::str::from_utf8(data).ok()?;
     if data
         .chars()
@@ -661,6 +701,46 @@ mod tests {
         );
         git(exe, root, &["config", "core.autocrlf", "false"]);
         git(exe, root, &["config", "commit.gpgsign", "false"]);
+    }
+
+    #[test]
+    fn project_search_uses_the_registered_git_prefix_and_ignore_rules() {
+        use crate::{SearchMode, SearchQuery};
+        let Some(exe) = find_git() else {
+            eprintln!("Git integration skipped because no local executable is installed");
+            return;
+        };
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("repo");
+        let selected = root.join("بخش محلی");
+        fs::create_dir_all(&selected).unwrap();
+        setup(&exe, &root);
+        fs::write(root.join(".gitignore"), "*.ignored\n").unwrap();
+        fs::write(root.join("outside.txt"), "fixture needle elsewhere").unwrap();
+        fs::write(selected.join("indexed.ignored"), "fixture needle tracked").unwrap();
+        git(&exe, &selected, &["add", "-f", "--", "indexed.ignored"]);
+        fs::write(selected.join("working.txt"), "fixture needle untracked").unwrap();
+        fs::write(selected.join("secret.ignored"), "fixture needle omitted").unwrap();
+        let catalog = Catalog::new(&temp.path().join("studio"));
+        let registered = catalog.add_folder(&selected).unwrap().project;
+        let report = catalog
+            .search_project(
+                &registered.id,
+                &SearchQuery {
+                    term: "fixture needle".to_owned(),
+                    mode: SearchMode::Text,
+                    match_case: true,
+                    exclude: Vec::new(),
+                },
+            )
+            .unwrap();
+        let json = serde_json::to_value(report).unwrap();
+        assert_eq!(json["gitInventory"], true);
+        assert_eq!(json["files"].as_array().unwrap().len(), 2);
+        assert_eq!(json["files"][0]["path"], "indexed.ignored");
+        assert_eq!(json["files"][0]["source"], "tracked");
+        assert_eq!(json["files"][1]["path"], "working.txt");
+        assert_eq!(json["files"][1]["source"], "untracked");
     }
 
     #[test]

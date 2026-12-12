@@ -2,8 +2,8 @@ use crate::App;
 use tauri::Manager as _;
 use tauri_plugin_dialog::DialogExt;
 use workspace_core::{
-    Catalog, GitReviewError, OpenedProject, ProjectChanges, RecentProject, ReviewPatch,
-    WorkspaceError,
+    Catalog, GitReviewError, OpenedProject, ProjectChanges, ProjectSearchResults, RecentProject,
+    ReviewPatch, SearchError, SearchQuery, WorkspaceError,
 };
 
 pub(super) fn project_error(error: WorkspaceError) -> &'static str {
@@ -149,4 +149,26 @@ pub(super) async fn read_studio_project_patch(
     })
     .await
     .map_err(|_| "git-read")?
+}
+
+#[tauri::command]
+pub(super) async fn search_studio_project(
+    handle: tauri::AppHandle,
+    project_id: String,
+    query: SearchQuery,
+) -> Result<ProjectSearchResults, &'static str> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let app = handle.state::<App>();
+        let _inspection = app.studio_search.try_lock().map_err(|_| "busy")?;
+        Catalog::new(&app.manager.root)
+            .search_project(&project_id, &query)
+            .map_err(|error| match error {
+                SearchError::Project(error) => project_error(error),
+                SearchError::Query => "search-query",
+                SearchError::Protected => "search-protected",
+                SearchError::Read => "search-read",
+            })
+    })
+    .await
+    .map_err(|_| "search-read")?
 }

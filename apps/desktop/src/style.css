@@ -197,6 +197,19 @@ footer > span:last-child { margin-inline-start: auto; }
 .studio-project-detail dt, .studio-project-list small { color: var(--muted); }
 .studio-project-list { display: grid; gap: 6px; list-style: none; padding: 0; margin: 0; }
 .studio-project-list button { display: grid; gap: 2px; width: 100%; text-align: start; overflow-wrap: anywhere; }
+.studio-project-search { margin-block: 14px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 7px; }
+.studio-project-search summary { cursor: pointer; overflow-wrap: anywhere; }
+.studio-project-search form { display: grid; gap: 10px; margin-block: 10px; }
+.studio-project-search form label { margin-block: 0; }
+.studio-project-search form button { justify-self: start; }
+.studio-project-search textarea { inline-size: 100%; padding: 6px; resize: vertical; font: inherit; }
+.studio-search-results, .studio-search-lines { display: grid; list-style: none; padding: 0; gap: 6px; }
+.studio-search-results > li { border-block-start: 1px solid var(--line); padding-block-start: 10px; }
+.studio-search-lines li { min-inline-size: 0; border-radius: 6px; background: #111b1b; padding: 6px 9px; }
+.studio-search-lines pre { margin-block: 3px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.studio-search-lines span, .studio-search-metadata dt { color: var(--muted); font-size: .86rem; }
+.studio-search-metadata { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 8px; }
+.studio-search-metadata dd { margin: 0; overflow-wrap: anywhere; }
 .studio-session-scope { margin-block: 20px; border-block-start: 1px solid var(--line); padding-block-start: 14px; }
 .studio-git-review { margin-block: 20px; border-block-start: 1px solid var(--line); padding-block-start: 14px; }
 .studio-git-review .studio-project-list button { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; }

@@ -77,6 +77,24 @@ export interface StudioConfigurationReport {
   sources: {scope: "studio" | "project"; instructions: string | null; rules: StudioInventory<string>; readable: boolean}[];
 }
 
+export interface StudioSearchHit {
+  path: string;
+  source: "tracked" | "untracked" | "local";
+  size: number;
+  modifiedAt: number | null;
+  sha256: string | null;
+  lines: {number: number; excerpt: string}[];
+  moreLines: boolean;
+}
+
+export interface StudioProjectSearchResults {
+  files: StudioSearchHit[];
+  inspected: number;
+  skipped: number;
+  limited: boolean;
+  gitInventory: boolean;
+}
+
 export interface StudioSkill {
   id: string;
   name: string;

@@ -4,6 +4,7 @@ import type {OpenedStudioProject, Profile, RecentStudioProject} from "@codex-man
 import type {Language} from "./i18n";
 import {StudioSessionScope} from "./StudioSessionScope";
 import {StudioGitReview} from "./StudioGitReview";
+import {StudioProjectSearch} from "./StudioProjectSearch";
 
 const errors: Record<string, string> = {
   busy: "پنجرهٔ انتخاب پوشه باز است.",
@@ -94,6 +95,7 @@ export function StudioProjects({language, profiles, t}: {
     </dl>}
     {current && <StudioSessionScope key={current.project.id} projectId={current.project.id} profiles={profiles} t={t}/>}
     {current?.git && <StudioGitReview key={`git-${current.project.id}`} projectId={current.project.id} t={t}/>}
+    {current && <StudioProjectSearch key={`search-${current.project.id}`} projectId={current.project.id} t={t}/>}
     <div role="status">{error && <p className="usage-error">{t(error)}</p>}</div>
     <h3>{t("پروژه‌های اخیر")}</h3>
     {recent.length > 0 ? <ul className="studio-project-list">
