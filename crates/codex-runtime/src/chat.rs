@@ -6,7 +6,9 @@ use crate::{
     history::{valid_id, verify_thread},
     initialize, run_server, same_project, scoped_home, skills,
     transport::{Frame, Transport},
-    ApprovalPrompt, CommandActivity, McpStartup, ProbeError, ReviewDecision, SkillOptions, TIMEOUT,
+    usage::{usage_update, UsageTracker, UsageUpdate, USAGE_METHOD},
+    ApprovalPrompt, CommandActivity, McpStartup, ProbeError, ReviewDecision, SkillOptions,
+    TurnUsage, MAX_STUDIO_TOKENS, TIMEOUT,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -53,11 +55,13 @@ pub enum TextEvent {
     CommandLimit,
     Skills(Vec<String>),
     McpStartup(McpStartup),
+    Usage(TurnUsage),
 }
 
 pub struct TurnControl<'a> {
     stop: &'a AtomicBool,
     review: Option<&'a mpsc::Receiver<ReviewDecision>>,
+    token_budget: Option<u64>,
 }
 
 impl<'a> TurnControl<'a> {
@@ -65,13 +69,23 @@ impl<'a> TurnControl<'a> {
         Self {
             stop,
             review: Some(decisions),
+            token_budget: None,
         }
+    }
+
+    pub fn with_token_budget(mut self, token_budget: Option<u64>) -> Self {
+        self.token_budget = token_budget;
+        self
     }
 }
 
 impl<'a> From<&'a AtomicBool> for TurnControl<'a> {
     fn from(stop: &'a AtomicBool) -> Self {
-        Self { stop, review: None }
+        Self {
+            stop,
+            review: None,
+            token_budget: None,
+        }
     }
 }
 
@@ -159,6 +173,8 @@ struct ThreadStart {
     sandbox: Sandbox,
     #[serde(skip)]
     mcp_startup: Vec<McpStartup>,
+    #[serde(skip)]
+    restored_usage: Option<UsageUpdate>,
 }
 
 #[derive(Deserialize)]
@@ -230,7 +246,14 @@ pub fn run_text_turn<'a, 'b>(
 ) -> Result<TextTurnOutcome, ProbeError> {
     let input = input.into();
     let mut items = input.encode()?;
-    let TurnControl { stop, review } = control.into();
+    let control = control.into();
+    let stop = control.stop;
+    if control
+        .token_budget
+        .is_some_and(|budget| !(1..=MAX_STUDIO_TOKENS).contains(&budget))
+    {
+        return Err(ProbeError::Input);
+    }
     if stop.load(Ordering::Relaxed) {
         return Ok(TextTurnOutcome::Interrupted);
     }
@@ -260,7 +283,7 @@ pub fn run_text_turn<'a, 'b>(
             transport,
             project,
             thread_id,
-            approval_policy(review.is_some()),
+            approval_policy(control.review.is_some()),
         )?;
         event(TextEvent::Thread {
             id: thread.thread.id.clone(),
@@ -275,13 +298,18 @@ pub fn run_text_turn<'a, 'b>(
         if !selected.names.is_empty() {
             event(TextEvent::Skills(selected.names))?;
         }
+        let usage = UsageTracker::new(
+            thread_id.is_some(),
+            thread.restored_usage,
+            control.token_budget,
+        );
         run_turn(
             transport,
             &thread.thread.id,
             project,
             Value::Array(items),
-            stop,
-            review,
+            control,
+            usage,
             &mut event,
         )
     })
@@ -309,8 +337,15 @@ fn open_thread(
         "thread/start"
     };
     let mut updates: Vec<(String, McpStartup)> = Vec::new();
+    let mut restored_usage = None;
     let mut result: ThreadStart =
         transport.request_observing(method, params, TIMEOUT, |method, params| {
+            if method == USAGE_METHOD {
+                if let Some(update) = thread_id.and_then(|thread| usage_update(thread, params)) {
+                    restored_usage = Some(update);
+                }
+                return;
+            }
             if method != "mcpServer/startupStatus/updated" {
                 return;
             }
@@ -349,6 +384,7 @@ fn open_thread(
             update.record(&mut result.mcp_startup);
         }
     }
+    result.restored_usage = restored_usage;
     Ok(result)
 }
 
@@ -357,10 +393,11 @@ fn run_turn(
     thread: &str,
     project: &Path,
     input: Value,
-    stop: &AtomicBool,
-    review: Option<&mpsc::Receiver<ReviewDecision>>,
+    control: TurnControl<'_>,
+    mut usage: UsageTracker,
     event: &mut impl FnMut(TextEvent) -> Result<(), ProbeError>,
 ) -> Result<TextTurnOutcome, ProbeError> {
+    let TurnControl { stop, review, .. } = control;
     let mut params = json!({
         "threadId": thread, "input": input,
         "approvalPolicy": approval_policy(review.is_some()),
@@ -389,8 +426,10 @@ fn run_turn(
         {
             return Err(ProbeError::Timeout);
         }
-        let stopping =
-            interrupt.is_some() || stop.load(Ordering::Relaxed) || elapsed >= MAX_TURN_TIME;
+        let stopping = interrupt.is_some()
+            || stop.load(Ordering::Relaxed)
+            || usage.budget_reached()
+            || elapsed >= MAX_TURN_TIME;
         if terminal.is_none() {
             if let Some(approvals) = approvals.as_mut() {
                 let decision = review
@@ -420,6 +459,9 @@ fn run_turn(
                     id: response.turn.id.clone(),
                 })?;
                 acknowledged = true;
+                if let Some(sample) = usage.acknowledged(&response.turn.id) {
+                    event(TextEvent::Usage(sample))?;
+                }
                 let outcome = response.turn.outcome()?;
                 if terminal.is_none() {
                     terminal = outcome;
@@ -447,6 +489,20 @@ fn run_turn(
             Frame::Rejected(id, _) if interrupt.is_some_and(|(request, _, _)| id == request) => {
                 // The turn may have finished while the stop request crossed the wire.
                 // Wait for its authoritative terminal notification within the same deadline.
+            }
+            Frame::Notification { method, params }
+                if method == USAGE_METHOD && terminal.is_none() =>
+            {
+                let turn = if acknowledged {
+                    observed_turn.as_deref()
+                } else {
+                    None
+                };
+                if let Some(sample) =
+                    usage_update(thread, &params).and_then(|update| usage.received(update, turn))
+                {
+                    event(TextEvent::Usage(sample))?;
+                }
             }
             Frame::Notification { method, params } if terminal.is_none() => {
                 if let Some(approvals) = approvals.as_mut() {
@@ -635,8 +691,8 @@ mod tests {
             "fixture-thread",
             &root,
             json!([]),
-            &AtomicBool::new(false),
-            None,
+            (&AtomicBool::new(false)).into(),
+            UsageTracker::new(false, None, None),
             &mut |event| {
                 if let TextEvent::Command(command) = event {
                     activity.push(serde_json::to_value(command).unwrap());
@@ -672,6 +728,58 @@ mod tests {
         json!({"method":"turn/completed","params":{"threadId":"fixture-thread","turn":{
             "id":"fixture-turn","status":status,"error":error
         }}})
+    }
+
+    #[test]
+    fn an_acknowledged_token_limit_interrupts_the_current_turn_only() {
+        let reading = |thread: &str, turn: &str, count: u64| {
+            let counts = json!({"inputTokens":count,"cachedInputTokens":0,"outputTokens":0,"reasoningOutputTokens":0,"totalTokens":count});
+            json!({"method":USAGE_METHOD,"params":{"threadId":thread,"turnId":turn,"tokenUsage":{"total":counts,"last":counts}}})
+        };
+        let mut output = Vec::new();
+        let mut transport = frames(
+            &mut output,
+            &[
+                reading("fixture-thread", "previous-turn", 90),
+                reading("fixture-thread", "fixture-turn", 100),
+                turn_reply("inProgress"),
+                reading("another-thread", "fixture-turn", 300),
+                reading("fixture-thread", "fixture-turn", 100),
+                reading("fixture-thread", "fixture-turn", 114),
+                json!({"id":2,"result":{}}),
+                completed("interrupted", Value::Null),
+            ],
+        );
+        let mut readings = Vec::new();
+        let stop = AtomicBool::new(false);
+        let outcome = run_turn(
+            &mut transport,
+            "fixture-thread",
+            Path::new("."),
+            json!([]),
+            TurnControl::from(&stop).with_token_budget(Some(20)),
+            UsageTracker::new(true, None, Some(20)),
+            &mut |event| {
+                if let TextEvent::Usage(sample) = event {
+                    readings.push((sample.turn.unwrap().total_tokens, sample.budget_reached));
+                }
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(outcome, TextTurnOutcome::Interrupted);
+        assert_eq!(readings, [(10, false), (24, true)]);
+        let lines: Vec<Value> = String::from_utf8(output)
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[1]["method"], "turn/interrupt");
+        assert_eq!(
+            lines[1]["params"],
+            json!({"threadId":"fixture-thread","turnId":"fixture-turn"})
+        );
     }
 
     #[test]
@@ -723,8 +831,8 @@ mod tests {
                 "fixture-thread",
                 Path::new("."),
                 json!([text_item("سلام")]),
-                &AtomicBool::new(false),
-                None,
+                (&AtomicBool::new(false)).into(),
+                UsageTracker::new(false, None, None),
                 &mut |event| {
                     events.push(event);
                     Ok(())
@@ -777,8 +885,8 @@ mod tests {
                 "fixture-thread",
                 Path::new("."),
                 json!([text_item("Stop test")]),
-                &AtomicBool::new(true),
-                None,
+                (&AtomicBool::new(true)).into(),
+                UsageTracker::new(false, None, None),
                 &mut |_| Ok(())
             )
             .unwrap(),
@@ -816,8 +924,8 @@ mod tests {
                     "fixture-thread",
                     Path::new("."),
                     json!([text_item("Test")]),
-                    &AtomicBool::new(false),
-                    None,
+                    (&AtomicBool::new(false)).into(),
+                    UsageTracker::new(false, None, None),
                     &mut |_| Ok(())
                 )
                 .unwrap(),
@@ -838,8 +946,8 @@ mod tests {
                 "fixture-thread",
                 Path::new("."),
                 json!([text_item("Test")]),
-                &AtomicBool::new(false),
-                None,
+                (&AtomicBool::new(false)).into(),
+                UsageTracker::new(false, None, None),
                 &mut |event| {
                     assert!(
                         matches!(event, TextEvent::Turn { .. }),

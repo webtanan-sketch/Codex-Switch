@@ -8,8 +8,8 @@ use crate::{
 };
 use codex_runtime::{
     run_text_turn, ApprovalPrompt, CommandActivity, McpStartup, ProbeError, ReviewDecision,
-    SkillOptions, TextEvent, TextTurnOutcome, TurnAttachment, TurnControl, TurnInput,
-    MAX_PROMPT_BYTES,
+    SkillOptions, TextEvent, TextTurnOutcome, TurnAttachment, TurnControl, TurnInput, TurnUsage,
+    MAX_PROMPT_BYTES, MAX_STUDIO_TOKENS,
 };
 use serde::{Deserialize, Serialize};
 use std::sync::{
@@ -17,7 +17,9 @@ use std::sync::{
     mpsc, Arc, Mutex, MutexGuard,
 };
 use tauri::Manager as _;
-use workspace_core::{AttachmentKind, Catalog, DraftSubmission, RuntimeScope};
+use workspace_core::{
+    AttachmentKind, Catalog, DraftSubmission, RuntimeScope, TokenTally, TurnTokenRecord,
+};
 
 const MAX_MESSAGES: usize = 16;
 const MAX_MESSAGE_BYTES: usize = 24 * 1024;
@@ -41,6 +43,9 @@ pub(super) struct ChatSnapshot {
     skill_names: Vec<String>,
     mcp_startup: Vec<McpStartup>,
     model: Option<String>,
+    usage: Option<TurnUsage>,
+    usage_storage_problem: bool,
+    token_budget: Option<u64>,
     messages: Vec<Message>,
     commands: Vec<CommandActivity>,
     commands_limited: bool,
@@ -154,9 +159,11 @@ pub(super) async fn start_studio_chat(
             review_changes,
             skill_ids,
             share_external_skills,
+            token_budget,
         } = options;
         if (prompt.trim().is_empty() && attachment_ids.is_empty())
             || prompt.len() > MAX_PROMPT_BYTES
+            || token_budget.is_some_and(|budget| !(1..=MAX_STUDIO_TOKENS).contains(&budget))
         {
             return Err("input");
         }
@@ -200,6 +207,9 @@ pub(super) async fn start_studio_chat(
                 .map(|file| file.info.name.clone())
                 .collect(),
             model: None,
+            usage: None,
+            usage_storage_problem: false,
+            token_budget,
             skill_names: Vec::new(),
             mcp_startup: Vec::new(),
             messages: Vec::new(),
@@ -232,6 +242,7 @@ pub(super) async fn start_studio_chat(
         let worker_handle = handle.clone();
         tauri::async_runtime::spawn_blocking(move || {
             let mut draft_problem = None;
+            let mut active_model = String::new();
             let scope = &job.scope;
             let result = files.inputs(&submission).and_then(|attachments| {
                 run_text_turn(
@@ -247,18 +258,22 @@ pub(super) async fn start_studio_chat(
                             share_external: share_external_skills,
                         },
                     },
-                    decisions.as_ref().map_or_else(
-                        || TurnControl::from(&job.stop),
-                        |receiver| TurnControl::reviewed(&job.stop, receiver),
-                    ),
+                    decisions
+                        .as_ref()
+                        .map_or_else(
+                            || TurnControl::from(&job.stop),
+                            |receiver| TurnControl::reviewed(&job.stop, receiver),
+                        )
+                        .with_token_budget(token_budget),
                     |event| {
-                        if let TextEvent::Thread { id, .. } = &event {
+                        if let TextEvent::Thread { id, model } = &event {
                             let app = worker_handle.state::<App>();
                             ensure_unchanged(&app, &job.project, &job.identity, scope)
                                 .map_err(|_| ProbeError::Scope)?;
                             catalog
                                 .bind_turn_thread(intent, id)
                                 .map_err(|_| ProbeError::Checkpoint)?;
+                            active_model.clone_from(model);
                         }
                         if let TextEvent::Turn { id } = &event {
                             catalog
@@ -275,6 +290,17 @@ pub(super) async fn start_studio_chat(
                                 draft_problem = Some("draft-storage");
                             }
                         }
+                        let usage_failed = if let TextEvent::Usage(usage) = &event {
+                            catalog
+                                .record_codex_usage(
+                                    scope,
+                                    intent,
+                                    usage_record(&active_model, usage),
+                                )
+                                .is_err()
+                        } else {
+                            false
+                        };
                         let mut snapshot = job.snapshot().map_err(|_| ProbeError::Checkpoint)?;
                         match event {
                             TextEvent::Thread { id, model } => {
@@ -311,6 +337,10 @@ pub(super) async fn start_studio_chat(
                             TextEvent::Skills(names) => snapshot.skill_names = names,
                             TextEvent::McpStartup(update) => {
                                 update.record(&mut snapshot.mcp_startup)
+                            }
+                            TextEvent::Usage(usage) => {
+                                snapshot.usage = Some(usage);
+                                snapshot.usage_storage_problem = usage_failed;
                             }
                         }
                         snapshot.revision = snapshot.revision.saturating_add(1);
@@ -349,6 +379,23 @@ pub(super) async fn start_studio_chat(
     .map_err(|_| "connection")?
 }
 
+fn usage_record<'a>(model: &'a str, usage: &TurnUsage) -> TurnTokenRecord<'a> {
+    // Runtime measurements and submitted limits are bounded to MAX_STUDIO_TOKENS.
+    TurnTokenRecord {
+        model,
+        thread_tokens: usage.thread.total_tokens as i64,
+        budget_tokens: usage.budget.map(|budget| budget as i64),
+        turn: usage.turn.map(|counts| TokenTally {
+            input_tokens: counts.input_tokens as i64,
+            cached_input_tokens: counts.cached_input_tokens as i64,
+            cache_write_input_tokens: counts.cache_write_input_tokens.map(|count| count as i64),
+            output_tokens: counts.output_tokens as i64,
+            reasoning_output_tokens: counts.reasoning_output_tokens as i64,
+            total_tokens: counts.total_tokens as i64,
+        }),
+    }
+}
+
 #[derive(Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub(super) struct StudioSubmissionOptions {
@@ -357,6 +404,7 @@ pub(super) struct StudioSubmissionOptions {
     review_changes: bool,
     skill_ids: Vec<String>,
     share_external_skills: bool,
+    token_budget: Option<u64>,
 }
 
 #[tauri::command]

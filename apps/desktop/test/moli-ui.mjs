@@ -224,6 +224,11 @@ try {
   assert.deepEqual(await evaluate("window.testCalls.find(call=>call.command==='list_studio_threads').args"), {projectId:'project-a',profileId:'b'});
   const prompt = 'این فایل را توضیح بده';
   await waitFor("document.querySelector('#studio-prompt')?.disabled===false");
+  await click('Studio token report', "document.querySelector('.studio-chat')");
+  await waitFor("document.querySelector('.studio-token-table tbody')?.textContent.includes('openai/fixture-model')");
+  assert.deepEqual(await evaluate("window.testCalls.find(call=>call.command==='read_studio_token_ledger').args"),
+    {projectId:'project-a',profileId:'b',threadId:null});
+  await click('Studio token report', "document.querySelector('.studio-chat')");
   await evaluate(`(()=>{const input=document.querySelector('#studio-prompt');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,${JSON.stringify(prompt)});input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
   const draftScope = "document.querySelector('.studio-composer')";
   await click('Add attachments', draftScope);
@@ -254,7 +259,7 @@ try {
   await waitFor("document.querySelector('.studio-chat-transcript')?.textContent.includes('این فایل را توضیح بده')");
   assert.deepEqual(await evaluate("window.testCalls.find(call=>call.command==='start_studio_chat').args"),
     {projectId:'project-a',profileId:'b',threadId:null,prompt,options:{attachmentIds:['attachment-1','attachment-2'],shareExternal:true,
-      reviewChanges:false,skillIds:[],shareExternalSkills:false}});
+      reviewChanges:false,skillIds:[],shareExternalSkills:false,tokenBudget:null}});
   console.log('PASS: picker, clipboard, file drop, preview, removal, draft restoration and explicit attachment consent');
   await evaluate("window.streamStudioChat('پاسخ Codex <b>safe</b>')");
   await waitFor("document.querySelector('.studio-chat-transcript')?.textContent.includes('پاسخ Codex <b>safe</b>')");
@@ -302,11 +307,12 @@ try {
   await waitFor("document.querySelector('.studio-chat button[type=submit]')?.disabled===true");
   await evaluate("document.querySelector('.studio-attachment-consent input').click()");
   await waitFor("document.querySelector('.studio-chat button[type=submit]')?.disabled===false");
+  await evaluate(`(()=>{const input=document.querySelector('.studio-token-budget input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'۱۲۳');input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
   await click('Send in this session', chatScope);
   await waitFor("document.querySelector('.studio-chat-transcript')?.textContent.includes('این دلیل را بیشتر توضیح بده')");
   assert.deepEqual(await evaluate("window.testCalls.filter(call=>call.command==='start_studio_chat').at(-1).args"),
     {projectId:'project-a',profileId:'b',threadId:'fixture-thread',prompt:followup,options:{attachmentIds:[],shareExternal:false,
-      reviewChanges:true,skillIds:['b'.repeat(64)],shareExternalSkills:true}});
+      reviewChanges:true,skillIds:['b'.repeat(64)],shareExternalSkills:true,tokenBudget:123}});
   await waitFor("document.querySelector('.studio-chat-transcript [aria-label=\"Message skills\"]')?.textContent.includes('$home-fixture')");
   console.log('PASS: scoped skill list, safe metadata, search, disabled state, and external skill consent');
   await evaluate("window.streamStudioChat(''); window.requestStudioApproval(7)");
@@ -322,6 +328,15 @@ try {
     [{projectId:'project-a',profileId:'b',id:'2',approvalId:7,accept:false},
       {projectId:'project-a',profileId:'b',id:'2',approvalId:8,accept:true}]);
   console.log('PASS: opt-in file review, safe diff rendering, and job-scoped one-time decisions');
+  await evaluate("window.streamStudioTokens(125,221)");
+  await waitFor("document.querySelector('.studio-token-usage')?.textContent.includes('Reported usage reached the token limit')");
+  assert.equal(await evaluate("document.querySelector('.studio-token-usage dt').textContent"), 'Turn tokens');
+  assert.equal(await evaluate("document.querySelector('.studio-token-usage dd').textContent === (125).toLocaleString()"),true);
+  await click('Studio token report', chatScope);
+  await waitFor("document.querySelector('.studio-token-history p')?.textContent.includes('Logged tokens for this project and account')");
+  assert.deepEqual(await evaluate("window.testCalls.filter(call=>call.command==='read_studio_token_ledger').at(-1).args"),
+    {projectId:'project-a',profileId:'b',threadId:'fixture-thread'});
+  console.log('PASS: localized token limit, live usage, and scoped persisted usage view');
   await evaluate("window.streamStudioChat('پاسخ پیگیری', 'completed')");
   await waitFor("document.querySelector('.studio-chat [role=status]')?.textContent.includes('Response complete.') || [...document.querySelectorAll('.studio-chat [role=status]')].some(item=>item.textContent.includes('Response complete.'))");
   await waitFor("Array.from(document.querySelectorAll('.studio-session-scope button')).some(button=>button.textContent==='New conversation'&&!button.disabled)");

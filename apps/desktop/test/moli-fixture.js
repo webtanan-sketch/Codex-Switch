@@ -26,6 +26,14 @@
     return drafts.get(key);
   };
   let studioChat;
+  const tokenCounts = totalTokens => ({inputTokens:totalTokens-5,cachedInputTokens:2,cacheWriteInputTokens:null,
+    outputTokens:5,reasoningOutputTokens:1,totalTokens});
+  window.streamStudioTokens = (turnTotal, threadTotal) => {
+    const budget = studioChat.snapshot.tokenBudget;
+    studioChat.snapshot.usage = {thread:tokenCounts(threadTotal),latest:tokenCounts(20),turn:tokenCounts(turnTotal),
+      modelContextWindow:200000,budget,budgetReached:budget!==null && turnTotal>=budget};
+    studioChat.snapshot.revision++;
+  };
   const skills = [
     {id:'a'.repeat(64),name:'project-fixture',description:'Project skill <b>safe</b>',source:'repo',
       external:false,enabled:true,available:true,dependencies:0},
@@ -152,8 +160,15 @@
           sources:[{scope:'project',instructions:'TEAM_GUIDE.md',rules:{items:['workspace.rules'],limited:false},readable:true}],
         };
       }
+      if (command === 'read_studio_token_ledger') {
+        const {projectId,profileId,threadId}=args;
+        if (!projectScopes.has(`${projectId}/${profileId}`) || studioLogins.get(profileId) !== 'ready') throw 'account';
+        const totals = {recordedTurns:2,measuredTurns:1,totalTokens:125};
+        return {project:totals,thread:threadId ? totals : null,
+          recent:[{model:'fixture-model',provider:'openai',turn:tokenCounts(125),threadTokens:221,budgetTokens:123,recordedAt:1700000000}]};
+      }
       if (command === 'start_studio_chat') {
-        const {projectId,profileId,prompt,threadId,options: {attachmentIds,shareExternal,reviewChanges,skillIds,shareExternalSkills}} = args;
+        const {projectId,profileId,prompt,threadId,options: {attachmentIds,shareExternal,reviewChanges,skillIds,shareExternalSkills,tokenBudget}} = args;
         if (!projectScopes.has(`${projectId}/${profileId}`) || studioLogins.get(profileId) !== 'ready') throw 'account';
         const draft = getDraft(args);
         const selected = attachmentIds.map(id=>draft.attachments.find(file=>file.id===id));
@@ -164,7 +179,8 @@
         if (!shareExternalSkills && chosen.some(skill=>skill.external)) throw 'skill-consent';
         const snapshot = {id:String((studioChat ? Number(studioChat.snapshot.id) : 0) + 1),revision:1,prompt,threadId,turnId:null,
           model:null,messages:[],attachmentNames:selected.map(file=>file.name),truncated:false,state:'starting',problem:null,
-          approval:null,reviewChanges,commands:[],commandsLimited:false,skillNames:chosen.map(skill=>skill.name),mcpStartup:[]};
+          approval:null,reviewChanges,commands:[],commandsLimited:false,skillNames:chosen.map(skill=>skill.name),mcpStartup:[],
+          usage:null,tokenBudget,usageStorageProblem:false};
         studioChat = {projectId,profileId,snapshot,draft,attachmentIds};
         return structuredClone(snapshot);
       }

@@ -7,6 +7,7 @@ mod compatibility;
 mod history;
 mod skills;
 mod transport;
+mod usage;
 pub use approval::{ApprovalFile, ApprovalPrompt, ReviewDecision};
 pub use chat::{
     run_text_turn, TextEvent, TextTurnOutcome, TurnAttachment, TurnControl, TurnInput,
@@ -18,6 +19,7 @@ pub use compatibility::{
 };
 pub use history::{read_project_history, ThreadHistory};
 pub use skills::{list_project_skills, ProjectSkills, SkillOptions, SkillSummary};
+pub use usage::{TokenCounts, TurnUsage, MAX_STUDIO_TOKENS};
 
 use serde::{de::IgnoredAny, Deserialize, Serialize};
 use serde_json::json;

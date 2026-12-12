@@ -307,6 +307,31 @@ pub(super) async fn inspect_studio_configuration(
     .map_err(|_| "connection")?
 }
 
+#[tauri::command]
+pub(super) async fn read_studio_token_ledger(
+    handle: tauri::AppHandle,
+    project_id: String,
+    profile_id: String,
+    thread_id: Option<String>,
+) -> Result<workspace_core::TokenLedger, &'static str> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let app = handle.state::<App>();
+        let profile = enabled_profile(&app, &profile_id)?;
+        let scope = ready_scope(&app, &project_id, &profile)?;
+        let catalog = catalog(&app);
+        if let Some(thread) = thread_id.as_deref() {
+            require_owned_thread(&catalog, &scope, thread)?;
+        }
+        let ledger = catalog
+            .token_ledger(&scope, thread_id.as_deref())
+            .map_err(project_error)?;
+        ensure_unchanged(&app, &project_id, &profile, &scope)?;
+        Ok(ledger)
+    })
+    .await
+    .map_err(|_| "storage")?
+}
+
 fn read_scoped<T>(
     app: &App,
     project_id: &str,

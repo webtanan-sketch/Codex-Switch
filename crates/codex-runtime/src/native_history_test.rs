@@ -391,6 +391,57 @@ fn official_skill_inventory_and_explicit_invocation() {
 
 #[test]
 #[ignore = "requires a native executable via CODEX_STUDIO_TEST_EXE"]
+fn official_token_measurement_uses_the_native_resume_checkpoint() {
+    let exe = PathBuf::from(std::env::var_os("CODEX_STUDIO_TEST_EXE").unwrap());
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().join("studio-home");
+    let project = temp.path().join("پروژهٔ شمارش توکن");
+    fs::create_dir(&project).unwrap();
+    let project = project.canonicalize().unwrap();
+    let model = mock_model(&home, None);
+    let mut thread = None;
+    for (prompt, expected_thread_total) in [
+        ("First synthetic request.", 4),
+        ("Second synthetic request.", 8),
+    ] {
+        let mut sample = None;
+        let mut confirmed_thread = None;
+        let result = with_watchdog(|stop| {
+            run_text_turn(
+                &exe,
+                &home,
+                &project,
+                thread.as_deref(),
+                prompt,
+                stop,
+                |event| {
+                    match event {
+                        TextEvent::Thread { id, .. } => confirmed_thread = Some(id),
+                        TextEvent::Usage(usage) => sample = Some(usage),
+                        _ => (),
+                    }
+                    Ok(())
+                },
+            )
+        });
+        assert_eq!(result.unwrap(), TextTurnOutcome::Completed);
+        assert!(thread.is_none() || thread == confirmed_thread);
+        thread = confirmed_thread;
+        let sample = sample.expect("Codex must report a scoped usage update");
+        assert_eq!(sample.thread.total_tokens, expected_thread_total);
+        assert_eq!(
+            sample.turn.map(|counts| counts.total_tokens),
+            Some(4),
+            "{sample:?}"
+        );
+        assert_eq!(sample.latest.input_tokens, 2);
+        assert_eq!(sample.latest.output_tokens, 2);
+    }
+    assert_eq!(model.finish().len(), 2);
+}
+
+#[test]
+#[ignore = "requires a native executable via CODEX_STUDIO_TEST_EXE"]
 fn official_chat_reports_unavailable_configured_mcp() {
     let exe = PathBuf::from(std::env::var_os("CODEX_STUDIO_TEST_EXE").unwrap());
     let temp = tempfile::tempdir().unwrap();

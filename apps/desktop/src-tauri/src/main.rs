@@ -513,6 +513,8 @@ fn main() {
             #[cfg(feature = "studio-v2")]
             studio_scope::inspect_studio_configuration,
             #[cfg(feature = "studio-v2")]
+            studio_scope::read_studio_token_ledger,
+            #[cfg(feature = "studio-v2")]
             studio_chat::start_studio_chat,
             #[cfg(feature = "studio-v2")]
             studio_chat::read_studio_chat,

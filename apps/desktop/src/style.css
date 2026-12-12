@@ -218,6 +218,13 @@ footer > span:last-child { margin-inline-start: auto; }
 .studio-compat-summary dt { color: var(--muted); font-size: .86rem; }
 .studio-compat-summary dd { margin-inline-start: 0; }
 .studio-compatibility h4 { margin-block: 8px 4px; }
+.studio-token-budget { display: grid; gap: 5px; }
+.studio-token-history { margin-block: 8px; }
+.studio-token-table { max-inline-size: 100%; overflow: auto; }
+.studio-token-table table { inline-size: 100%; border-collapse: collapse; }
+.studio-token-table caption, .studio-token-table th, .studio-token-table td { text-align: start; padding: 5px 8px; }
+.studio-token-table th, .studio-token-table td { border-block-end: 1px solid var(--line); }
+.studio-token-usage summary { cursor: pointer; }
 .studio-session-list { padding-inline-start: 1.4rem; overflow-wrap: anywhere; }
 .studio-session-list button[aria-pressed="true"] { border-color: var(--accent); }
 .studio-history { margin-block-end: 10px; }

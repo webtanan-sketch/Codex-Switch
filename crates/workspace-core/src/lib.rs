@@ -10,14 +10,16 @@ use uuid::Uuid;
 mod draft;
 mod git_review;
 mod scope;
+mod token_ledger;
 pub use draft::{
     AttachmentInfo, AttachmentKind, Draft, DraftAttachment, DraftSubmission, MAX_ATTACHMENT_INPUT,
     MAX_DRAFT_BYTES,
 };
 pub use git_review::{GitReview, GitReviewError, ProjectChanges, ReviewPatch};
 pub use scope::{AccountStatus, RuntimeScope};
+pub use token_ledger::{TokenLedger, TokenTally, TurnTokenRecord};
 
-const SCHEMA_VERSION: i64 = 5;
+const SCHEMA_VERSION: i64 = 6;
 const RECENT_LIMIT: u8 = 32;
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -164,6 +166,29 @@ impl Catalog {
                         preview BLOB NOT NULL
                     ) STRICT;
                     CREATE INDEX studio_attachments_draft ON studio_draft_attachments(scope_id, slot);",
+                )?;
+            }
+            if current < 6 {
+                migration.execute_batch(
+                    "CREATE TABLE studio_turn_usage (
+                        scope_id TEXT NOT NULL REFERENCES runtime_scopes(id),
+                        native_thread_id TEXT NOT NULL,
+                        native_turn_id TEXT NOT NULL,
+                        intent_id INTEGER NOT NULL UNIQUE REFERENCES turn_intents(id),
+                        provider TEXT NOT NULL,
+                        model TEXT NOT NULL,
+                        input_tokens INTEGER,
+                        cached_input_tokens INTEGER,
+                        cache_write_input_tokens INTEGER,
+                        output_tokens INTEGER,
+                        reasoning_output_tokens INTEGER,
+                        turn_tokens INTEGER,
+                        thread_tokens INTEGER NOT NULL,
+                        budget_tokens INTEGER,
+                        recorded_at INTEGER NOT NULL DEFAULT (unixepoch()),
+                        PRIMARY KEY(scope_id, native_thread_id, native_turn_id)
+                    ) STRICT;
+                    CREATE INDEX studio_turn_usage_recent ON studio_turn_usage(scope_id, intent_id DESC);",
                 )?;
             }
             migration.pragma_update(None, "user_version", SCHEMA_VERSION)?;

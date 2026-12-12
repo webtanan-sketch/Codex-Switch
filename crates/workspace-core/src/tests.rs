@@ -33,6 +33,89 @@ fn opening_a_folder_twice_keeps_the_same_project_identity() {
 }
 
 #[test]
+fn token_ledger_migrates_v5_and_only_updates_the_scoped_acknowledged_turn() {
+    let temp = tempfile::tempdir().unwrap();
+    let catalog = Catalog::new(temp.path());
+    let project = catalog
+        .add_folder(&folder(&temp, "project"))
+        .unwrap()
+        .project;
+    let owner = catalog
+        .authorize_scope(&project.id, &Uuid::new_v4().to_string())
+        .unwrap();
+    let other = catalog
+        .authorize_scope(&project.id, &Uuid::new_v4().to_string())
+        .unwrap();
+    let intent = catalog.record_turn_intent(&owner).unwrap();
+    catalog.bind_turn_thread(intent, "thread-fixture").unwrap();
+    catalog
+        .connect()
+        .unwrap()
+        .execute_batch("DROP TABLE studio_turn_usage; PRAGMA user_version = 5;")
+        .unwrap();
+    let catalog = Catalog::new(temp.path());
+    assert!(catalog
+        .token_ledger(&owner, Some("thread-fixture"))
+        .unwrap()
+        .recent
+        .is_empty());
+    let record = |measured: Option<i64>| TurnTokenRecord {
+        model: "fixture-model",
+        turn: measured.map(|total_tokens| TokenTally {
+            input_tokens: total_tokens,
+            total_tokens,
+            ..TokenTally::default()
+        }),
+        thread_tokens: 300,
+        budget_tokens: Some(100),
+    };
+    assert!(catalog
+        .record_codex_usage(&owner, intent, record(Some(20)))
+        .is_err());
+    catalog.bind_native_turn(intent, "turn-fixture").unwrap();
+    assert!(catalog
+        .record_codex_usage(&other, intent, record(Some(20)))
+        .is_err());
+    catalog
+        .record_codex_usage(&owner, intent, record(Some(20)))
+        .unwrap();
+    catalog
+        .record_codex_usage(&owner, intent, record(Some(30)))
+        .unwrap();
+    catalog.finish_turn_intent(intent, "completed").unwrap();
+    assert!(catalog
+        .record_codex_usage(&owner, intent, record(Some(50)))
+        .is_err());
+
+    let second = catalog.record_turn_intent(&owner).unwrap();
+    catalog.bind_turn_thread(second, "other-thread").unwrap();
+    catalog.bind_native_turn(second, "another-turn").unwrap();
+    catalog
+        .record_codex_usage(&owner, second, record(None))
+        .unwrap();
+    let report = Catalog::new(temp.path())
+        .token_ledger(&owner, None)
+        .unwrap();
+    assert_eq!(report.project.recorded_turns, 2);
+    assert_eq!(report.project.measured_turns, 1);
+    assert_eq!(report.project.total_tokens, Some(30));
+    assert_eq!(report.recent.len(), 2);
+    assert!(report.recent[0].turn.is_none());
+    assert_eq!(report.recent[1].turn.unwrap().total_tokens, 30);
+    assert_eq!(report.recent[1].thread_tokens, 300);
+    let selected = catalog
+        .token_ledger(&owner, Some("thread-fixture"))
+        .unwrap();
+    assert_eq!(selected.thread.unwrap().total_tokens, Some(30));
+    assert_eq!(selected.recent.len(), 1);
+    assert!(catalog
+        .token_ledger(&other, None)
+        .unwrap()
+        .recent
+        .is_empty());
+}
+
+#[test]
 fn turn_intent_survives_reopen_and_never_automatically_replays() {
     let temp = tempfile::tempdir().unwrap();
     let catalog = Catalog::new(temp.path());
@@ -48,7 +131,8 @@ fn turn_intent_survives_reopen_and_never_automatically_replays() {
         .connect()
         .unwrap()
         .execute_batch(
-            "DROP INDEX turn_intents_thread;
+            "DROP TABLE studio_turn_usage;
+         DROP INDEX turn_intents_thread;
          ALTER TABLE turn_intents DROP COLUMN native_turn_id;
          DROP TABLE studio_draft_attachments;
          DROP TABLE studio_drafts;
@@ -132,7 +216,7 @@ fn v1_catalog_keeps_recent_projects_and_requires_new_scope_consent() {
     let connection = catalog.connect().unwrap();
     connection
         .execute_batch(
-            "DROP TABLE studio_draft_attachments; DROP TABLE studio_drafts;
+            "DROP TABLE studio_turn_usage; DROP TABLE studio_draft_attachments; DROP TABLE studio_drafts;
              DROP TABLE turn_intents; DROP TABLE runtime_scopes; PRAGMA user_version = 1;",
         )
         .unwrap();

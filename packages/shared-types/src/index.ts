@@ -100,6 +100,38 @@ export interface StudioSubmissionOptions {
   reviewChanges: boolean;
   skillIds: string[];
   shareExternalSkills: boolean;
+  tokenBudget: number | null;
+}
+
+export interface StudioTokenCounts {
+  inputTokens: number;
+  cachedInputTokens: number;
+  cacheWriteInputTokens: number | null;
+  outputTokens: number;
+  reasoningOutputTokens: number;
+  totalTokens: number;
+}
+
+export interface StudioTurnUsage {
+  thread: StudioTokenCounts;
+  latest: StudioTokenCounts;
+  turn: StudioTokenCounts | null;
+  modelContextWindow: number | null;
+  budget: number | null;
+  budgetReached: boolean;
+}
+
+export interface StudioUsageTotals {
+  recordedTurns: number;
+  measuredTurns: number;
+  totalTokens: number | null;
+}
+
+export interface StudioTokenLedger {
+  project: StudioUsageTotals;
+  thread: StudioUsageTotals | null;
+  recent: {model: string; provider: string; turn: StudioTokenCounts | null; threadTokens: number;
+    budgetTokens: number | null; recordedAt: number}[];
 }
 
 export interface StudioChatSnapshot {
@@ -112,6 +144,9 @@ export interface StudioChatSnapshot {
   skillNames: string[];
   mcpStartup: StudioMcpStartup[];
   model: string | null;
+  usage: StudioTurnUsage | null;
+  tokenBudget: number | null;
+  usageStorageProblem: boolean;
   messages: {id: string; text: string}[];
   commands: StudioCommandActivity[];
   commandsLimited: boolean;

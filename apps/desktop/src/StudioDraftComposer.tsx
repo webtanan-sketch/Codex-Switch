@@ -51,6 +51,7 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, o
   const [skills, setSkills] = useState<StudioSkill[]>([]);
   const [skillsLoading, setSkillsLoading] = useState(false);
   const [shareExternalSkills, setShareExternalSkills] = useState(false);
+  const [budgetText, setBudgetText] = useState("");
   const [error, setError] = useState("");
   const [dragging, setDragging] = useState(false);
   const revision = useRef(0);
@@ -60,6 +61,9 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, o
   const hasExternal = files.some(file => file.external);
   const hasExternalSkills = skills.some(skill => skill.external);
   const shareBlocked = (hasExternal && !consent) || (hasExternalSkills && !shareExternalSkills);
+  const budgetValue = budgetText.trim().replace(/[۰-۹٠-٩]/g, digit => String(digit.charCodeAt(0) & 15));
+  const tokenBudget = budgetValue ? Number(budgetValue) : null;
+  const badBudget = tokenBudget !== null && (!/^\d+$/.test(budgetValue) || !Number.isSafeInteger(tokenBudget) || tokenBudget < 1);
   const locked = !loaded || busy || disabled;
 
   useEffect(() => {
@@ -148,13 +152,13 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, o
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (locked || skillsLoading || tooLong || shareBlocked || (!prompt.trim() && !files.length)) return;
+    if (locked || skillsLoading || tooLong || badBudget || shareBlocked || (!prompt.trim() && !files.length)) return;
     setBusy(true);
     setError("");
     try {
       await persist(prompt);
       await onSend(prompt, {attachmentIds: files.map(file => file.id), shareExternal: consent, reviewChanges,
-        skillIds: skills.map(skill => skill.id), shareExternalSkills});
+        skillIds: skills.map(skill => skill.id), shareExternalSkills, tokenBudget});
     } catch (problem) {
       setError(studioDraftError(problem) ?? messages["draft-storage"]);
     } finally {
@@ -210,9 +214,17 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, o
       <input type="checkbox" checked={reviewChanges} disabled={locked} onChange={event => setReviewChanges(event.target.checked)}/>
       {t("تغییرات پیشنهادی فایل‌ها را در این پیام برای تأیید نشان بده")}
     </label>
-    {(error || tooLong) && <p className="usage-error" role="status">{t(tooLong ? "یک پیام کوتاه‌تر وارد کنید." : error)}</p>}
+    <label className="studio-token-budget">
+      {t("سقف توکن این پیام (اختیاری)")}
+      <input type="text" inputMode="numeric" dir="ltr" maxLength={16} disabled={locked}
+        aria-invalid={badBudget} aria-describedby="studio-token-budget-help" value={budgetText}
+        onChange={event => setBudgetText(event.target.value)} />
+    </label>
+    <p id="studio-token-budget-help" className="hint">{t("وقتی مصرف گزارش‌شده به این سقف برسد، Studio درخواست توقف می‌دهد. عملیات در جریان ممکن است از سقف عبور کند.")}</p>
+    {(error || tooLong || badBudget) && <p className="usage-error" role="status">{
+      t(tooLong ? "یک پیام کوتاه‌تر وارد کنید." : badBudget ? "سقف توکن باید یک عدد صحیح مثبت باشد." : error)}</p>}
     <button className="primary" type="submit"
-      disabled={locked || skillsLoading || tooLong || shareBlocked || (!prompt.trim() && !files.length)}>
+      disabled={locked || skillsLoading || tooLong || badBudget || shareBlocked || (!prompt.trim() && !files.length)}>
       {threadId ? t("ارسال پیام در همین نشست") : t("شروع گفت‌وگوی تازه")}
     </button>
   </form>;

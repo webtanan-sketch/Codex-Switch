@@ -2,6 +2,7 @@ import {useEffect, useRef, useState} from "react";
 import {invoke} from "@tauri-apps/api/core";
 import type {StudioChatSnapshot, StudioCommandActivity, StudioMcpStartup, StudioSubmissionOptions, StudioThreadHistory} from "@codex-manager/shared-types";
 import {StudioDraftComposer, studioDraftError} from "./StudioDraftComposer";
+import {StudioTokenHistory, StudioTokenUsage} from "./StudioTokenUsage";
 
 const operations = {add: "افزودن", update: "ویرایش", delete: "حذف"};
 const commandStates: Record<StudioCommandActivity["state"], string> = {
@@ -175,6 +176,7 @@ export function StudioChat({projectId, profileId, selectedThread, disabled, onBu
     <p className="hint">{t(running && snapshot.reviewChanges ? "تغییر فایل با تأیید موردی" : "دسترسی فقط‌خواندنی")}
       {snapshot?.model && <> · <bdi>{snapshot.model}</bdi></>}
     </p>
+    <StudioTokenHistory key={threadId ?? "project"} projectId={projectId} profileId={profileId} threadId={threadId} t={t}/>
     {threadId && <div className="studio-history">
       <div className="studio-project-tabs">
         {pageCursor && <button type="button" disabled={historyBusy || busy || running}
@@ -201,6 +203,8 @@ export function StudioChat({projectId, profileId, selectedThread, disabled, onBu
           {snapshot.skillNames.map(name => <li key={name}><bdi dir="ltr">${name}</bdi></li>)}
         </ul>}
       </article>
+      <StudioTokenUsage usage={snapshot.usage} budget={snapshot.tokenBudget}
+        storageProblem={snapshot.usageStorageProblem} t={t}/>
       {snapshot.mcpStartup.length > 0 && <details className="studio-mcp-startup">
         <summary>{t("راه‌اندازی MCP در این پیام")}</summary>
         <ul>{snapshot.mcpStartup.map(server => <li key={JSON.stringify([server.environmentId, server.name])}>

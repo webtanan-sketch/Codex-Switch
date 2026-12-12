@@ -52,8 +52,8 @@ fn responds_once_to_the_exact_wire_id_and_with_the_explicit_choice() {
                 "fixture-thread",
                 &root,
                 json!([]),
-                &AtomicBool::new(false),
-                Some(&receiver),
+                TurnControl::reviewed(&AtomicBool::new(false), &receiver),
+                UsageTracker::new(false, None, None),
                 &mut |event| {
                     match event {
                         TextEvent::Approval(Some(prompt)) => {
@@ -141,8 +141,8 @@ fn denies_paths_persistent_grants_and_shell_escalation_before_showing_a_prompt()
             "fixture-thread",
             &root,
             json!([]),
-            &AtomicBool::new(false),
-            Some(&receiver),
+            TurnControl::reviewed(&AtomicBool::new(false), &receiver),
+            UsageTracker::new(false, None, None),
             &mut |event| {
                 assert!(!matches!(event, TextEvent::Approval(_)));
                 Ok(())
@@ -181,8 +181,8 @@ fn stop_cancels_the_active_prompt_and_wrong_thread_fails_closed() {
             "fixture-thread",
             &root,
             json!([]),
-            &stop,
-            Some(&receiver),
+            TurnControl::reviewed(&stop, &receiver),
+            UsageTracker::new(false, None, None),
             &mut |event| {
                 if let TextEvent::Approval(Some(prompt)) = event {
                     sender
@@ -221,8 +221,8 @@ fn stop_cancels_the_active_prompt_and_wrong_thread_fails_closed() {
             "fixture-thread",
             &root,
             json!([]),
-            &stop,
-            Some(&receiver),
+            TurnControl::reviewed(&stop, &receiver),
+            UsageTracker::new(false, None, None),
             &mut |event| {
                 assert!(!matches!(event, TextEvent::Approval(_)));
                 Ok(())
