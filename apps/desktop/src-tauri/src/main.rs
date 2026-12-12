@@ -464,12 +464,20 @@ fn main() {
             .build(handle)?;
             refresh_tray(handle.handle())?;
             let monitor_handle = handle.handle().clone();
-            std::thread::spawn(move || loop {
-                monitor_handle
-                    .state::<App>()
-                    .monitor
-                    .refresh(&monitor_handle);
-                std::thread::sleep(std::time::Duration::from_secs(60));
+            std::thread::spawn(move || {
+                #[cfg(feature = "studio-v2")]
+                let mut next_log_prune = std::time::Instant::now();
+                loop {
+                    let app = monitor_handle.state::<App>();
+                    #[cfg(feature = "studio-v2")]
+                    if std::time::Instant::now() >= next_log_prune {
+                        let _ = studio_scope::catalog(&app).prune_command_logs();
+                        next_log_prune =
+                            std::time::Instant::now() + std::time::Duration::from_secs(3600);
+                    }
+                    app.monitor.refresh(&monitor_handle);
+                    std::thread::sleep(std::time::Duration::from_secs(60));
+                }
             });
             let handle = handle.handle().clone();
             std::thread::spawn(move || {
@@ -522,6 +530,10 @@ fn main() {
             studio_chat::start_studio_chat,
             #[cfg(feature = "studio-v2")]
             studio_chat::read_studio_chat,
+            #[cfg(feature = "studio-v2")]
+            studio_chat::list_studio_command_logs,
+            #[cfg(feature = "studio-v2")]
+            studio_chat::read_studio_command_log,
             #[cfg(feature = "studio-v2")]
             studio_chat::stop_studio_chat,
             #[cfg(feature = "studio-v2")]

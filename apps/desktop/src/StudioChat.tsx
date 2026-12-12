@@ -4,6 +4,7 @@ import type {StudioChatSnapshot, StudioCommandActivity, StudioMcpStartup, Studio
 import {StudioDraftComposer, studioDraftError} from "./StudioDraftComposer";
 import {StudioTokenHistory, StudioTokenUsage} from "./StudioTokenUsage";
 import {StudioTestResults} from "./StudioTestResults";
+import {StudioCommandLogs} from "./StudioCommandLogs";
 
 const operations = {add: "افزودن", update: "ویرایش", delete: "حذف"};
 const commandStates: Record<StudioCommandActivity["state"], string> = {
@@ -241,8 +242,11 @@ export function StudioChat({projectId, profileId, selectedThread, disabled, onBu
       {snapshot.truncated && <p className="hint">{t("بخشی از پاسخ به دلیل طول زیاد در این نما نمایش داده نشده است.")}</p>}
       </>}
     </div>}
+    {threadId && <StudioCommandLogs key={threadId} projectId={projectId} profileId={profileId}
+      threadId={threadId} finishedTurn={finishedTurn} t={t}/>}
     <div role="status">
       {snapshot && <p>{t(approval ? "Codex منتظر تصمیم شماست." : states[snapshot.state])}</p>}
+      {snapshot?.commandLogProblem && <p className="usage-error">{t("ذخیرهٔ لاگ فرمان‌های این پیام انجام نشد.")}</p>}
       {(error || snapshot?.problem) && <p className="usage-error">{t(error || problemText(snapshot?.problem))}</p>}
     </div>
     {running && approval && <section className="studio-approval" aria-labelledby="studio-approval-title">

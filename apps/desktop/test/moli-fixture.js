@@ -19,6 +19,7 @@
   const projectScopes = new Set();
   const studioLogins = new Map();
   const drafts = new Map();
+  const commandArchives = new Map();
   let attachmentNumber = 0;
   const getDraft = ({projectId,profileId,threadId}) => {
     const key = `${projectId}/${profileId}/${threadId ?? ""}`;
@@ -66,6 +67,12 @@
     studioChat.snapshot.turnId ??= `fixture-turn-${studioChat.snapshot.id}`;
     studioChat.snapshot.messages = [{id:'assistant-fixture',text}];
     studioChat.snapshot.state = state;
+    if (state === 'completed' && studioChat.retainCommandLogs) {
+      const {id: intent, threadId} = studioChat.snapshot;
+      commandArchives.set(`${studioChat.projectId}/${studioChat.profileId}/${threadId}`, [{
+        intent,id:'archived-command',name:'Saved <b>command</b>',exitCode:7,partial:true,redacted:true,capturedAt:1700000000,
+      }]);
+    }
     if (state !== 'running') studioChat.snapshot.approval = null;
     studioChat.snapshot.revision++;
   };
@@ -176,8 +183,18 @@
         return {project:totals,thread:threadId ? totals : null,
           recent:[{model:'fixture-model',provider:'openai',turn:tokenCounts(125),threadTokens:221,budgetTokens:123,recordedAt:1700000000}]};
       }
+      if (command === 'list_studio_command_logs' || command === 'read_studio_command_log') {
+        const {projectId,profileId,request} = args;
+        if (!projectScopes.has(`${projectId}/${profileId}`) || studioLogins.get(profileId) !== 'ready') throw 'account';
+        const logs = commandArchives.get(`${projectId}/${profileId}/${request?.threadId ?? args.threadId}`) ?? [];
+        if (command === 'list_studio_command_logs') return structuredClone(logs);
+        if (!logs.some(log => log.intent === request.intent && log.id === request.commandId)) throw 'storage';
+        if (request.offset === 0) return {text:'First <b>safe</b> page',nextOffset:8192};
+        if (request.offset === 8192) return {text:'Second page · پایان',nextOffset:null};
+        throw 'storage';
+      }
       if (command === 'start_studio_chat') {
-        const {projectId,profileId,prompt,threadId,options: {attachmentIds,shareExternal,reviewChanges,skillIds,shareExternalSkills,tokenBudget}} = args;
+        const {projectId,profileId,prompt,threadId,options: {attachmentIds,shareExternal,reviewChanges,skillIds,shareExternalSkills,tokenBudget,retainCommandLogs}} = args;
         if (!projectScopes.has(`${projectId}/${profileId}`) || studioLogins.get(profileId) !== 'ready') throw 'account';
         const draft = getDraft(args);
         const selected = attachmentIds.map(id=>draft.attachments.find(file=>file.id===id));
@@ -188,9 +205,9 @@
         if (!shareExternalSkills && chosen.some(skill=>skill.external)) throw 'skill-consent';
         const snapshot = {id:String((studioChat ? Number(studioChat.snapshot.id) : 0) + 1),revision:1,prompt,threadId,turnId:null,
           model:null,messages:[],attachmentNames:selected.map(file=>file.name),truncated:false,state:'starting',problem:null,
-          approval:null,reviewChanges,commands:[],commandsLimited:false,skillNames:chosen.map(skill=>skill.name),mcpStartup:[],
+          approval:null,reviewChanges,commands:[],commandsLimited:false,commandLogProblem:false,skillNames:chosen.map(skill=>skill.name),mcpStartup:[],
           usage:null,tokenBudget,usageStorageProblem:false};
-        studioChat = {projectId,profileId,snapshot,draft,attachmentIds};
+        studioChat = {projectId,profileId,snapshot,draft,attachmentIds,retainCommandLogs};
         return structuredClone(snapshot);
       }
       if (['read_studio_draft','save_studio_draft','choose_studio_attachments','add_studio_attachments','remove_studio_attachment'].includes(command)) {

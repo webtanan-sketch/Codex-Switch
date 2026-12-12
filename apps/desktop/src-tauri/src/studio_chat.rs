@@ -18,7 +18,8 @@ use std::sync::{
 };
 use tauri::Manager as _;
 use workspace_core::{
-    AttachmentKind, Catalog, DraftSubmission, RuntimeScope, TokenTally, TurnTokenRecord,
+    AttachmentKind, Catalog, CommandLogPage, DraftSubmission, RetainedCommandLog, RuntimeScope,
+    StoredCommandLog, TokenTally, TurnTokenRecord,
 };
 
 const MAX_MESSAGES: usize = 16;
@@ -49,6 +50,7 @@ pub(super) struct ChatSnapshot {
     messages: Vec<Message>,
     commands: Vec<CommandActivity>,
     commands_limited: bool,
+    command_log_problem: bool,
     review_changes: bool,
     approval: Option<ApprovalPrompt>,
     truncated: bool,
@@ -160,6 +162,7 @@ pub(super) async fn start_studio_chat(
             skill_ids,
             share_external_skills,
             token_budget,
+            retain_command_logs,
         } = options;
         if (prompt.trim().is_empty() && attachment_ids.is_empty())
             || prompt.len() > MAX_PROMPT_BYTES
@@ -215,6 +218,7 @@ pub(super) async fn start_studio_chat(
             messages: Vec::new(),
             commands: Vec::new(),
             commands_limited: false,
+            command_log_problem: false,
             review_changes,
             approval: None,
             truncated: false,
@@ -243,8 +247,19 @@ pub(super) async fn start_studio_chat(
         tauri::async_runtime::spawn_blocking(move || {
             let mut draft_problem = None;
             let mut active_model = String::new();
+            let mut captured_logs = Vec::new();
             let scope = &job.scope;
             let result = files.inputs(&submission).and_then(|attachments| {
+                let mut control = decisions
+                    .as_ref()
+                    .map_or_else(
+                        || TurnControl::from(&job.stop),
+                        |receiver| TurnControl::reviewed(&job.stop, receiver),
+                    )
+                    .with_token_budget(token_budget);
+                if retain_command_logs {
+                    control = control.with_command_logs(&mut captured_logs);
+                }
                 run_text_turn(
                     &executable,
                     &scope.home,
@@ -258,13 +273,7 @@ pub(super) async fn start_studio_chat(
                             share_external: share_external_skills,
                         },
                     },
-                    decisions
-                        .as_ref()
-                        .map_or_else(
-                            || TurnControl::from(&job.stop),
-                            |receiver| TurnControl::reviewed(&job.stop, receiver),
-                        )
-                        .with_token_budget(token_budget),
+                    control,
                     |event| {
                         if let TextEvent::Thread { id, model } = &event {
                             let app = worker_handle.state::<App>();
@@ -348,6 +357,29 @@ pub(super) async fn start_studio_chat(
                     },
                 )
             });
+            let command_log_problem = if captured_logs.is_empty() {
+                false
+            } else {
+                let app = worker_handle.state::<App>();
+                let logs: Vec<_> = captured_logs
+                    .into_iter()
+                    .map(|log| RetainedCommandLog {
+                        id: log.id,
+                        name: log.command,
+                        text: log.text,
+                        exit_code: log.exit_code,
+                        partial: log.partial,
+                        redacted: log.redacted,
+                    })
+                    .collect();
+                ensure_unchanged(&app, &job.project, &job.identity, scope)
+                    .and_then(|_| {
+                        catalog
+                            .save_command_logs(scope, intent, &logs)
+                            .map_err(project_error)
+                    })
+                    .is_err()
+            };
             let started = job
                 .snapshot()
                 .is_ok_and(|snapshot| snapshot.model.is_some());
@@ -365,6 +397,7 @@ pub(super) async fn start_studio_chat(
             }
             if let Ok(mut snapshot) = job.snapshot() {
                 snapshot.state = state;
+                snapshot.command_log_problem = command_log_problem;
                 for command in &mut snapshot.commands {
                     command.finish_turn(state == "interrupted");
                 }
@@ -405,6 +438,61 @@ pub(super) struct StudioSubmissionOptions {
     skill_ids: Vec<String>,
     share_external_skills: bool,
     token_budget: Option<u64>,
+    #[serde(default)]
+    retain_command_logs: bool,
+}
+
+#[tauri::command]
+pub(super) async fn list_studio_command_logs(
+    handle: tauri::AppHandle,
+    project_id: String,
+    profile_id: String,
+    thread_id: String,
+) -> Result<Vec<StoredCommandLog>, &'static str> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let app = handle.state::<App>();
+        let profile = enabled_profile(&app, &profile_id)?;
+        let scope = ready_scope(&app, &project_id, &profile)?;
+        catalog(&app)
+            .list_command_logs(&scope, &thread_id)
+            .map_err(project_error)
+    })
+    .await
+    .map_err(|_| "storage")?
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct CommandLogRequest {
+    thread_id: String,
+    intent: String,
+    command_id: String,
+    offset: usize,
+}
+
+#[tauri::command]
+pub(super) async fn read_studio_command_log(
+    handle: tauri::AppHandle,
+    project_id: String,
+    profile_id: String,
+    request: CommandLogRequest,
+) -> Result<CommandLogPage, &'static str> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let app = handle.state::<App>();
+        let profile = enabled_profile(&app, &profile_id)?;
+        let scope = ready_scope(&app, &project_id, &profile)?;
+        catalog(&app)
+            .read_command_log(
+                &scope,
+                &request.thread_id,
+                &request.intent,
+                &request.command_id,
+                request.offset,
+            )
+            .map_err(project_error)
+    })
+    .await
+    .map_err(|_| "storage")?
 }
 
 #[tauri::command]

@@ -277,6 +277,10 @@ footer > span:last-child { margin-inline-start: auto; }
 .studio-test-results dl > div { display: flex; gap: 4px; }
 .studio-test-results dd { margin: 0; font-weight: 600; }
 .studio-test-results code { overflow-wrap: anywhere; }
+.studio-command-archive { border: 1px solid var(--line); padding: 8px; border-radius: 7px; }
+.studio-command-archive summary { cursor: pointer; }
+.studio-command-archive li time { margin-inline-start: 8px; }
+.studio-command-archive pre { max-block-size: 15rem; overflow: auto; }
 .studio-approval { border: 1px solid var(--line); border-radius: 7px; padding: 10px 12px; min-inline-size: 0; }
 .studio-approval h4, .studio-approval p { margin-block: 0 6px; }
 .studio-approval ul { list-style: none; display: grid; gap: 8px; padding: 0; margin-block: 10px; }

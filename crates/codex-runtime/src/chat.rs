@@ -7,8 +7,8 @@ use crate::{
     initialize, run_server, same_project, scoped_home, skills,
     transport::{Frame, Transport},
     usage::{usage_update, UsageTracker, UsageUpdate, USAGE_METHOD},
-    ApprovalPrompt, CommandActivity, McpStartup, ProbeError, ReviewDecision, SkillOptions,
-    TurnUsage, MAX_STUDIO_TOKENS, TIMEOUT,
+    ApprovalPrompt, CapturedCommandLog, CommandActivity, McpStartup, ProbeError, ReviewDecision,
+    SkillOptions, TurnUsage, MAX_STUDIO_TOKENS, TIMEOUT,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -62,6 +62,7 @@ pub struct TurnControl<'a> {
     stop: &'a AtomicBool,
     review: Option<&'a mpsc::Receiver<ReviewDecision>>,
     token_budget: Option<u64>,
+    command_logs: Option<&'a mut Vec<CapturedCommandLog>>,
 }
 
 impl<'a> TurnControl<'a> {
@@ -70,11 +71,17 @@ impl<'a> TurnControl<'a> {
             stop,
             review: Some(decisions),
             token_budget: None,
+            command_logs: None,
         }
     }
 
     pub fn with_token_budget(mut self, token_budget: Option<u64>) -> Self {
         self.token_budget = token_budget;
+        self
+    }
+
+    pub fn with_command_logs(mut self, logs: &'a mut Vec<CapturedCommandLog>) -> Self {
+        self.command_logs = Some(logs);
         self
     }
 }
@@ -85,6 +92,7 @@ impl<'a> From<&'a AtomicBool> for TurnControl<'a> {
             stop,
             review: None,
             token_budget: None,
+            command_logs: None,
         }
     }
 }
@@ -397,7 +405,12 @@ fn run_turn(
     mut usage: UsageTracker,
     event: &mut impl FnMut(TextEvent) -> Result<(), ProbeError>,
 ) -> Result<TextTurnOutcome, ProbeError> {
-    let TurnControl { stop, review, .. } = control;
+    let TurnControl {
+        stop,
+        review,
+        command_logs,
+        ..
+    } = control;
     let mut params = json!({
         "threadId": thread, "input": input,
         "approvalPolicy": approval_policy(review.is_some()),
@@ -413,8 +426,8 @@ fn run_turn(
     let mut interrupt = None;
     let mut terminal = None;
     let mut approvals = review.map(|_| Reviews::new(project));
-    let mut commands = Commands::new(project);
-    loop {
+    let mut commands = Commands::new(project).with_log_capture(command_logs.is_some());
+    let result = (|| loop {
         if acknowledged {
             if let Some(result) = terminal {
                 return Ok(result);
@@ -553,7 +566,15 @@ fn run_turn(
             Frame::ServerRequest { .. } => return Err(ProbeError::ServerRequest),
             _ => return Err(ProbeError::Protocol),
         }
+    })();
+    if acknowledged
+        && (result.is_ok() || matches!(result, Err(ProbeError::Disconnected | ProbeError::Timeout)))
+    {
+        if let Some(logs) = command_logs {
+            *logs = commands.into_logs();
+        }
     }
+    result
 }
 
 fn observe_item(

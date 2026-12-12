@@ -48,6 +48,7 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, o
   const [busy, setBusy] = useState(false);
   const [consent, setConsent] = useState(false);
   const [reviewChanges, setReviewChanges] = useState(false);
+  const [retainCommandLogs, setRetainCommandLogs] = useState(false);
   const [skills, setSkills] = useState<StudioSkill[]>([]);
   const [skillsLoading, setSkillsLoading] = useState(false);
   const [shareExternalSkills, setShareExternalSkills] = useState(false);
@@ -158,7 +159,8 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, o
     try {
       await persist(prompt);
       await onSend(prompt, {attachmentIds: files.map(file => file.id), shareExternal: consent, reviewChanges,
-        skillIds: skills.map(skill => skill.id), shareExternalSkills, tokenBudget});
+        skillIds: skills.map(skill => skill.id), shareExternalSkills, tokenBudget, retainCommandLogs});
+      setRetainCommandLogs(false);
     } catch (problem) {
       setError(studioDraftError(problem) ?? messages["draft-storage"]);
     } finally {
@@ -213,6 +215,11 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, o
     <label className="studio-attachment-consent">
       <input type="checkbox" checked={reviewChanges} disabled={locked} onChange={event => setReviewChanges(event.target.checked)}/>
       {t("تغییرات پیشنهادی فایل‌ها را در این پیام برای تأیید نشان بده")}
+    </label>
+    <label className="studio-attachment-consent">
+      <input id="studio-retain-command-logs" type="checkbox" checked={retainCommandLogs} disabled={locked}
+        onChange={event => setRetainCommandLogs(event.target.checked)}/>
+      {t("لاگ فرمان‌های این پیام را تا هفت روز نگه دار")}
     </label>
     <label className="studio-token-budget">
       {t("سقف توکن این پیام (اختیاری)")}

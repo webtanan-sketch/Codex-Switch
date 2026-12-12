@@ -49,6 +49,16 @@ export interface StudioCommandActivity {
 }
 
 export type StudioTestRunner = "rust" | "nodeSpec" | "nodeTap" | "pytest";
+export interface StudioStoredCommandLog {
+  intent: string;
+  id: string;
+  name: string | null;
+  exitCode: number | null;
+  partial: boolean;
+  redacted: boolean;
+  capturedAt: number;
+}
+export interface StudioCommandLogPage { text: string; nextOffset: number | null }
 export type StudioTestOutcome = "passed" | "failed" | "skipped" | "errors" | "cancelled" | "todo" |
   "expectedFailures" | "unexpectedPasses" | "measured" | "filtered" | "warnings";
 export interface StudioTestOutput {
@@ -129,6 +139,7 @@ export interface StudioSubmissionOptions {
   skillIds: string[];
   shareExternalSkills: boolean;
   tokenBudget: number | null;
+  retainCommandLogs: boolean;
 }
 
 export interface StudioTokenCounts {
@@ -178,6 +189,7 @@ export interface StudioChatSnapshot {
   messages: {id: string; text: string}[];
   commands: StudioCommandActivity[];
   commandsLimited: boolean;
+  commandLogProblem: boolean;
   reviewChanges: boolean;
   approval: {id: number; files: {
     path: string; operation: "add" | "update" | "delete"; moveTo: string | null; diff: string;

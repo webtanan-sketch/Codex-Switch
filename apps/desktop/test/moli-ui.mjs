@@ -279,7 +279,7 @@ try {
   await waitFor("document.querySelector('.studio-chat-transcript')?.textContent.includes('این فایل را توضیح بده')");
   assert.deepEqual(await evaluate("window.testCalls.find(call=>call.command==='start_studio_chat').args"),
     {projectId:'project-a',profileId:'b',threadId:null,prompt,options:{attachmentIds:['attachment-1','attachment-2'],shareExternal:true,
-      reviewChanges:false,skillIds:[],shareExternalSkills:false,tokenBudget:null}});
+      reviewChanges:false,skillIds:[],shareExternalSkills:false,tokenBudget:null,retainCommandLogs:false}});
   console.log('PASS: picker, clipboard, file drop, preview, removal, draft restoration and explicit attachment consent');
   await evaluate("window.streamStudioChat('پاسخ Codex <b>safe</b>')");
   await waitFor("document.querySelector('.studio-chat-transcript')?.textContent.includes('پاسخ Codex <b>safe</b>')");
@@ -309,7 +309,7 @@ try {
   await click('Stop response', "document.querySelector('.studio-chat')");
   await waitFor("document.querySelector('.studio-chat')?.textContent.includes('Stopping Codex')");
   await evaluate("window.streamStudioChat('پاسخ متوقف شد', 'interrupted')");
-  await waitFor("document.querySelector('.studio-chat [role=status]')?.textContent.includes('Response stopped.')");
+  await waitFor("[...document.querySelectorAll('.studio-chat [role=status]')].some(item=>item.textContent.includes('Response stopped.'))");
   assert.deepEqual(await evaluate("window.testCalls.find(call=>call.command==='stop_studio_chat').args"), {projectId:'project-a',profileId:'b',id:'1'});
   console.log('PASS: scoped composer, safe text streaming, and stopping through Workspace');
   await waitFor("document.querySelector('.studio-session-list button')?.disabled===false");
@@ -337,11 +337,14 @@ try {
   await evaluate("document.querySelector('.studio-attachment-consent input').click()");
   await waitFor("document.querySelector('.studio-chat button[type=submit]')?.disabled===false");
   await evaluate(`(()=>{const input=document.querySelector('.studio-token-budget input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'۱۲۳');input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+  const archiveConsent = "document.querySelector('#studio-retain-command-logs')";
+  assert.equal(await evaluate(`${archiveConsent}.checked`),false);
+  await evaluate(`${archiveConsent}.click()`);
   await click('Send in this session', chatScope);
   await waitFor("document.querySelector('.studio-chat-transcript')?.textContent.includes('این دلیل را بیشتر توضیح بده')");
   assert.deepEqual(await evaluate("window.testCalls.filter(call=>call.command==='start_studio_chat').at(-1).args"),
     {projectId:'project-a',profileId:'b',threadId:'fixture-thread',prompt:followup,options:{attachmentIds:[],shareExternal:false,
-      reviewChanges:true,skillIds:['b'.repeat(64)],shareExternalSkills:true,tokenBudget:123}});
+      reviewChanges:true,skillIds:['b'.repeat(64)],shareExternalSkills:true,tokenBudget:123,retainCommandLogs:true}});
   await waitFor("document.querySelector('.studio-chat-transcript [aria-label=\"Message skills\"]')?.textContent.includes('$home-fixture')");
   console.log('PASS: scoped skill list, safe metadata, search, disabled state, and external skill consent');
   await evaluate("window.streamStudioChat(''); window.requestStudioApproval(7)");
@@ -368,9 +371,29 @@ try {
   console.log('PASS: localized token limit, live usage, and scoped persisted usage view');
   await evaluate("window.streamStudioChat('پاسخ پیگیری', 'completed')");
   await waitFor("document.querySelector('.studio-chat [role=status]')?.textContent.includes('Response complete.') || [...document.querySelectorAll('.studio-chat [role=status]')].some(item=>item.textContent.includes('Response complete.'))");
+  assert.equal(await evaluate(`${archiveConsent}.checked`),false);
+  assert.equal(await evaluate("window.testCalls.some(call=>call.command==='list_studio_command_logs')"),false);
+  await evaluate("document.querySelector('.studio-command-archive summary').click()");
+  const archive = "document.querySelector('.studio-command-archive')";
+  await waitFor(`${archive}.textContent.includes('Saved <b>command</b>')`);
+  assert.deepEqual(await evaluate("window.testCalls.find(call=>call.command==='list_studio_command_logs').args"),
+    {projectId:'project-a',profileId:'b',threadId:'fixture-thread'});
+  assert.equal(await evaluate(`${archive}.querySelector('b')===null`),true);
+  await click('Saved <b>command</b>', archive);
+  await waitFor(`${archive}.querySelector('pre')?.textContent==='First <b>safe</b> page'`);
+  assert.equal(await evaluate(`${archive}.querySelector('pre b')===null`),true);
+  assert.equal(await evaluate(`${archive}.textContent.includes('Exit code 7') && ${archive}.textContent.includes('sensitive information')`),true);
+  await click('Next log page', archive);
+  await waitFor(`${archive}.querySelector('pre')?.textContent==='Second page · پایان'`);
+  assert.deepEqual(await evaluate("window.testCalls.filter(call=>call.command==='read_studio_command_log').at(-1).args"),
+    {projectId:'project-a',profileId:'b',request:{threadId:'fixture-thread',intent:'2',commandId:'archived-command',offset:8192}});
+  await click('Previous log page', archive);
+  await waitFor(`${archive}.querySelector('pre')?.textContent==='First <b>safe</b> page'`);
+  console.log('PASS: opt-in command log archive, authorized scope, redaction status and text-only pagination');
   await waitFor("Array.from(document.querySelectorAll('.studio-session-scope button')).some(button=>button.textContent==='New conversation'&&!button.disabled)");
   await click('New conversation', studioScope);
   await waitFor("document.querySelector('.studio-chat-transcript')===null && document.querySelector('#studio-prompt')?.disabled===false");
+  assert.equal(await evaluate("document.querySelector('.studio-command-archive')===null"),true);
   console.log('PASS: open saved history, paginate, send a scoped follow-up and return to a new conversation');
   await selectStudioAccount('a');
   await waitFor(`${studioScope}.textContent.includes('Authorize this account')`);

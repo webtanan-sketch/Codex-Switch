@@ -17,6 +17,16 @@ const MAX_COMMANDS: usize = 12;
 const MAX_LABEL_BYTES: usize = 1024;
 const MAX_LINE_BYTES: usize = 4096;
 const MAX_OUTPUT_BYTES: usize = 12 * 1024;
+const MAX_LOG_BYTES: usize = 128 * 1024;
+
+pub struct CapturedCommandLog {
+    pub id: String,
+    pub command: Option<String>,
+    pub text: String,
+    pub exit_code: Option<i32>,
+    pub partial: bool,
+    pub redacted: bool,
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -61,6 +71,8 @@ struct CommandStream {
     pending: String,
     oversized: bool,
     private_key: bool,
+    retained: Option<String>,
+    log_limited: bool,
 }
 
 impl CommandStream {
@@ -81,6 +93,8 @@ impl CommandStream {
             pending: String::new(),
             oversized: false,
             private_key: false,
+            retained: None,
+            log_limited: false,
         }
     }
 
@@ -106,6 +120,7 @@ impl CommandStream {
             // Its uninspected bytes could contain the beginning of a private key.
             self.private_key = true;
             self.tests.gap();
+            self.log_limited = true;
             return;
         }
         let line = normalize(&self.pending.replace("\r\n", "\n"));
@@ -124,6 +139,13 @@ impl CommandStream {
             self.tests.gap();
         } else {
             self.tests.line(&line);
+            if let Some(text) = &mut self.retained {
+                if !self.log_limited && text.len() + line.len() <= MAX_LOG_BYTES {
+                    text.push_str(&line);
+                } else {
+                    self.log_limited = true;
+                }
+            }
             if self.activity.output.len() + line.len() <= MAX_OUTPUT_BYTES {
                 self.activity.output.push_str(&line);
             } else {
@@ -138,6 +160,7 @@ pub(super) struct Commands<'a> {
     project: &'a Path,
     streams: Vec<CommandStream>,
     limited: bool,
+    retain_logs: bool,
 }
 
 impl<'a> Commands<'a> {
@@ -146,7 +169,30 @@ impl<'a> Commands<'a> {
             project,
             streams: Vec::new(),
             limited: false,
+            retain_logs: false,
         }
+    }
+
+    pub(super) fn with_log_capture(mut self, enabled: bool) -> Self {
+        self.retain_logs = enabled;
+        self
+    }
+
+    pub(super) fn into_logs(self) -> Vec<CapturedCommandLog> {
+        self.streams
+            .into_iter()
+            .filter_map(|stream| {
+                let activity = stream.activity;
+                Some(CapturedCommandLog {
+                    id: activity.id,
+                    command: activity.command,
+                    text: stream.retained?,
+                    exit_code: activity.exit_code,
+                    partial: stream.log_limited || activity.state == CommandState::InProgress,
+                    redacted: activity.redacted,
+                })
+            })
+            .collect()
     }
 
     pub(super) fn delta(&mut self, params: &Value) -> Result<Option<CommandActivity>, ProbeError> {
@@ -212,8 +258,9 @@ impl<'a> Commands<'a> {
             Some(_) => return Ok(CommandUpdate::None),
             None if self.streams.len() < MAX_COMMANDS => {
                 let command = item["command"].as_str().and_then(label);
-                self.streams
-                    .push(CommandStream::new(id.to_owned(), command));
+                let mut stream = CommandStream::new(id.to_owned(), command);
+                stream.retained = self.retain_logs.then(String::new);
+                self.streams.push(stream);
                 self.streams.last_mut().expect("a stream was just inserted")
             }
             None if !self.limited => {
@@ -227,11 +274,17 @@ impl<'a> Commands<'a> {
                 .as_str()
                 .filter(|output| !output.is_empty())
                 .filter(|_| {
-                    !stream.activity.redacted && !stream.activity.truncated && !stream.private_key
+                    !stream.activity.redacted
+                        && !stream.log_limited
+                        && (!stream.activity.truncated || stream.retained.is_some())
+                        && !stream.private_key
                 })
             {
                 // The completion snapshot replaces the earlier stream to avoid duplicate output.
                 stream.activity.output.clear();
+                if let Some(text) = &mut stream.retained {
+                    text.clear();
+                }
                 stream.tests = TestOutputReader::default();
                 stream.oversized = false;
                 stream.pending.clear();
@@ -413,6 +466,35 @@ mod tests {
             json!(["FAILED tests/test_parser.py::test_visible - ValueError"])
         );
         assert!(!value.to_string().contains("fixture-credential"));
+    }
+
+    #[test]
+    fn opt_in_command_log_bypasses_the_preview_cap_and_excludes_secrets() {
+        let temp = tempfile::tempdir().unwrap();
+        let folder = temp.path().canonicalize().unwrap();
+        let mut commands = Commands::new(&folder).with_log_capture(true);
+        let _ = commands
+            .item(&item(&folder, "item-a", "inProgress"), false)
+            .unwrap();
+        let lines = "test output\n".repeat(2200);
+        commands
+            .delta(&json!({"itemId":"item-a","delta":lines}))
+            .unwrap();
+        commands
+            .delta(&json!({"itemId":"item-a","delta":"Authorization: Bea"}))
+            .unwrap();
+        commands.delta(&json!({"itemId":"item-a","delta":"rer fixture-credential\nlast line\nunfinished fragment"})).unwrap();
+        let logs = commands.into_logs();
+        assert_eq!(logs.len(), 1);
+        assert!(logs[0].text.len() > MAX_OUTPUT_BYTES);
+        assert!(logs[0].text.ends_with("last line\n"));
+        assert!(!logs[0].text.contains("fixture-credential"));
+        assert!(logs[0].redacted && logs[0].partial);
+        let mut disabled = Commands::new(&folder);
+        let _ = disabled
+            .item(&item(&folder, "item-a", "inProgress"), false)
+            .unwrap();
+        assert!(disabled.into_logs().is_empty());
     }
 
     #[test]

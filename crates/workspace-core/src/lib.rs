@@ -7,11 +7,13 @@ use std::{
     time::Duration,
 };
 use uuid::Uuid;
+mod command_logs;
 mod draft;
 mod git_review;
 mod scope;
 mod search;
 mod token_ledger;
+pub use command_logs::{CommandLogPage, RetainedCommandLog, StoredCommandLog};
 pub use draft::{
     AttachmentInfo, AttachmentKind, Draft, DraftAttachment, DraftSubmission, MAX_ATTACHMENT_INPUT,
     MAX_DRAFT_BYTES,

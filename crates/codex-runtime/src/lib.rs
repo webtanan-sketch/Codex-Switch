@@ -14,7 +14,7 @@ pub use chat::{
     run_text_turn, TextEvent, TextTurnOutcome, TurnAttachment, TurnControl, TurnInput,
     MAX_PROMPT_BYTES,
 };
-pub use command_output::{CommandActivity, CommandState};
+pub use command_output::{CapturedCommandLog, CommandActivity, CommandState};
 pub use compatibility::{
     inspect_project_configuration, ConfigurationReport, McpStartup, McpStartupState,
 };
