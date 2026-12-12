@@ -7,8 +7,8 @@ use crate::{
     App,
 };
 use codex_runtime::{
-    run_text_turn, ApprovalPrompt, ProbeError, ReviewDecision, TextEvent, TextTurnOutcome,
-    TurnAttachment, TurnControl, TurnInput, MAX_PROMPT_BYTES,
+    run_text_turn, ApprovalPrompt, CommandActivity, ProbeError, ReviewDecision, TextEvent,
+    TextTurnOutcome, TurnAttachment, TurnControl, TurnInput, MAX_PROMPT_BYTES,
 };
 use serde::{Deserialize, Serialize};
 use std::sync::{
@@ -39,6 +39,8 @@ pub(super) struct ChatSnapshot {
     attachment_names: Vec<String>,
     model: Option<String>,
     messages: Vec<Message>,
+    commands: Vec<CommandActivity>,
+    commands_limited: bool,
     review_changes: bool,
     approval: Option<ApprovalPrompt>,
     truncated: bool,
@@ -194,6 +196,8 @@ pub(super) async fn start_studio_chat(
                 .collect(),
             model: None,
             messages: Vec::new(),
+            commands: Vec::new(),
+            commands_limited: false,
             review_changes,
             approval: None,
             truncated: false,
@@ -281,6 +285,18 @@ pub(super) async fn start_studio_chat(
                                     snapshot.approval = prompt;
                                 }
                             }
+                            TextEvent::Command(command) => {
+                                if let Some(previous) = snapshot
+                                    .commands
+                                    .iter_mut()
+                                    .find(|item| item.id == command.id)
+                                {
+                                    *previous = command;
+                                } else {
+                                    snapshot.commands.push(command);
+                                }
+                            }
+                            TextEvent::CommandLimit => snapshot.commands_limited = true,
                         }
                         snapshot.revision = snapshot.revision.saturating_add(1);
                         Ok(())
@@ -304,6 +320,9 @@ pub(super) async fn start_studio_chat(
             }
             if let Ok(mut snapshot) = job.snapshot() {
                 snapshot.state = state;
+                for command in &mut snapshot.commands {
+                    command.finish_turn(state == "interrupted");
+                }
                 snapshot.approval = None;
                 snapshot.problem = problem.or(draft_problem);
                 snapshot.revision = snapshot.revision.saturating_add(1);

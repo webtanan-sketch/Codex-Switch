@@ -2,6 +2,7 @@
 
 mod approval;
 mod chat;
+mod command_output;
 mod history;
 mod transport;
 pub use approval::{ApprovalFile, ApprovalPrompt, ReviewDecision};
@@ -9,6 +10,7 @@ pub use chat::{
     run_text_turn, TextEvent, TextTurnOutcome, TurnAttachment, TurnControl, TurnInput,
     MAX_PROMPT_BYTES,
 };
+pub use command_output::{CommandActivity, CommandState};
 pub use history::{read_project_history, ThreadHistory};
 
 use serde::{de::IgnoredAny, Deserialize, Serialize};

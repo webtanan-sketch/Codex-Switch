@@ -17,10 +17,17 @@ const PNG: &[u8] = &[
     127, 1, 248, 1, 46, 23, 142, 11, 90, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
 ];
 
+#[derive(Clone, Copy)]
+enum FixtureTool {
+    Patch(&'static str),
+    #[cfg(windows)]
+    Command(&'static str),
+}
+
 fn canned_response(
     mut stream: TcpStream,
     number: usize,
-    patch: Option<&str>,
+    tool: Option<FixtureTool>,
 ) -> io::Result<Option<Value>> {
     stream.set_read_timeout(Some(Duration::from_secs(3)))?;
     stream.set_write_timeout(Some(Duration::from_secs(3)))?;
@@ -67,22 +74,28 @@ fn canned_response(
 
     let request: Value = serde_json::from_slice(&body).map_err(io::Error::other)?;
     let response_id = format!("fixture-response-{number}");
-    let item = if let Some(patch) = patch.filter(|_| number == 1) {
-        let direct = request["tools"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .any(|tool| tool["name"] == "apply_patch" && tool["type"] == "custom");
-        if direct {
-            json!({"id":"fixture-patch","type":"custom_tool_call","call_id":"fixture-patch",
-                "name":"apply_patch","input":patch,"status":"completed"})
-        } else {
-            let args = json!({"cmd":format!("apply_patch <<'EOF'\n{patch}EOF\n")});
-            json!({"type":"function_call","call_id":"fixture-patch","name":"exec_command","arguments":args.to_string()})
+    let item = match tool.filter(|_| number == 1) {
+        Some(FixtureTool::Patch(patch)) => {
+            let direct = request["tools"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|tool| tool["name"] == "apply_patch" && tool["type"] == "custom");
+            if direct {
+                json!({"id":"fixture-patch","type":"custom_tool_call","call_id":"fixture-patch",
+                    "name":"apply_patch","input":patch,"status":"completed"})
+            } else {
+                let args = json!({"cmd":format!("apply_patch <<'EOF'\n{patch}EOF\n")});
+                json!({"type":"function_call","call_id":"fixture-patch","name":"exec_command","arguments":args.to_string()})
+            }
         }
-    } else {
-        json!({"id":format!("answer-{number}"),"type":"message",
-            "role":"assistant","content":[{"type":"output_text","text":ANSWER}],"phase":"final_answer"})
+        #[cfg(windows)]
+        Some(FixtureTool::Command(command)) => {
+            let args = json!({"cmd":command, "login":false, "yield_time_ms": 10000});
+            json!({"type":"function_call","call_id":"fixture-command","name":"exec_command","arguments":args.to_string()})
+        }
+        None => json!({"id":format!("answer-{number}"),"type":"message",
+            "role":"assistant","content":[{"type":"output_text","text":ANSWER}],"phase":"final_answer"}),
     };
     let response = [
         json!({"type":"response.created","response":{"id":response_id}}),
@@ -149,7 +162,7 @@ impl MockModel {
     }
 }
 
-fn mock_model(home: &Path, patch: Option<&'static str>) -> MockModel {
+fn mock_model(home: &Path, tool: Option<FixtureTool>) -> MockModel {
     profile_vault::private_dir(home).unwrap();
 
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -171,7 +184,7 @@ fn mock_model(home: &Path, patch: Option<&'static str>) -> MockModel {
         let mut number = 1;
         while let Err(mpsc::TryRecvError::Empty) = done.try_recv() {
             match listener.accept() {
-                Ok((stream, _)) => match canned_response(stream, number, patch) {
+                Ok((stream, _)) => match canned_response(stream, number, tool) {
                     Ok(Some(request)) => {
                         requests.send(request).map_err(io::Error::other)?;
                         number += 1;
@@ -311,7 +324,9 @@ fn official_file_approval_writes_only_after_accepting() {
         let file = project.join("review.md");
         let model = mock_model(
             &home,
-            Some("*** Begin Patch\n*** Add File: review.md\n+approved fixture\n*** End Patch\n"),
+            Some(FixtureTool::Patch(
+                "*** Begin Patch\n*** Add File: review.md\n+approved fixture\n*** End Patch\n",
+            )),
         );
         let (sender, receiver) = mpsc::channel();
         let mut prompts = 0;
@@ -369,4 +384,62 @@ fn official_file_approval_writes_only_after_accepting() {
             assert!(!file.exists(), "file created after {name}");
         }
     }
+}
+
+#[cfg(windows)]
+#[test]
+#[ignore = "requires CODEX_STUDIO_TEST_EXE and a Windows sandbox that can run read-only PowerShell commands"]
+fn official_command_output_and_exit_against_local_responses() {
+    let exe = PathBuf::from(std::env::var_os("CODEX_STUDIO_TEST_EXE").unwrap());
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().join("studio-home");
+    let project = temp.path().join("آزمون خروجی");
+    fs::create_dir(&project).unwrap();
+    let project = project.canonicalize().unwrap();
+    fs::write(project.join("fixture-output.txt"), "fixture-stdout\n").unwrap();
+    let model = mock_model(
+        &home,
+        Some(FixtureTool::Command(
+            "Get-Content -LiteralPath 'fixture-output.txt'",
+        )),
+    );
+    let mut activities = Vec::new();
+    let result = with_watchdog(|stop| {
+        run_text_turn(
+            &exe,
+            &home,
+            &project,
+            None,
+            "Run the local read-only command fixture.",
+            stop,
+            |event| {
+                if let TextEvent::Command(activity) = event {
+                    activities.push(serde_json::to_value(&activity).unwrap());
+                }
+                Ok(())
+            },
+        )
+    });
+    let requests = model.finish();
+    assert_eq!(result.unwrap(), TextTurnOutcome::Completed);
+    assert_eq!(requests.len(), 2);
+    if activities.is_empty() {
+        for item in requests[1]["input"].as_array().into_iter().flatten() {
+            if item["type"] == "function_call_output" && item["call_id"] == "fixture-command" {
+                eprintln!("synthetic command result {}", item["output"]);
+            }
+        }
+    }
+    assert!(
+        activities.iter().any(|entry| entry["state"] == "inProgress"
+            && entry["output"]
+                .as_str()
+                .is_some_and(|text| text.contains("fixture-stdout"))),
+        "the command must emit output before completion, received {activities:?}"
+    );
+    let final_item = activities.last().unwrap();
+    assert_eq!(final_item["state"], "completed");
+    assert_eq!(final_item["exitCode"], 0);
+    let output = final_item["output"].as_str().unwrap();
+    assert_eq!(output.matches("fixture-stdout").count(), 1);
 }

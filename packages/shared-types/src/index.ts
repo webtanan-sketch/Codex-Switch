@@ -36,6 +36,17 @@ export interface StudioDraft {
   revision: number;
   attachments: StudioDraftAttachment[];
 }
+export interface StudioCommandActivity {
+  id: string;
+  state: "inProgress" | "completed" | "failed" | "declined" | "interrupted" | "unavailable";
+  command: string | null;
+  exitCode: number | null;
+  durationMs: number | null;
+  output: string;
+  redacted: boolean;
+  truncated: boolean;
+}
+
 export interface StudioChatSnapshot {
   id: string;
   threadId: string | null;
@@ -45,6 +56,8 @@ export interface StudioChatSnapshot {
   attachmentNames: string[];
   model: string | null;
   messages: {id: string; text: string}[];
+  commands: StudioCommandActivity[];
+  commandsLimited: boolean;
   reviewChanges: boolean;
   approval: {id: number; files: {
     path: string; operation: "add" | "update" | "delete"; moveTo: string | null; diff: string;

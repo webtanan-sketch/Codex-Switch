@@ -247,6 +247,17 @@ try {
   console.log('PASS: picker, clipboard, file drop, preview, removal, draft restoration and explicit attachment consent');
   await evaluate("window.streamStudioChat('پاسخ Codex <b>safe</b>')");
   await waitFor("document.querySelector('.studio-chat-transcript')?.textContent.includes('پاسخ Codex <b>safe</b>')");
+  await evaluate("window.streamStudioCommand('inProgress','live <b>safe</b>')");
+  await waitFor("document.querySelector('.studio-commands summary')?.textContent.includes('Running')");
+  await evaluate("document.querySelector('.studio-commands summary').click()");
+  await waitFor("document.querySelector('.studio-commands details')?.open");
+  assert.equal(await evaluate("document.querySelector('.studio-commands pre').textContent"), 'live <b>safe</b>');
+  assert.equal(await evaluate("document.querySelector('.studio-commands pre b') !== null"), false);
+  await evaluate("window.streamStudioCommand('failed','one merged stream',7)");
+  await waitFor("document.querySelector('.studio-commands details[open]')?.textContent.includes('Exit code 7')");
+  assert.equal(await evaluate("document.querySelector('.studio-commands summary').textContent.includes('Failed')"), true);
+  assert.equal(await evaluate("document.querySelector('.studio-commands details').textContent.includes('sensitive information')"), true);
+  console.log('PASS: live command output, plain-text rendering, retained expansion and native exit status');
   assert.equal(await evaluate("document.querySelector('.studio-chat-transcript b')===null"),true);
   await click('Stop response', "document.querySelector('.studio-chat')");
   await waitFor("document.querySelector('.studio-chat')?.textContent.includes('Stopping Codex')");

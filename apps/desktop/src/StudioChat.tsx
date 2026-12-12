@@ -1,9 +1,17 @@
 import {useEffect, useRef, useState} from "react";
 import {invoke} from "@tauri-apps/api/core";
-import type {StudioChatSnapshot, StudioThreadHistory} from "@codex-manager/shared-types";
+import type {StudioChatSnapshot, StudioCommandActivity, StudioThreadHistory} from "@codex-manager/shared-types";
 import {StudioDraftComposer, studioDraftError} from "./StudioDraftComposer";
 
 const operations = {add: "افزودن", update: "ویرایش", delete: "حذف"};
+const commandStates: Record<StudioCommandActivity["state"], string> = {
+  inProgress: "در حال اجرا",
+  completed: "اجرا کامل شد",
+  failed: "اجرا ناموفق بود",
+  declined: "درخواست اجرا رد شد",
+  interrupted: "اجرا متوقف شد",
+  unavailable: "نتیجهٔ اجرا در دسترس نیست",
+};
 
 const states: Record<StudioChatSnapshot["state"], string> = {
   starting: "در حال شروع گفت‌وگو…",
@@ -181,6 +189,25 @@ export function StudioChat({projectId, profileId, selectedThread, onBusyChange, 
           {snapshot.attachmentNames.map((name, index) => <li key={index}><bdi>{name}</bdi></li>)}
         </ul>}
       </article>
+      {(snapshot.commands.length > 0 || snapshot.commandsLimited) && <section className="studio-commands" aria-labelledby="studio-commands-title">
+        <h4 id="studio-commands-title">{t("فرمان‌های Codex")}</h4>
+        {snapshot.commands.map(command => <details key={command.id}>
+          <summary>
+            <bdi dir="ltr">{command.command ?? t("فرمان")}</bdi>
+            <span className={command.state === "failed" ? "usage-error" : "hint"}> · {t(commandStates[command.state])}</span>
+          </summary>
+          {(command.exitCode !== null || command.durationMs !== null) && <p className="hint">
+            {command.exitCode !== null && <span>{t("کد خروج")} <bdi>{command.exitCode}</bdi></span>}
+            {command.exitCode !== null && command.durationMs !== null && " · "}
+            {command.durationMs !== null && <span><bdi>{command.durationMs}</bdi> {t("میلی‌ثانیه")}</span>}
+          </p>}
+          {command.output && <pre dir="auto" tabIndex={0} aria-label={t("خروجی فرمان")}>{command.output}</pre>}
+          {command.redacted && <p className="hint">{t("بخش‌هایی از خروجی به دلیل احتمال وجود اطلاعات حساس پنهان شدند.")}</p>}
+          {command.truncated && <p className="hint">{t("خروجی از سقف نمایش بیشتر است.")}</p>}
+          {!command.output && !command.redacted && command.state !== "inProgress" && <p className="hint">{t("خروجی متنی ثبت نشد.")}</p>}
+        </details>)}
+        {snapshot.commandsLimited && <p className="hint">{t("فقط ۱۲ فرمان اول این پیام نمایش داده می‌شوند.")}</p>}
+      </section>}
       {snapshot.messages.length > 0 && <article aria-label={t("پاسخ Codex")}>
         <strong>Codex</strong>
         {snapshot.messages.map(message => <pre key={message.id} dir="auto">{message.text}</pre>)}

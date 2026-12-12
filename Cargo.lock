@@ -538,6 +538,7 @@ name = "codex-runtime"
 version = "0.1.8"
 dependencies = [
  "profile-vault",
+ "regex",
  "serde",
  "serde_json",
  "tempfile",

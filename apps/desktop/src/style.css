@@ -227,6 +227,11 @@ footer > span:last-child { margin-inline-start: auto; }
 .studio-chat-transcript { display: grid; gap: 8px; }
 .studio-chat-transcript article { border: 1px solid var(--line); border-radius: 7px; padding: 9px 12px; }
 .studio-chat-transcript pre { font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; margin-block: 4px; }
+.studio-commands { display: grid; gap: 6px; min-inline-size: 0; }
+.studio-commands h4, .studio-commands p { margin-block: 4px; }
+.studio-commands details { border: 1px solid var(--line); border-radius: 7px; padding: 8px 10px; min-inline-size: 0; }
+.studio-commands summary { cursor: pointer; overflow-wrap: anywhere; }
+.studio-commands pre { font-family: ui-monospace, Consolas, monospace; max-block-size: 15rem; overflow: auto; margin-block: 6px 0; padding: 8px; background: #111b1b; border-radius: 4px; }
 .studio-approval { border: 1px solid var(--line); border-radius: 7px; padding: 10px 12px; min-inline-size: 0; }
 .studio-approval h4, .studio-approval p { margin-block: 0 6px; }
 .studio-approval ul { list-style: none; display: grid; gap: 8px; padding: 0; margin-block: 10px; }

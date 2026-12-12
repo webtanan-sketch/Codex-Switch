@@ -1,10 +1,11 @@
 use crate::{
     app_server_command,
     approval::Reviews,
+    command_output::{CommandUpdate, Commands},
     history::{valid_id, verify_thread},
     initialize, run_server, same_project, scoped_home,
     transport::{Frame, Transport},
-    ApprovalPrompt, ProbeError, ReviewDecision, TIMEOUT,
+    ApprovalPrompt, CommandActivity, ProbeError, ReviewDecision, TIMEOUT,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -47,6 +48,8 @@ pub enum TextEvent {
     Delta { item: String, text: String },
     Message { item: String, text: String },
     Approval(Option<ApprovalPrompt>),
+    Command(CommandActivity),
+    CommandLimit,
 }
 
 pub struct TurnControl<'a> {
@@ -241,9 +244,10 @@ pub fn run_text_turn<'a, 'b>(
         run_turn(
             transport,
             &thread.thread.id,
+            project,
             input,
             stop,
-            review.map(|decisions| (project, decisions)),
+            review,
             &mut event,
         )
     })
@@ -292,9 +296,10 @@ fn open_thread(
 fn run_turn(
     transport: &mut Transport<impl Write>,
     thread: &str,
+    project: &Path,
     input: Value,
     stop: &AtomicBool,
-    review: Option<(&Path, &mpsc::Receiver<ReviewDecision>)>,
+    review: Option<&mpsc::Receiver<ReviewDecision>>,
     event: &mut impl FnMut(TextEvent) -> Result<(), ProbeError>,
 ) -> Result<TextTurnOutcome, ProbeError> {
     let mut params = json!({
@@ -311,7 +316,8 @@ fn run_turn(
     let mut observed_turn = None;
     let mut interrupt = None;
     let mut terminal = None;
-    let mut approvals = review.map(|(project, _)| Reviews::new(project));
+    let mut approvals = review.map(|_| Reviews::new(project));
+    let mut commands = Commands::new(project);
     loop {
         if acknowledged {
             if let Some(result) = terminal {
@@ -330,7 +336,7 @@ fn run_turn(
             if let Some(approvals) = approvals.as_mut() {
                 let decision = review
                     .filter(|_| acknowledged)
-                    .and_then(|(_, decisions)| decisions.try_recv().ok());
+                    .and_then(|decisions| decisions.try_recv().ok());
                 approvals.update(transport, stopping, decision, event)?;
             }
         }
@@ -404,7 +410,14 @@ fn run_turn(
                         }
                     }
                 }
-                terminal = notification(thread, &mut observed_turn, &method, params, event)?;
+                terminal = notification(
+                    thread,
+                    &mut observed_turn,
+                    &method,
+                    params,
+                    &mut commands,
+                    event,
+                )?;
             }
             Frame::Notification { .. } => (),
             Frame::ServerRequest { id, method, params } if terminal.is_none() => {
@@ -457,8 +470,33 @@ fn notification(
     observed_turn: &mut Option<String>,
     method: &str,
     params: Value,
+    commands: &mut Commands<'_>,
     event: &mut impl FnMut(TextEvent) -> Result<(), ProbeError>,
 ) -> Result<Option<TextTurnOutcome>, ProbeError> {
+    let command_event = match method {
+        "item/commandExecution/outputDelta" => {
+            observe_item(thread, observed_turn, &params)?;
+            commands
+                .delta(&params)?
+                .map_or(CommandUpdate::None, CommandUpdate::Activity)
+        }
+        "item/started" | "item/completed" if params["item"]["type"] == "commandExecution" => {
+            observe_item(thread, observed_turn, &params)?;
+            commands.item(&params["item"], method == "item/completed")?
+        }
+        _ => CommandUpdate::None,
+    };
+    match command_event {
+        CommandUpdate::Activity(command) => {
+            event(TextEvent::Command(command))?;
+            return Ok(None);
+        }
+        CommandUpdate::Limited => {
+            event(TextEvent::CommandLimit)?;
+            return Ok(None);
+        }
+        CommandUpdate::None => (),
+    }
     if !matches!(
         method,
         "turn/started" | "turn/completed" | "item/agentMessage/delta" | "item/completed"
@@ -507,6 +545,44 @@ mod tests {
     use crate::transport::read_frame;
     use std::{io::Cursor, sync::mpsc};
 
+    #[test]
+    fn refuses_command_output_from_a_different_turn() {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path().canonicalize().unwrap();
+        let mut input = Vec::new();
+        let mut connection = frames(
+            &mut input,
+            &[
+                turn_reply("inProgress"),
+                json!({"method":"item/started","params":{"threadId":"fixture-thread","turnId":"fixture-turn",
+                "item":{"id":"fixture-command","cwd":root,"type":"commandExecution","command":"fixture","status":"inProgress"}}}),
+                json!({"method":"item/commandExecution/outputDelta","params":{"threadId":"fixture-thread",
+                    "turnId":"fixture-turn","itemId":"fixture-command","delta":"in-scope output\n"}}),
+                json!({"method":"item/commandExecution/outputDelta","params":{"threadId":"fixture-thread",
+                "turnId":"different-turn","itemId":"fixture-command","delta":"foreign output\n"}}),
+            ],
+        );
+        let mut activity = Vec::new();
+        let result = run_turn(
+            &mut connection,
+            "fixture-thread",
+            &root,
+            json!([]),
+            &AtomicBool::new(false),
+            None,
+            &mut |event| {
+                if let TextEvent::Command(command) = event {
+                    activity.push(serde_json::to_value(command).unwrap());
+                }
+                Ok(())
+            },
+        );
+        assert_eq!(result, Err(ProbeError::Scope));
+        assert_eq!(activity.len(), 2);
+        assert_eq!(activity[0]["output"], "");
+        assert_eq!(activity[1]["output"], "in-scope output\n");
+    }
+
     pub(super) fn frames<'a>(
         input: &'a mut Vec<u8>,
         values: &[Value],
@@ -550,6 +626,7 @@ mod tests {
             run_turn(
                 &mut connection,
                 "fixture-thread",
+                Path::new("."),
                 json!([text_item("سلام")]),
                 &AtomicBool::new(false),
                 None,
@@ -603,6 +680,7 @@ mod tests {
             run_turn(
                 &mut connection,
                 "fixture-thread",
+                Path::new("."),
                 json!([text_item("Stop test")]),
                 &AtomicBool::new(true),
                 None,
@@ -641,6 +719,7 @@ mod tests {
                 run_turn(
                     &mut connection,
                     "fixture-thread",
+                    Path::new("."),
                     json!([text_item("Test")]),
                     &AtomicBool::new(false),
                     None,
@@ -662,6 +741,7 @@ mod tests {
             run_turn(
                 &mut connection,
                 "fixture-thread",
+                Path::new("."),
                 json!([text_item("Test")]),
                 &AtomicBool::new(false),
                 None,

@@ -26,6 +26,11 @@
     return drafts.get(key);
   };
   let studioChat;
+  window.streamStudioCommand = (state, output, exitCode = null) => {
+    studioChat.snapshot.commands = [{id:'command-1',command:'read-only fixture',state,output,exitCode,
+      durationMs:exitCode === null ? null : 1250,redacted:exitCode !== null,truncated:false}];
+    studioChat.snapshot.revision++;
+  };
   window.requestStudioApproval = id => {
     if (!studioChat.snapshot.reviewChanges || studioChat.snapshot.state !== 'running') throw Error('Review must be active');
     studioChat.snapshot.approval = {id,files:[{path:'docs/fixture.md',operation:'update',moveTo:null,diff:'-old\n+<b>safe</b>'}]};
@@ -126,7 +131,7 @@
         if (!shareExternal && selected.some(file=>file.external)) throw 'attachment-consent';
         const snapshot = {id:String((studioChat ? Number(studioChat.snapshot.id) : 0) + 1),revision:1,prompt,threadId,turnId:null,
           model:null,messages:[],attachmentNames:selected.map(file=>file.name),truncated:false,state:'starting',problem:null,
-          approval:null,reviewChanges};
+          approval:null,reviewChanges,commands:[],commandsLimited:false};
         studioChat = {projectId,profileId,snapshot,draft,attachmentIds};
         return structuredClone(snapshot);
       }
