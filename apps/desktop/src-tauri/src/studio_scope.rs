@@ -1,0 +1,202 @@
+use crate::{studio::project_error, App};
+use account_core::{system, Profile};
+use codex_runtime::{ProbeError, ProjectThreads};
+use serde::Serialize;
+use std::{path::PathBuf, process::Child};
+use tauri::Manager as _;
+use workspace_core::{AccountStatus, Catalog, RuntimeScope};
+
+struct RunningLogin {
+    profile: String,
+    child: Child,
+}
+
+#[derive(Default)]
+pub(super) struct LoginProcess(Option<RunningLogin>);
+
+impl LoginProcess {
+    fn pending(&mut self) -> Result<Option<&str>, &'static str> {
+        if let Some(login) = &mut self.0 {
+            if login.child.try_wait().map_err(|_| "login")?.is_some() {
+                self.0 = None;
+            }
+        }
+        Ok(self.0.as_ref().map(|login| login.profile.as_str()))
+    }
+}
+
+impl Drop for LoginProcess {
+    fn drop(&mut self) {
+        if let Some(login) = &mut self.0 {
+            let _ = login.child.kill();
+            let _ = login.child.wait();
+        }
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub(super) enum ScopeStatus {
+    Unbound,
+    SigningIn,
+    #[serde(untagged)]
+    Account(AccountStatus),
+}
+
+fn enabled_profile(app: &App, id: &str) -> Result<Profile, &'static str> {
+    app.manager
+        .state()
+        .map_err(|_| "storage")?
+        .profiles
+        .into_iter()
+        .find(|profile| profile.id == id && !profile.disabled)
+        .ok_or("profile")
+}
+
+fn catalog(app: &App) -> Catalog {
+    Catalog::new(&app.manager.root)
+}
+
+fn status(scope: &RuntimeScope, profile: &Profile) -> Result<AccountStatus, &'static str> {
+    scope
+        .account_status(&profile.identity.fingerprint)
+        .map_err(project_error)
+}
+
+fn executable(app: &App) -> Result<PathBuf, &'static str> {
+    let settings = app.manager.settings().map_err(|_| "settings")?;
+    system::resolve_codex(settings.codex_path.as_deref()).ok_or("missing")
+}
+
+#[tauri::command]
+pub(super) async fn studio_scope_status(
+    handle: tauri::AppHandle,
+    project_id: String,
+    profile_id: String,
+) -> Result<ScopeStatus, &'static str> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let app = handle.state::<App>();
+        let profile = enabled_profile(&app, &profile_id)?;
+        let Some(scope) = catalog(&app)
+            .authorized_scope(&project_id, &profile.id)
+            .map_err(project_error)?
+        else {
+            return Ok(ScopeStatus::Unbound);
+        };
+        let mut login = app.studio_login.try_lock().map_err(|_| "busy")?;
+        if login.pending()? == Some(profile.id.as_str()) {
+            return Ok(ScopeStatus::SigningIn);
+        }
+        Ok(ScopeStatus::Account(status(&scope, &profile)?))
+    })
+    .await
+    .map_err(|_| "storage")?
+}
+
+#[tauri::command]
+pub(super) async fn authorize_studio_scope(
+    handle: tauri::AppHandle,
+    project_id: String,
+    profile_id: String,
+) -> Result<ScopeStatus, &'static str> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let app = handle.state::<App>();
+        let mut login = app.studio_login.try_lock().map_err(|_| "busy")?;
+        let profile = enabled_profile(&app, &profile_id)?;
+        let scope = catalog(&app)
+            .authorize_scope(&project_id, &profile.id)
+            .map_err(project_error)?;
+        if login.pending()? == Some(profile.id.as_str()) {
+            return Ok(ScopeStatus::SigningIn);
+        }
+        Ok(ScopeStatus::Account(status(&scope, &profile)?))
+    })
+    .await
+    .map_err(|_| "storage")?
+}
+
+#[tauri::command]
+pub(super) async fn begin_studio_login(
+    handle: tauri::AppHandle,
+    project_id: String,
+    profile_id: String,
+) -> Result<ScopeStatus, &'static str> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let app = handle.state::<App>();
+        let mut login = app.studio_login.try_lock().map_err(|_| "busy")?;
+        let profile = enabled_profile(&app, &profile_id)?;
+        let scope = catalog(&app)
+            .authorized_scope(&project_id, &profile.id)
+            .map_err(project_error)?
+            .ok_or("scope")?;
+        if let Some(owner) = login.pending()? {
+            return if owner == profile.id {
+                Ok(ScopeStatus::SigningIn)
+            } else {
+                Err("login-busy")
+            };
+        }
+        if status(&scope, &profile)? == AccountStatus::Ready {
+            return Ok(ScopeStatus::Account(AccountStatus::Ready));
+        }
+        let child =
+            system::start_studio_login(&executable(&app)?, &scope.home).map_err(|_| "login")?;
+        login.0 = Some(RunningLogin {
+            profile: profile.id,
+            child,
+        });
+        Ok(ScopeStatus::SigningIn)
+    })
+    .await
+    .map_err(|_| "login")?
+}
+
+#[tauri::command]
+pub(super) async fn list_studio_threads(
+    handle: tauri::AppHandle,
+    project_id: String,
+    profile_id: String,
+) -> Result<ProjectThreads, &'static str> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let app = handle.state::<App>();
+        let mut login = app.studio_login.try_lock().map_err(|_| "busy")?;
+        let read_scope = || {
+            let profile = enabled_profile(&app, &profile_id)?;
+            let scope = catalog(&app)
+                .authorized_scope(&project_id, &profile.id)
+                .map_err(project_error)?
+                .ok_or("scope")?;
+            if status(&scope, &profile)? != AccountStatus::Ready {
+                return Err("account");
+            }
+            Ok((scope, profile.identity.fingerprint))
+        };
+        if login.pending()? == Some(profile_id.as_str()) {
+            return Err("login-busy");
+        }
+        let (scope, fingerprint) = read_scope()?;
+        let result = codex_runtime::list_project_threads(
+            &executable(&app)?,
+            &scope.home,
+            &scope.project_folder,
+        )
+        .map_err(|error| match error {
+            ProbeError::Executable => "missing",
+            ProbeError::Unsupported => "unsupported",
+            ProbeError::Timeout => "timeout",
+            ProbeError::Scope => "scope",
+            _ => "connection",
+        })?;
+        let (current, current_fingerprint) = read_scope()?;
+        if current.id != scope.id
+            || current.project_folder != scope.project_folder
+            || current.home != scope.home
+            || current_fingerprint != fingerprint
+        {
+            return Err("scope");
+        }
+        Ok(result)
+    })
+    .await
+    .map_err(|_| "connection")?
+}

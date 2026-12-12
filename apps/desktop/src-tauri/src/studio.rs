@@ -3,11 +3,12 @@ use tauri::Manager as _;
 use tauri_plugin_dialog::DialogExt;
 use workspace_core::{Catalog, OpenedProject, RecentProject, WorkspaceError};
 
-fn project_error(error: WorkspaceError) -> &'static str {
+pub(super) fn project_error(error: WorkspaceError) -> &'static str {
     match error {
         WorkspaceError::Folder => "folder",
         WorkspaceError::Moved => "moved",
         WorkspaceError::UnknownProject => "unknown",
+        WorkspaceError::InvalidProfile => "profile",
         WorkspaceError::Storage => "storage",
         WorkspaceError::Schema => "schema",
     }

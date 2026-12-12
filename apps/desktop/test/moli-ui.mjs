@@ -173,6 +173,35 @@ try {
   await click('Close active project', "document.querySelector('.studio-project-tabs')");
   await waitFor("document.querySelector('.studio-project-detail')?.textContent.includes('feature/studio')");
   console.log('PASS: choose and reopen local projects, cancellation, Git metadata and open-project switching');
+  const studioScope = "document.querySelector('.studio-session-scope')";
+  async function selectStudioAccount(id) {
+    await evaluate(`(()=>{const select=${studioScope}.querySelector('select');select.value=${JSON.stringify(id)};select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+  }
+  assert.equal(await evaluate("window.testCalls.some(call=>call.command==='studio_scope_status')"), false);
+  await selectStudioAccount('b');
+  await waitFor(`${studioScope}.textContent.includes('Authorize this account')`);
+  assert.equal(await evaluate("window.testCalls.some(call=>call.command==='authorize_studio_scope')"), false);
+  await click('Authorize account for project', studioScope);
+  await waitFor(`${studioScope}.textContent.includes('Sign in once')`);
+  await click('Sign in with Codex', studioScope);
+  await waitFor(`${studioScope}.textContent.includes('Finish signing in')`);
+  await evaluate("window.completeStudioLogin('b',false)");
+  await click('Check sign-in status', studioScope);
+  await waitFor(`${studioScope}.textContent.includes('differs from your selection')`);
+  assert.equal(await evaluate(`${studioScope}.textContent.includes('Read project sessions')`), false);
+  await click('Sign in with Codex', studioScope);
+  await waitFor(`${studioScope}.textContent.includes('Finish signing in')`);
+  await evaluate("window.completeStudioLogin('b',true)");
+  await click('Check sign-in status', studioScope);
+  await waitFor(`${studioScope}.textContent.includes('ready to read')`);
+  await click('Read project sessions', studioScope);
+  await waitFor(`${studioScope}.querySelector('.studio-session-list')?.textContent.includes('Saved project discussion')`);
+  assert.deepEqual(await evaluate("window.testCalls.find(call=>call.command==='list_studio_threads').args"), {projectId:'project-a',profileId:'b'});
+  await selectStudioAccount('a');
+  await waitFor(`${studioScope}.textContent.includes('Authorize this account')`);
+  assert.equal(await evaluate(`${studioScope}.querySelector('.studio-session-list')===null`), true);
+  assert.equal(await evaluate("window.testCalls.some(call=>call.command==='switch_profile')"), false);
+  console.log('PASS: explicit account consent, mismatched sign-in, and scope isolation in Workspace');
   assert.equal(await evaluate("window.testCalls.some(call=>call.command==='check_studio_runtime')"),false);
   await click('Check Codex connection');
   await waitFor("document.querySelector('[aria-labelledby=studio-runtime-title] button').disabled");

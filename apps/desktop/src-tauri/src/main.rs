@@ -2,6 +2,8 @@
 mod monitor;
 #[cfg(feature = "studio-v2")]
 mod studio;
+#[cfg(feature = "studio-v2")]
+mod studio_scope;
 use account_core::{system, usage::UsageSnapshot, Manager, Profile, Settings};
 use std::{collections::HashMap, path::PathBuf, sync::Arc};
 use tauri::{Emitter, Manager as _};
@@ -16,6 +18,8 @@ struct App {
     studio_probe: std::sync::Mutex<()>,
     #[cfg(feature = "studio-v2")]
     studio_folder_picker: std::sync::Mutex<()>,
+    #[cfg(feature = "studio-v2")]
+    studio_login: std::sync::Mutex<studio_scope::LoginProcess>,
 }
 fn err(e: account_core::Error) -> String {
     e.to_string()
@@ -385,6 +389,8 @@ fn main() {
                 studio_probe: std::sync::Mutex::new(()),
                 #[cfg(feature = "studio-v2")]
                 studio_folder_picker: std::sync::Mutex::new(()),
+                #[cfg(feature = "studio-v2")]
+                studio_login: std::sync::Mutex::default(),
             };
             let state = manager.state()?;
             let p = state
@@ -474,6 +480,14 @@ fn main() {
             studio::choose_studio_project,
             #[cfg(feature = "studio-v2")]
             studio::list_studio_projects,
+            #[cfg(feature = "studio-v2")]
+            studio_scope::studio_scope_status,
+            #[cfg(feature = "studio-v2")]
+            studio_scope::authorize_studio_scope,
+            #[cfg(feature = "studio-v2")]
+            studio_scope::begin_studio_login,
+            #[cfg(feature = "studio-v2")]
+            studio_scope::list_studio_threads,
             #[cfg(feature = "studio-v2")]
             studio::open_studio_project,
             read_profile_usage,

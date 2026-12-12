@@ -16,6 +16,64 @@ fn initialize_reply(home: &Path) -> Value {
     })
 }
 
+#[test]
+fn project_catalog_passes_cwd_and_discards_responses_from_other_projects() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = fs::canonicalize(temp.path()).unwrap();
+    let project = home.join("Project A");
+    for (cwd, accepted) in [
+        (project.clone(), true),
+        (home.join("Project B"), false),
+        (home.join("project A"), false),
+        (PathBuf::from("Project A"), false),
+    ] {
+        let (sender, receiver) = mpsc::sync_channel(QUEUE_DEPTH);
+        for reply in [
+            initialize_reply(&home),
+            json!({"id":2,"result":{"data":[{"id":"fixture","name":"یادداشت","cwd":cwd,
+                "preview":"SENSITIVE_FIXTURE","path":"SENSITIVE_FIXTURE"}],"nextCursor":"page-two"}}),
+        ] {
+            let frame = format!("{reply}\n");
+            sender
+                .send(read_frame(&mut Cursor::new(frame), &mut Vec::new()))
+                .unwrap();
+        }
+        let mut input = Vec::new();
+        let result =
+            read_project_threads(&mut Transport::new(&mut input, receiver), &home, &project);
+        if accepted {
+            assert_eq!(
+                serde_json::to_value(result.unwrap()).unwrap(),
+                json!({
+                    "threads":[{"id":"fixture","name":"یادداشت"}],"hasMore":true
+                })
+            );
+        } else {
+            assert_eq!(result.unwrap_err(), ProbeError::Scope);
+        }
+        let request: Value =
+            serde_json::from_slice(input.split(|byte| *byte == b'\n').nth(2).unwrap()).unwrap();
+        assert_eq!(
+            request,
+            json!({"id":2,"method":"thread/list","params":{"cwd":project,"limit":20}})
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires an official native Codex executable specified in CODEX_STUDIO_TEST_EXE"]
+fn official_project_catalog_in_an_empty_home() {
+    let exe = PathBuf::from(std::env::var_os("CODEX_STUDIO_TEST_EXE").unwrap());
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().join("studio-home");
+    profile_vault::private_dir(&home).unwrap();
+    let project = temp.path().join("پروژهٔ آزمایشی");
+    fs::create_dir(&project).unwrap();
+    let catalog = list_project_threads(&exe, &home, &project).unwrap();
+    assert!(catalog.threads.is_empty() && !catalog.has_more);
+    assert!(!home.join("auth.json").exists());
+}
+
 fn exchange(home: &Path, frames: &[u8]) -> (Vec<Value>, Result<(), ProbeError>) {
     exchange_probe(home, frames, false)
 }

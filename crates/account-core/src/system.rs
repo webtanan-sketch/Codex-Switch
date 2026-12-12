@@ -316,7 +316,7 @@ pub fn launch_vscode(exe: &Path, home: &Path, data: &Path) -> Result<()> {
     try_install_codex_extension(exe, home, data, &extensions);
     Ok(())
 }
-pub fn launch_login(exe: &Path, home: &Path) -> Result<()> {
+fn login_command(exe: &Path, home: &Path) -> Result<Command> {
     validate_exe(exe)?;
     let mut cmd = Command::new(exe);
     clean_env(&mut cmd);
@@ -327,8 +327,16 @@ pub fn launch_login(exe: &Path, home: &Path) -> Result<()> {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(windows_sys::Win32::System::Threading::CREATE_NEW_CONSOLE);
     }
-    cmd.spawn()?;
+    Ok(cmd)
+}
+
+pub fn launch_login(exe: &Path, home: &Path) -> Result<()> {
+    login_command(exe, home)?.spawn()?;
     Ok(())
+}
+
+pub fn start_studio_login(exe: &Path, home: &Path) -> Result<std::process::Child> {
+    Ok(login_command(exe, home)?.current_dir(home).spawn()?)
 }
 pub fn guard_auth(path: &Path) -> Result<Option<File>> {
     if !path.exists() {

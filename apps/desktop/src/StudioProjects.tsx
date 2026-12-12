@@ -1,7 +1,8 @@
 import {useEffect, useState} from "react";
 import {invoke} from "@tauri-apps/api/core";
-import type {OpenedStudioProject, RecentStudioProject} from "@codex-manager/shared-types";
+import type {OpenedStudioProject, Profile, RecentStudioProject} from "@codex-manager/shared-types";
 import type {Language} from "./i18n";
+import {StudioSessionScope} from "./StudioSessionScope";
 
 const errors: Record<string, string> = {
   busy: "پنجرهٔ انتخاب پوشه باز است.",
@@ -17,7 +18,9 @@ function projectError(error: unknown) {
   return Object.hasOwn(errors, key) ? errors[key] : errors.storage;
 }
 
-export function StudioProjects({language, t}: {language: Language; t: (value: string) => string}) {
+export function StudioProjects({language, profiles, t}: {
+  language: Language; profiles: readonly Profile[]; t: (value: string) => string;
+}) {
   const [recent, setRecent] = useState<RecentStudioProject[]>([]);
   const [opened, setOpened] = useState<OpenedStudioProject[]>([]);
   const [activeId, setActiveId] = useState<string>();
@@ -88,6 +91,7 @@ export function StudioProjects({language, t}: {language: Language; t: (value: st
       </> : <><dt>Git</dt><dd>{t("مخزن Git پیدا نشد.")}</dd></>}
       <dt>{t("مجوز اجرای فرمان")}</dt><dd>{t("داده نشده")}</dd>
     </dl>}
+    {current && <StudioSessionScope key={current.project.id} projectId={current.project.id} profiles={profiles} t={t}/>}
     <div role="status">{error && <p className="usage-error">{t(error)}</p>}</div>
     <h3>{t("پروژه‌های اخیر")}</h3>
     {recent.length > 0 ? <ul className="studio-project-list">

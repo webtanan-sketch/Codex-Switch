@@ -7,8 +7,10 @@ use std::{
     time::Duration,
 };
 use uuid::Uuid;
+mod scope;
+pub use scope::{AccountStatus, RuntimeScope};
 
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2;
 const RECENT_LIMIT: u8 = 32;
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -19,6 +21,8 @@ pub enum WorkspaceError {
     Moved,
     #[error("The project no longer exists in the catalog.")]
     UnknownProject,
+    #[error("The saved profile identifier is invalid.")]
+    InvalidProfile,
     #[error("The Workspace catalog could not be opened or saved.")]
     Storage,
     #[error("The Workspace catalog was created by a newer version.")]
@@ -77,7 +81,7 @@ impl Catalog {
         if version > SCHEMA_VERSION {
             return Err(WorkspaceError::Schema);
         }
-        if version == 0 {
+        if version < SCHEMA_VERSION {
             let migration = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
             let current =
                 migration.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))?;
@@ -89,14 +93,25 @@ impl Catalog {
                         name TEXT NOT NULL,
                         recent_order INTEGER NOT NULL
                     ) STRICT;
-                    CREATE INDEX projects_recent ON projects(recent_order);
-                    PRAGMA user_version = 1;",
+                    CREATE INDEX projects_recent ON projects(recent_order);",
                 )?,
-                SCHEMA_VERSION => (),
+                1 | SCHEMA_VERSION => (),
                 _ => return Err(WorkspaceError::Schema),
+            }
+            if current < 2 {
+                migration.execute_batch(
+                    "CREATE TABLE runtime_scopes (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        project_id TEXT NOT NULL REFERENCES projects(id),
+                        profile_id TEXT NOT NULL,
+                        UNIQUE(project_id, profile_id)
+                    ) STRICT;
+                    PRAGMA user_version = 2;",
+                )?;
             }
             migration.commit()?;
         }
+        connection.pragma_update(None, "foreign_keys", true)?;
         let mode: String = connection.pragma_query_value(None, "journal_mode", |row| row.get(0))?;
         if mode != "wal" {
             connection.pragma_update(None, "journal_mode", "WAL")?;
@@ -142,28 +157,14 @@ impl Catalog {
     }
 
     pub fn open_recent(&self, id: &str) -> Result<OpenedProject, WorkspaceError> {
-        let id = Uuid::parse_str(id)
-            .map_err(|_| WorkspaceError::UnknownProject)?
-            .to_string();
+        let id = project_id(id)?;
         let connection = self.connect()?;
-        let directory: String = connection
-            .query_row(
-                "SELECT directory FROM projects WHERE id = ?1",
-                [&id],
-                |row| row.get(0),
-            )
-            .optional()?
-            .ok_or(WorkspaceError::UnknownProject)?;
-        let stored_path = Path::new(&directory);
-        let folder = canonical_folder(stored_path)?;
-        if stored_path != folder {
-            return Err(WorkspaceError::Moved);
-        }
+        let folder = project_folder(&connection, &id)?;
         let project = connection
             .query_row(
                 "UPDATE projects SET recent_order = (SELECT MAX(recent_order) + 1 FROM projects)
              WHERE id = ?1 AND directory = ?2 RETURNING id, name, directory",
-                params![id, directory],
+                params![id, folder.to_str().ok_or(WorkspaceError::Folder)?],
                 read_project,
             )
             .optional()?
@@ -173,6 +174,29 @@ impl Catalog {
             git: git_info(&folder),
         })
     }
+}
+
+fn project_id(id: &str) -> Result<String, WorkspaceError> {
+    Uuid::parse_str(id)
+        .map(|uuid| uuid.to_string())
+        .map_err(|_| WorkspaceError::UnknownProject)
+}
+
+fn project_folder(connection: &Connection, id: &str) -> Result<PathBuf, WorkspaceError> {
+    let directory: String = connection
+        .query_row(
+            "SELECT directory FROM projects WHERE id = ?1",
+            [id],
+            |row| row.get(0),
+        )
+        .optional()?
+        .ok_or(WorkspaceError::UnknownProject)?;
+    let stored_path = Path::new(&directory);
+    let folder = canonical_folder(stored_path)?;
+    if stored_path != folder {
+        return Err(WorkspaceError::Moved);
+    }
+    Ok(folder)
 }
 
 fn reject_link(path: &Path) -> Result<(), WorkspaceError> {

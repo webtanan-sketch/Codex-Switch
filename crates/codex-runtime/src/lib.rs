@@ -2,13 +2,13 @@
 
 mod transport;
 
-use serde::{de::IgnoredAny, Deserialize};
+use serde::{de::IgnoredAny, Deserialize, Serialize};
 use serde_json::json;
 use std::{
     fs,
     io::{BufReader, Write},
     path::{Path, PathBuf},
-    process::{Child, Command, Stdio},
+    process::{Child, ChildStdin, Command, Stdio},
     sync::mpsc,
     thread,
     time::Duration,
@@ -52,9 +52,30 @@ struct InitializeResponse {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct ThreadListResponse {
-    data: Vec<IgnoredAny>,
+struct ThreadListResponse<T> {
+    data: Vec<T>,
     next_cursor: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ListedThread {
+    id: String,
+    name: Option<String>,
+    cwd: PathBuf,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectThreads {
+    pub threads: Vec<ProjectThread>,
+    pub has_more: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ProjectThread {
+    pub id: String,
+    pub name: Option<String>,
 }
 
 struct AppServer(Child);
@@ -79,6 +100,42 @@ pub fn probe_thread_catalog(executable: &Path) -> Result<(), ProbeError> {
 }
 
 fn run_isolated(executable: &Path, check_catalog: bool) -> Result<(), ProbeError> {
+    let temp = tempfile::Builder::new()
+        .prefix("codex-studio-probe-")
+        .tempdir()
+        .map_err(|_| ProbeError::Home)?;
+    profile_vault::private_dir(temp.path()).map_err(|_| ProbeError::Home)?;
+    let home = fs::canonicalize(temp.path()).map_err(|_| ProbeError::Home)?;
+    let command = app_server_command(
+        executable,
+        &home,
+        "cli_auth_credentials_store=\"ephemeral\"",
+    )?;
+    run_probe(command, &home, check_catalog)
+}
+
+/// Read the first page of saved conversations for one validated project from a
+/// caller-authorized, Studio-owned Codex home. No conversation is resumed.
+pub fn list_project_threads(
+    executable: &Path,
+    home: &Path,
+    project: &Path,
+) -> Result<ProjectThreads, ProbeError> {
+    if !home.is_absolute() || !project.is_absolute() || !home.is_dir() {
+        return Err(ProbeError::Scope);
+    }
+    let home = fs::canonicalize(home).map_err(|_| ProbeError::Home)?;
+    let command = app_server_command(executable, &home, "cli_auth_credentials_store=\"file\"")?;
+    run_server(command, |transport| {
+        read_project_threads(transport, &home, project)
+    })
+}
+
+fn app_server_command(
+    executable: &Path,
+    home: &Path,
+    storage: &str,
+) -> Result<Command, ProbeError> {
     if !executable.is_absolute() {
         return Err(ProbeError::Executable);
     }
@@ -95,28 +152,22 @@ fn run_isolated(executable: &Path, check_catalog: bool) -> Result<(), ProbeError
         return Err(ProbeError::Executable);
     }
 
-    let temp = tempfile::Builder::new()
-        .prefix("codex-studio-probe-")
-        .tempdir()
-        .map_err(|_| ProbeError::Home)?;
-    profile_vault::private_dir(temp.path()).map_err(|_| ProbeError::Home)?;
-    let home = fs::canonicalize(temp.path()).map_err(|_| ProbeError::Home)?;
     let mut command = Command::new(executable);
     command
         .env_clear()
-        .env("CODEX_HOME", &home)
-        .env("HOME", &home)
-        .env("USERPROFILE", &home)
-        .env("APPDATA", &home)
-        .env("LOCALAPPDATA", &home)
-        .env("XDG_CONFIG_HOME", &home)
-        .env("TMPDIR", &home)
-        .env("TMP", &home)
-        .env("TEMP", &home)
-        .current_dir(&home)
+        .env("CODEX_HOME", home)
+        .env("HOME", home)
+        .env("USERPROFILE", home)
+        .env("XDG_CONFIG_HOME", home)
+        .env("APPDATA", home)
+        .env("LOCALAPPDATA", home)
+        .env("TMPDIR", home)
+        .env("TMP", home)
+        .env("TEMP", home)
+        .current_dir(home)
         .args([
             "-c",
-            "cli_auth_credentials_store=\"ephemeral\"",
+            storage,
             "-c",
             "features.plugins=false",
             "app-server",
@@ -126,15 +177,26 @@ fn run_isolated(executable: &Path, check_catalog: bool) -> Result<(), ProbeError
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        if let Some(root) = std::env::var_os("SystemRoot") {
-            command.env("SystemRoot", root);
+        for key in ["SystemRoot", "ProgramData"] {
+            if let Some(value) = std::env::var_os(key) {
+                command.env(key, value);
+            }
         }
         command.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
     }
-    run_probe(command, &home, check_catalog)
+    Ok(command)
 }
 
-fn run_probe(mut command: Command, home: &Path, check_catalog: bool) -> Result<(), ProbeError> {
+fn run_probe(command: Command, home: &Path, check_catalog: bool) -> Result<(), ProbeError> {
+    run_server(command, |transport| {
+        verify_server(transport, home, check_catalog)
+    })
+}
+
+fn run_server<T>(
+    mut command: Command,
+    operation: impl FnOnce(&mut Transport<ChildStdin>) -> Result<T, ProbeError>,
+) -> Result<T, ProbeError> {
     let mut server = AppServer(
         command
             .stdin(Stdio::piped())
@@ -161,7 +223,7 @@ fn run_probe(mut command: Command, home: &Path, check_catalog: bool) -> Result<(
         })
         .map_err(|_| ProbeError::Launch)?;
     let mut transport = Transport::new(input, receiver);
-    let result = verify_server(&mut transport, home, check_catalog);
+    let result = operation(&mut transport);
     drop(transport);
     drop(server);
     // On a timeout an unexpected child descendant could still hold stdout open.
@@ -177,6 +239,18 @@ fn verify_server(
     home: &Path,
     check_catalog: bool,
 ) -> Result<(), ProbeError> {
+    initialize(transport, home)?;
+    if check_catalog {
+        let page: ThreadListResponse<IgnoredAny> =
+            transport.request("thread/list", json!({"limit": 1}), TIMEOUT)?;
+        if !page.data.is_empty() || page.next_cursor.is_some() {
+            return Err(ProbeError::Scope);
+        }
+    }
+    Ok(())
+}
+
+fn initialize(transport: &mut Transport<impl Write>, home: &Path) -> Result<(), ProbeError> {
     let response: InitializeResponse = transport.request(
         "initialize",
         json!({
@@ -195,15 +269,54 @@ fn verify_server(
     {
         return Err(ProbeError::Protocol);
     }
-    transport.ready()?;
-    if check_catalog {
-        let page: ThreadListResponse =
-            transport.request("thread/list", json!({"limit": 1}), TIMEOUT)?;
-        if !page.data.is_empty() || page.next_cursor.is_some() {
-            return Err(ProbeError::Scope);
-        }
+    transport.ready()
+}
+
+fn read_project_threads(
+    transport: &mut Transport<impl Write>,
+    home: &Path,
+    project: &Path,
+) -> Result<ProjectThreads, ProbeError> {
+    initialize(transport, home)?;
+    let page: ThreadListResponse<ListedThread> =
+        transport.request("thread/list", json!({"cwd": project, "limit": 20}), TIMEOUT)?;
+    if page.data.len() > 20
+        || page
+            .data
+            .iter()
+            .any(|entry| !same_project(&entry.cwd, project))
+    {
+        return Err(ProbeError::Scope);
     }
-    Ok(())
+    Ok(ProjectThreads {
+        has_more: page.next_cursor.is_some(),
+        threads: page
+            .data
+            .into_iter()
+            .map(|entry| ProjectThread {
+                id: entry.id,
+                name: entry.name,
+            })
+            .collect(),
+    })
+}
+
+fn same_project(reported: &Path, expected: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        fn drive_path(path: &Path) -> Option<&str> {
+            let path = path.to_str()?;
+            Some(path.strip_prefix(r"\\?\").unwrap_or(path))
+        }
+        reported.is_absolute()
+            && drive_path(reported)
+                .zip(drive_path(expected))
+                .is_some_and(|(reported, expected)| reported == expected)
+    }
+    #[cfg(not(windows))]
+    {
+        reported == expected
+    }
 }
 
 #[cfg(test)]

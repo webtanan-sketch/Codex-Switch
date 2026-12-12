@@ -1,5 +1,6 @@
 import {useState} from "react";
 import {invoke} from "@tauri-apps/api/core";
+import type {Profile} from "@codex-manager/shared-types";
 import {StudioProjects} from "./StudioProjects";
 import type {Language} from "./i18n";
 
@@ -13,7 +14,9 @@ const resultMessages = {
   connection: "ارتباط با App Server برقرار نشد. مسیر و نسخهٔ Codex را بررسی کنید.",
 };
 
-export function StudioWorkspace({language, t}: {language: Language; t: (value: string) => string}) {
+export function StudioWorkspace({language, profiles, t}: {
+  language: Language; profiles: readonly Profile[]; t: (value: string) => string;
+}) {
   const [checking, setChecking] = useState(false);
   const [result, setResult] = useState("");
 
@@ -34,7 +37,7 @@ export function StudioWorkspace({language, t}: {language: Language; t: (value: s
   }
 
   return <>
-  <StudioProjects language={language} t={t}/>
+  <StudioProjects language={language} profiles={profiles} t={t}/>
   <section className="panel" aria-labelledby="studio-runtime-title">
     <h2 id="studio-runtime-title">{t("سازگاری Codex")}</h2>
     <p>{t("این بررسی App Server را در یک پوشهٔ موقت باز می‌کند و فهرست نشست‌های همان پوشه را می‌خواند.")}</p>

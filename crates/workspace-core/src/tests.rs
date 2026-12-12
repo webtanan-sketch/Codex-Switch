@@ -33,6 +33,136 @@ fn opening_a_folder_twice_keeps_the_same_project_identity() {
 }
 
 #[test]
+fn v1_catalog_keeps_recent_projects_and_requires_new_scope_consent() {
+    let temp = tempfile::tempdir().unwrap();
+    let catalog = Catalog::new(temp.path());
+    let first = catalog.add_folder(&folder(&temp, "first")).unwrap().project;
+    let second = catalog
+        .add_folder(&folder(&temp, "second"))
+        .unwrap()
+        .project;
+    let connection = catalog.connect().unwrap();
+    connection
+        .execute_batch("DROP TABLE runtime_scopes; PRAGMA user_version = 1;")
+        .unwrap();
+    drop(connection);
+
+    let profile = Uuid::new_v4().to_string();
+    assert!(catalog
+        .authorized_scope(&first.id, &profile)
+        .unwrap()
+        .is_none());
+    let scope = catalog.authorize_scope(&first.id, &profile).unwrap();
+    assert_eq!(catalog.recent().unwrap(), vec![second, first]);
+    assert_eq!(
+        catalog
+            .connect()
+            .unwrap()
+            .pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))
+            .unwrap(),
+        SCHEMA_VERSION
+    );
+    assert!(!scope.home.join("auth.json").exists());
+}
+
+#[test]
+fn scope_is_stable_and_its_private_home_is_per_profile() {
+    let temp = tempfile::tempdir().unwrap();
+    let catalog = Catalog::new(temp.path());
+    let first = catalog.add_folder(&folder(&temp, "first")).unwrap().project;
+    let second = catalog
+        .add_folder(&folder(&temp, "second"))
+        .unwrap()
+        .project;
+    let profile = Uuid::new_v4().to_string();
+    let other = Uuid::new_v4().to_string();
+    let scope = catalog.authorize_scope(&first.id, &profile).unwrap();
+    assert!(catalog
+        .authorized_scope(&second.id, &profile)
+        .unwrap()
+        .is_none());
+    assert_eq!(
+        catalog.authorize_scope(&first.id, &profile).unwrap().id,
+        scope.id
+    );
+    let same_account = catalog.authorize_scope(&second.id, &profile).unwrap();
+    assert_eq!(same_account.home, scope.home);
+    assert_ne!(same_account.id, scope.id);
+    assert_ne!(
+        catalog.authorize_scope(&first.id, &other).unwrap().home,
+        scope.home
+    );
+    assert_eq!(
+        catalog
+            .authorize_scope(&first.id, "../outside")
+            .unwrap_err(),
+        WorkspaceError::InvalidProfile
+    );
+    fs::rename(&scope.project_folder, temp.path().join("moved")).unwrap();
+    assert_eq!(
+        catalog.authorized_scope(&first.id, &profile).unwrap_err(),
+        WorkspaceError::Folder
+    );
+    assert!(catalog
+        .authorized_scope(&second.id, &profile)
+        .unwrap()
+        .is_some());
+}
+
+#[test]
+fn scope_auth_matches_user_and_workspace_without_copying_credentials() {
+    fn payload(user: &str, workspace: &str) -> Vec<u8> {
+        serde_json::to_vec(&serde_json::json!({
+            "userId": user,
+            "tokens": { "account_id": workspace, "access_token": "fixture", "refresh_token": "fixture" }
+        })).unwrap()
+    }
+
+    let temp = tempfile::tempdir().unwrap();
+    let catalog = Catalog::new(temp.path());
+    let project = catalog
+        .add_folder(&folder(&temp, "project"))
+        .unwrap()
+        .project;
+    let profile = Uuid::new_v4().to_string();
+    let scope = catalog.authorize_scope(&project.id, &profile).unwrap();
+    let identity = codex_auth::AuthPayload::parse(payload("fixture-user", "fixture-workspace"))
+        .unwrap()
+        .identity;
+    assert_eq!(
+        scope.account_status(&identity.fingerprint).unwrap(),
+        AccountStatus::SignedOut
+    );
+    let file = scope.home.join("auth.json");
+    for (bytes, expected) in [
+        (b"malformed".to_vec(), AccountStatus::InvalidCredentials),
+        (
+            vec![b' '; 1024 * 1024 + 128],
+            AccountStatus::InvalidCredentials,
+        ),
+        (
+            payload("other-user", "fixture-workspace"),
+            AccountStatus::IdentityMismatch,
+        ),
+        (
+            payload("fixture-user", "other-workspace"),
+            AccountStatus::IdentityMismatch,
+        ),
+        (
+            payload("fixture-user", "fixture-workspace"),
+            AccountStatus::Ready,
+        ),
+    ] {
+        fs::write(&file, &bytes).unwrap();
+        assert_eq!(
+            scope.account_status(&identity.fingerprint).unwrap(),
+            expected
+        );
+        assert_eq!(fs::read(&file).unwrap(), bytes);
+    }
+}
+
+#[test]
 fn relative_files_and_missing_folders_are_rejected_without_losing_recent_entries() {
     let temp = tempfile::tempdir().unwrap();
     let catalog = Catalog::new(temp.path());

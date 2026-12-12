@@ -16,6 +16,10 @@
   const firstProject = {id:'project-a', name:'پروژهٔ فارسی', path:'D:/Fixture/پروژهٔ فارسی'};
   const secondProject = {id:'project-b', name:'Release notes', path:'D:/Fixture/Release notes'};
   let projectPicks = 0;
+  const projectScopes = new Set();
+  const studioLogins = new Map();
+  window.completeStudioLogin = (profileId, matches) =>
+    studioLogins.set(profileId, matches ? 'ready' : 'identity-mismatch');
   const fixtureProject = project => ({
     project,
     git: project.id === firstProject.id ? {root:project.path, branch:'feature/studio', linked:false} : null,
@@ -50,6 +54,23 @@
       if (command === 'open_studio_project') {
         if (args.id !== firstProject.id) throw 'unknown';
         return fixtureProject(firstProject);
+      }
+      if (['studio_scope_status', 'authorize_studio_scope', 'begin_studio_login', 'list_studio_threads'].includes(command)) {
+        const {projectId, profileId} = args;
+        const key = `${projectId}/${profileId}`;
+        if (!snapshot.state.profiles.some(profile => profile.id === profileId && !profile.disabled)) throw 'profile';
+        if (command === 'authorize_studio_scope') projectScopes.add(key);
+        const status = projectScopes.has(key) ? studioLogins.get(profileId) ?? 'signed-out' : 'unbound';
+        if (command === 'begin_studio_login') {
+          if (status === 'unbound') throw 'scope';
+          studioLogins.set(profileId, 'signing-in');
+          return 'signing-in';
+        }
+        if (command === 'list_studio_threads') {
+          if (status !== 'ready') throw 'account';
+          return {threads:[{id:'fixture-thread',name:'Saved project discussion'}],hasMore:false};
+        }
+        return status;
       }
       if (command === 'check_studio_runtime') {
         if (scenario === 'studio-error') throw 'unsupported';
