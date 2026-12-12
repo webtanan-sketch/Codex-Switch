@@ -9,7 +9,7 @@ const errors: Record<string,string> = {
   "turn-busy": "برای خواندن تاریخچه، پاسخ فعال را ابتدا تمام یا متوقف کنید.",
   "login-busy": "تا پایان ورود Codex نمی‌توان تاریخچه را خواند.",
   scope: "این گفتگو به پروژهٔ انتخاب‌شده تعلق ندارد.",
-  unsupported: "این نسخهٔ Codex خواندن تاریخچهٔ گفت‌وگو را پشتیبانی نمی‌کند.",
+  unsupported: "برای فیلتر امن تاریخچه بر اساس حساب، Codex نسخهٔ ۰٫۱۷۴٫۰ یا جدیدتر لازم است.",
 };
 
 function message(error: unknown, t: Translate) {
@@ -79,7 +79,7 @@ export function StudioCodexHistory({projectId, profileId, t, disabled = false}: 
 
   return <details className="studio-native-history">
     <summary>{t("گفت‌وگوهای ذخیره‌شده در برنامهٔ Codex")}</summary>
-    <p className="hint">{t("این تاریخچه فقط‌خواندنی و محدود به پروژه است؛ Codex منشأ حساب هر گفت‌وگوی ذخیره‌شده را اعلام نمی‌کند.")}</p>
+    <p className="hint">{t("این فهرست فقط گفت‌وگوهای قابل‌دسترسی برای حساب فعلی Codex و پروژهٔ انتخاب‌شده را نشان می‌دهد. تاریخچه فقط‌خواندنی است تا با Codex یا VS Code هم‌زمان ویرایش نشود.")}</p>
     <form className="studio-project-tabs" role="search" onSubmit={event => {
       event.preventDefault();
       void load();

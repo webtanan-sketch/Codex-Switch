@@ -71,16 +71,105 @@ pub fn read_project_history(
     thread: &str,
     cursor: Option<&str>,
 ) -> Result<ThreadHistory, ProbeError> {
+    read_project_history_scoped(executable, home, project, thread, cursor, false)
+}
+
+/// Read history only after the App Server confirms the thread is visible to the
+/// currently authenticated ChatGPT account.
+pub fn read_current_account_project_history(
+    executable: &Path,
+    home: &Path,
+    project: &Path,
+    thread: &str,
+    cursor: Option<&str>,
+) -> Result<ThreadHistory, ProbeError> {
+    read_project_history_scoped(executable, home, project, thread, cursor, true)
+}
+
+fn read_project_history_scoped(
+    executable: &Path,
+    home: &Path,
+    project: &Path,
+    thread: &str,
+    cursor: Option<&str>,
+    current_account_only: bool,
+) -> Result<ThreadHistory, ProbeError> {
     if !valid_id(thread) || !cursor.is_none_or(valid_cursor) {
         return Err(ProbeError::Scope);
     }
     let home = scoped_home(home, project)?;
     let command = app_server_command(executable, &home, "cli_auth_credentials_store=\"file\"")?;
     run_server(command, |transport| {
-        initialize(transport, &home)?;
+        let user_agent = initialize(transport, &home)?;
+        if current_account_only {
+            if !supports_account_scoped_history(&user_agent) {
+                return Err(ProbeError::Unsupported);
+            }
+            verify_current_account_thread(transport, project, thread)?;
+        }
         verify_thread(transport, project, thread)?;
         history_page(transport, thread, cursor)
     })
+}
+
+pub(super) fn supports_account_scoped_history(user_agent: &str) -> bool {
+    let version = user_agent
+        .strip_prefix("codex_cli_rs/")
+        .or_else(|| user_agent.strip_prefix("codex-cli "))
+        .and_then(|value| value.split_whitespace().next());
+    let Some(version) = version else {
+        return false;
+    };
+    let mut components = version.split('.');
+    let parse_component = |component: Option<&str>| {
+        let component = component?;
+        if component.is_empty() || !component.bytes().all(|byte| byte.is_ascii_digit()) {
+            return None;
+        }
+        component.parse::<u32>().ok()
+    };
+    let Some(major) = parse_component(components.next()) else {
+        return false;
+    };
+    let Some(minor) = parse_component(components.next()) else {
+        return false;
+    };
+    let Some(patch) = parse_component(components.next()) else {
+        return false;
+    };
+    components.next().is_none() && [major, minor, patch] >= [0, 174, 0]
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AccountVisibleThread {
+    id: String,
+    cwd: PathBuf,
+}
+
+pub(super) fn verify_current_account_thread(
+    transport: &mut Transport<impl Write>,
+    project: &Path,
+    thread: &str,
+) -> Result<(), ProbeError> {
+    let page: super::ThreadListResponse<AccountVisibleThread> = transport.request(
+        "thread/list",
+        json!({
+            "cwd": project,
+            "limit": 1,
+            "includedThreadIds": [thread],
+            "currentAccountOnly": true,
+            "useStateDbOnly": true
+        }),
+        TIMEOUT,
+    )?;
+    if page.data.len() != 1
+        || page.data[0].id != thread
+        || !same_project(&page.data[0].cwd, project)
+    {
+        return Err(ProbeError::Scope);
+    }
+    Ok(())
 }
 
 pub(super) fn verify_thread(
@@ -212,6 +301,71 @@ mod tests {
     use super::*;
     use crate::transport::read_frame;
     use std::{io::Cursor, sync::mpsc};
+
+    #[test]
+    fn account_scoped_history_requires_the_stable_supported_protocol_version() {
+        for (agent, supported) in [
+            ("codex_cli_rs/0.173.9", false),
+            ("codex_cli_rs/0.174.0", true),
+            ("codex-cli 0.177.0 (windows)", true),
+            ("codex_cli_rs/0.177.0-alpha.1", false),
+            ("unrelated-service/0.177.0", false),
+            ("Codex experimental 0.177.0", false),
+            ("Codex experimental", false),
+        ] {
+            assert_eq!(supports_account_scoped_history(agent), supported, "{agent}");
+        }
+    }
+
+    #[test]
+    fn native_history_requires_current_account_visibility_for_the_exact_thread() {
+        let project = Path::new("C:/Project");
+        let reply = json!({
+            "id":2,
+            "result":{"data":[{"id":"thread-current","cwd":project}],"nextCursor":null}
+        })
+        .to_string()
+            + "\n";
+        let (sender, receiver) = mpsc::channel();
+        sender
+            .send(read_frame(&mut Cursor::new(reply), &mut Vec::new()))
+            .unwrap();
+        let mut input = Vec::new();
+        verify_current_account_thread(
+            &mut Transport::new(&mut input, receiver),
+            project,
+            "thread-current",
+        )
+        .unwrap();
+        let request: Value = serde_json::from_slice(
+            input
+                .split(|byte| *byte == b'\n')
+                .find(|line| !line.is_empty())
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(request["method"], "thread/list");
+        assert_eq!(request["params"]["currentAccountOnly"], true);
+        assert_eq!(
+            request["params"]["includedThreadIds"],
+            json!(["thread-current"])
+        );
+
+        let reply = b"{\"id\":2,\"result\":{\"data\":[],\"nextCursor\":null}}\n";
+        let (sender, receiver) = mpsc::channel();
+        sender
+            .send(read_frame(&mut Cursor::new(reply), &mut Vec::new()))
+            .unwrap();
+        assert_eq!(
+            verify_current_account_thread(
+                &mut Transport::new(Vec::new(), receiver),
+                project,
+                "thread-other-account",
+            )
+            .unwrap_err(),
+            ProbeError::Scope
+        );
+    }
 
     #[test]
     fn history_page_displays_text_in_order_and_keeps_provider_output_out_of_ipc() {

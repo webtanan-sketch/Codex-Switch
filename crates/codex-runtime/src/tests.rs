@@ -10,7 +10,7 @@ fn initialize_reply(home: &Path) -> Value {
             "codexHome": home,
             "platformFamily": "windows",
             "platformOs": "windows",
-            "userAgent": "Codex آزمایشی",
+            "userAgent": "codex_cli_rs/0.174.0",
             "futureField": true
         }
     })
@@ -45,6 +45,7 @@ fn project_catalog_passes_cwd_and_discards_responses_from_other_projects() {
             &project,
             None,
             None,
+            false,
         );
         if accepted {
             assert_eq!(
@@ -95,6 +96,7 @@ fn project_catalog_forwards_title_search_and_opaque_page_cursor() {
         &project,
         Some("cursor-1"),
         Some("Build"),
+        false,
     )
     .unwrap();
     assert_eq!(
@@ -108,6 +110,71 @@ fn project_catalog_forwards_title_search_and_opaque_page_cursor() {
     assert_eq!(request["params"]["sortKey"], "updated_at");
     assert_eq!(request["params"]["useStateDbOnly"], true);
     assert_eq!(request["params"]["sourceKinds"][0], "cli");
+}
+
+#[test]
+fn native_catalog_requests_only_current_account_threads_and_requires_supported_server() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = fs::canonicalize(temp.path()).unwrap();
+    let project = home.join("Project A");
+    let frames = format!(
+        "{}\n{}\n",
+        initialize_reply(&home),
+        json!({"id":2,"result":{"data":[{"id":"thread-1","name":"Build task","cwd":project}],"nextCursor":null}})
+    );
+    let (sender, receiver) = mpsc::sync_channel(QUEUE_DEPTH);
+    for frame in frames.lines() {
+        sender
+            .send(read_frame(
+                &mut Cursor::new(format!("{frame}\n")),
+                &mut Vec::new(),
+            ))
+            .unwrap();
+    }
+    let mut input = Vec::new();
+    let page = read_project_threads(
+        &mut Transport::new(&mut input, receiver),
+        &home,
+        &project,
+        None,
+        None,
+        true,
+    )
+    .unwrap();
+    assert_eq!(page.threads.len(), 1);
+    let request: Value =
+        serde_json::from_slice(input.split(|byte| *byte == b'\n').nth(2).unwrap()).unwrap();
+    assert_eq!(request["params"]["currentAccountOnly"], true);
+
+    let mut old_server = initialize_reply(&home);
+    old_server["result"]["userAgent"] = json!("codex_cli_rs/0.173.9");
+    let (sender, receiver) = mpsc::sync_channel(QUEUE_DEPTH);
+    sender
+        .send(read_frame(
+            &mut Cursor::new(format!("{old_server}\n")),
+            &mut Vec::new(),
+        ))
+        .unwrap();
+    let mut input = Vec::new();
+    assert_eq!(
+        read_project_threads(
+            &mut Transport::new(&mut input, receiver),
+            &home,
+            &project,
+            None,
+            None,
+            true,
+        )
+        .unwrap_err(),
+        ProbeError::Unsupported
+    );
+    assert_eq!(
+        input
+            .split(|byte| *byte == b'\n')
+            .filter(|line| !line.is_empty())
+            .count(),
+        2
+    );
 }
 
 #[test]

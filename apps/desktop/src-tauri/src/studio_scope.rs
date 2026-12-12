@@ -282,7 +282,7 @@ pub(super) async fn list_codex_threads(
     tauri::async_runtime::spawn_blocking(move || {
         let app = handle.state::<App>();
         read_native_scoped(&app, &project_id, &profile_id, |scope, exe| {
-            codex_runtime::list_project_threads_page(
+            codex_runtime::list_current_account_threads_page(
                 exe,
                 &scope.home,
                 &scope.project_folder,
@@ -307,7 +307,7 @@ pub(super) async fn read_codex_thread_history(
     tauri::async_runtime::spawn_blocking(move || {
         let app = handle.state::<App>();
         read_native_scoped(&app, &project_id, &profile_id, |scope, exe| {
-            codex_runtime::read_project_history(
+            codex_runtime::read_current_account_project_history(
                 exe,
                 &scope.home,
                 &scope.project_folder,

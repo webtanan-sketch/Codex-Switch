@@ -18,7 +18,7 @@ pub use command_output::{CapturedCommandLog, CommandActivity, CommandState};
 pub use compatibility::{
     inspect_project_configuration, ConfigurationReport, McpStartup, McpStartupState,
 };
-pub use history::{read_project_history, ThreadHistory};
+pub use history::{read_current_account_project_history, read_project_history, ThreadHistory};
 pub use skills::{list_project_skills, ProjectSkills, SkillOptions, SkillSummary};
 pub use usage::{TokenCounts, TurnUsage, MAX_STUDIO_TOKENS};
 
@@ -184,6 +184,29 @@ pub fn list_project_threads_page(
     cursor: Option<&str>,
     search_term: Option<&str>,
 ) -> Result<ProjectThreads, ProbeError> {
+    list_project_threads_page_scoped(executable, home, project, cursor, search_term, false)
+}
+
+/// Read history visible to the currently authenticated Codex account only.
+/// Requires the official `thread/list.currentAccountOnly` capability.
+pub fn list_current_account_threads_page(
+    executable: &Path,
+    home: &Path,
+    project: &Path,
+    cursor: Option<&str>,
+    search_term: Option<&str>,
+) -> Result<ProjectThreads, ProbeError> {
+    list_project_threads_page_scoped(executable, home, project, cursor, search_term, true)
+}
+
+fn list_project_threads_page_scoped(
+    executable: &Path,
+    home: &Path,
+    project: &Path,
+    cursor: Option<&str>,
+    search_term: Option<&str>,
+    current_account_only: bool,
+) -> Result<ProjectThreads, ProbeError> {
     if cursor.is_some_and(|value| !history::valid_cursor(value))
         || search_term.is_some_and(|value| {
             value.len() > 800 || value.chars().count() > 200 || value.chars().any(char::is_control)
@@ -194,7 +217,14 @@ pub fn list_project_threads_page(
     let home = scoped_home(home, project)?;
     let command = app_server_command(executable, &home, "cli_auth_credentials_store=\"file\"")?;
     run_server(command, |transport| {
-        read_project_threads(transport, &home, project, cursor, search_term)
+        read_project_threads(
+            transport,
+            &home,
+            project,
+            cursor,
+            search_term,
+            current_account_only,
+        )
     })
 }
 
@@ -328,7 +358,7 @@ fn verify_server(
     Ok(())
 }
 
-fn initialize(transport: &mut Transport<impl Write>, home: &Path) -> Result<(), ProbeError> {
+fn initialize(transport: &mut Transport<impl Write>, home: &Path) -> Result<String, ProbeError> {
     let response: InitializeResponse = transport.request(
         "initialize",
         json!({
@@ -347,7 +377,8 @@ fn initialize(transport: &mut Transport<impl Write>, home: &Path) -> Result<(), 
     {
         return Err(ProbeError::Protocol);
     }
-    transport.ready()
+    transport.ready()?;
+    Ok(response.user_agent)
 }
 
 fn read_project_threads(
@@ -356,21 +387,26 @@ fn read_project_threads(
     project: &Path,
     cursor: Option<&str>,
     search_term: Option<&str>,
+    current_account_only: bool,
 ) -> Result<ProjectThreads, ProbeError> {
-    initialize(transport, home)?;
-    let page: ThreadListResponse<ListedThread> = transport.request(
-        "thread/list",
-        json!({
-            "cwd": project,
-            "limit": 20,
-            "cursor": cursor,
-            "searchTerm": search_term,
-            "sortKey": "updated_at",
-            "sourceKinds": ["cli", "vscode", "appServer", "unknown"],
-            "useStateDbOnly": true
-        }),
-        TIMEOUT,
-    )?;
+    let user_agent = initialize(transport, home)?;
+    if current_account_only && !history::supports_account_scoped_history(&user_agent) {
+        return Err(ProbeError::Unsupported);
+    }
+    let mut params = json!({
+        "cwd": project,
+        "limit": 20,
+        "cursor": cursor,
+        "searchTerm": search_term,
+        "sortKey": "updated_at",
+        "sourceKinds": ["cli", "vscode", "appServer", "unknown"],
+        "useStateDbOnly": true
+    });
+    if current_account_only {
+        params["currentAccountOnly"] = json!(true);
+    }
+    let page: ThreadListResponse<ListedThread> =
+        transport.request("thread/list", params, TIMEOUT)?;
     if page.data.len() > 20
         || !page
             .next_cursor
