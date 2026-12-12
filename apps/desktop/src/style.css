@@ -202,6 +202,8 @@ footer > span:last-child { margin-inline-start: auto; }
 .studio-account-select { display: grid; gap: 6px; max-inline-size: 24rem; }
 .studio-account-select select { inline-size: 100%; }
 .studio-session-list { padding-inline-start: 1.4rem; overflow-wrap: anywhere; }
+.studio-session-list button[aria-pressed="true"] { border-color: var(--accent); }
+.studio-history { margin-block-end: 10px; }
 .studio-chat { margin-block-start: 18px; border-block-start: 1px solid var(--line); padding-block-start: 14px; }
 .studio-chat form { display: grid; gap: 8px; justify-items: start; }
 .studio-chat textarea { inline-size: 100%; resize: vertical; font: inherit; color: inherit; background: #111b1b; border: 1px solid var(--line); border-radius: 7px; padding: 8px 10px; }

@@ -8,8 +8,14 @@ export interface RecentStudioProject { id: string; name: string; path: string }
 export interface OpenedStudioProject { project: RecentStudioProject; git: {root: string; branch: string | null; linked: boolean} | null }
 export type StudioScopeStatus = "unbound" | "signed-out" | "signing-in" | "identity-mismatch" | "invalid-credentials" | "ready";
 export interface StudioProjectThreads { threads: {id: string; name: string | null}[]; hasMore: boolean }
+export interface StudioThreadHistory {
+  messages: {id: string; turnId: string; role: "user" | "assistant"; text: string; truncated: boolean}[];
+  nextCursor: string | null;
+}
 export interface StudioChatSnapshot {
   id: string;
+  threadId: string | null;
+  turnId: string | null;
   revision: number;
   prompt: string;
   model: string | null;

@@ -40,10 +40,19 @@ fn turn_intent_survives_reopen_and_never_automatically_replays() {
         .add_folder(&folder(&temp, "project"))
         .unwrap()
         .project;
-    let scope = catalog
-        .authorize_scope(&project.id, &Uuid::new_v4().to_string())
-        .unwrap();
+    let profile = Uuid::new_v4().to_string();
+    let scope = catalog.authorize_scope(&project.id, &profile).unwrap();
     let intent = catalog.record_turn_intent(&scope).unwrap();
+    catalog.bind_turn_thread(intent, "thread-fixture").unwrap();
+    catalog
+        .connect()
+        .unwrap()
+        .execute_batch(
+            "DROP INDEX turn_intents_thread;
+         ALTER TABLE turn_intents DROP COLUMN native_turn_id;
+         PRAGMA user_version = 3;",
+        )
+        .unwrap();
     let reopened = Catalog::new(temp.path());
     let read = || {
         reopened.connect().unwrap().query_row(
@@ -51,9 +60,38 @@ fn turn_intent_survives_reopen_and_never_automatically_replays() {
         [intent], |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?, row.get::<_, Option<String>>(2)?)),
     ).unwrap()
     };
-    assert_eq!(read(), (scope.id.clone(), None, None));
-    reopened.bind_turn_thread(intent, "thread-fixture").unwrap();
+    assert_eq!(
+        read(),
+        (scope.id.clone(), Some("thread-fixture".into()), None)
+    );
     assert!(reopened.bind_turn_thread(intent, "other-thread").is_err());
+    reopened.bind_native_turn(intent, "turn-fixture").unwrap();
+    assert!(reopened.bind_native_turn(intent, "other-turn").is_err());
+    let other_scope = reopened
+        .authorize_scope(&project.id, &Uuid::new_v4().to_string())
+        .unwrap();
+    assert!(reopened
+        .owned_threads(&other_scope, ["thread-fixture"])
+        .unwrap()
+        .is_empty());
+    let other_project = reopened
+        .add_folder(&folder(&temp, "other project"))
+        .unwrap()
+        .project;
+    let other_project_scope = reopened
+        .authorize_scope(&other_project.id, &profile)
+        .unwrap();
+    assert!(reopened
+        .owned_threads(&other_project_scope, ["thread-fixture"])
+        .unwrap()
+        .is_empty());
+    let owned = reopened
+        .owned_threads(&scope, ["thread-fixture", "other-thread"])
+        .unwrap();
+    assert_eq!(
+        owned,
+        std::collections::HashSet::from(["thread-fixture".to_owned()])
+    );
     assert_eq!(
         read(),
         (scope.id.clone(), Some("thread-fixture".into()), None)
@@ -68,6 +106,16 @@ fn turn_intent_survives_reopen_and_never_automatically_replays() {
             Some("interrupted".into())
         )
     );
+    let native_turn: String = reopened
+        .connect()
+        .unwrap()
+        .query_row(
+            "SELECT native_turn_id FROM turn_intents WHERE id = ?1",
+            [intent],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(native_turn, "turn-fixture");
 }
 
 #[test]

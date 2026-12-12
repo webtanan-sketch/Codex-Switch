@@ -20,6 +20,8 @@
   const studioLogins = new Map();
   let studioChat;
   window.streamStudioChat = (text, state = 'running') => {
+    studioChat.snapshot.threadId ??= 'new-fixture-thread';
+    studioChat.snapshot.turnId ??= `fixture-turn-${studioChat.snapshot.id}`;
     studioChat.snapshot.messages = [{id:'assistant-fixture',text}];
     studioChat.snapshot.state = state;
     studioChat.snapshot.revision++;
@@ -84,9 +86,9 @@
         return;
       }
       if (command === 'start_studio_chat') {
-        const {projectId,profileId,prompt} = args;
+        const {projectId,profileId,prompt,threadId} = args;
         if (!projectScopes.has(`${projectId}/${profileId}`) || studioLogins.get(profileId) !== 'ready') throw 'account';
-        const snapshot = {id:String((studioChat ? Number(studioChat.snapshot.id) : 0) + 1),revision:1,prompt,
+        const snapshot = {id:String((studioChat ? Number(studioChat.snapshot.id) : 0) + 1),revision:1,prompt,threadId,turnId:null,
           model:null,messages:[],truncated:false,state:'starting',problem:null};
         studioChat = {projectId,profileId,snapshot};
         return structuredClone(snapshot);
@@ -94,6 +96,7 @@
       if (command === 'read_studio_chat') {
         if (studioChat?.projectId !== args.projectId || studioChat?.profileId !== args.profileId) return null;
         const snapshot = studioChat.snapshot;
+        if (args.threadId && args.threadId !== snapshot.threadId) return null;
         return args.knownId === snapshot.id && args.knownRevision === snapshot.revision ? null : structuredClone(snapshot);
       }
       if (command === 'stop_studio_chat') {
@@ -101,6 +104,17 @@
         studioChat.snapshot.state = 'stopping';
         studioChat.snapshot.revision++;
         return structuredClone(studioChat.snapshot);
+      }
+      if (command === 'studio_thread_history') {
+        const {projectId,profileId,threadId,cursor} = args;
+        if (!projectScopes.has(`${projectId}/${profileId}`) || studioLogins.get(profileId) !== 'ready') throw 'account';
+        if (threadId === 'new-fixture-thread') return {messages:[],nextCursor:null};
+        if (threadId !== 'fixture-thread') throw 'scope';
+        if (cursor === 'fixture-older') return {messages:[{id:'early',turnId:'early-turn',role:'user',text:'پیام قدیمی‌تر',truncated:false}],nextCursor:null};
+        return {messages:[
+          {id:'saved-question',turnId:'stored-turn',role:'user',text:'پرسش ذخیره‌شده',truncated:false},
+          {id:'saved-reply',turnId:'stored-turn',role:'assistant',text:'پاسخ ذخیره‌شده <b>safe</b>',truncated:false},
+        ],nextCursor:'fixture-older'};
       }
       if (command === 'read_all_profile_usage') return dashboard();
       if (command === 'read_profile_usage' || command === 'read_usage') {

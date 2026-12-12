@@ -2,6 +2,7 @@ use super::{project_folder, project_id, reject_link, Catalog, WorkspaceError};
 use rusqlite::{params, OptionalExtension};
 use serde::Serialize;
 use std::{
+    collections::HashSet,
     fs::File,
     io::{ErrorKind, Read},
     path::{Path, PathBuf},
@@ -59,6 +60,24 @@ impl RuntimeScope {
 }
 
 impl Catalog {
+    pub fn owned_threads<'a>(
+        &self,
+        scope: &RuntimeScope,
+        candidates: impl IntoIterator<Item = &'a str>,
+    ) -> Result<HashSet<String>, WorkspaceError> {
+        let connection = self.connect()?;
+        let mut query = connection.prepare(
+            "SELECT EXISTS(SELECT 1 FROM turn_intents WHERE scope_id = ?1 AND native_thread_id = ?2)",
+        )?;
+        let mut owned = HashSet::new();
+        for id in candidates {
+            if query.query_row(params![scope.id, id], |row| row.get::<_, bool>(0))? {
+                owned.insert(id.to_owned());
+            }
+        }
+        Ok(owned)
+    }
+
     pub fn record_turn_intent(&self, scope: &RuntimeScope) -> Result<i64, WorkspaceError> {
         let connection = self.connect()?;
         Ok(connection.query_row(
@@ -84,6 +103,18 @@ impl Catalog {
         let updated = self.connect()?.execute(
             "UPDATE turn_intents SET finished_status = ?1 WHERE id = ?2 AND finished_status IS NULL",
             params![status, intent],
+        )?;
+        if updated != 1 {
+            return Err(WorkspaceError::Storage);
+        }
+        Ok(())
+    }
+
+    pub fn bind_native_turn(&self, intent: i64, turn: &str) -> Result<(), WorkspaceError> {
+        let updated = self.connect()?.execute(
+            "UPDATE turn_intents SET native_turn_id = ?1
+             WHERE id = ?2 AND native_turn_id IS NULL AND native_thread_id IS NOT NULL AND finished_status IS NULL",
+            params![turn, intent],
         )?;
         if updated != 1 {
             return Err(WorkspaceError::Storage);

@@ -66,6 +66,12 @@ function StudioProjectSessions({projectId, profileId, t}: {
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
   const [catalog, setCatalog] = useState<StudioProjectThreads>();
+  const [view, setView] = useState<{thread: string | null | undefined; serial: number}>({thread: undefined, serial: 0});
+  const [chatBusy, setChatBusy] = useState(false);
+
+  function showConversation(thread: string | null) {
+    setView(current => ({thread, serial: current.serial + 1}));
+  }
 
   useEffect(() => {
     let active = true;
@@ -109,20 +115,27 @@ function StudioProjectSessions({projectId, profileId, t}: {
         onClick={() => void load("authorize_studio_scope")}>{t("تأیید حساب برای پروژه")}</button>}
       {mayLogin && <button type="button" disabled={busy}
         onClick={() => void load("begin_studio_login")}>{t("ورود با Codex")}</button>}
-      {status === "ready" && <button type="button" disabled={busy}
-        onClick={() => void load("list_studio_threads")}>{t("خواندن نشست‌های پروژه")}</button>}
+      {status === "ready" && <>
+        <button type="button" disabled={busy || chatBusy}
+          onClick={() => void load("list_studio_threads")}>{t("خواندن نشست‌های پروژه")}</button>
+        <button type="button" disabled={busy || chatBusy} onClick={() => showConversation(null)}>{t("گفت‌وگوی جدید")}</button>
+      </>}
       {status !== "unbound" && <button type="button" disabled={busy}
         onClick={() => void load("studio_scope_status")}>{t("بررسی وضعیت ورود")}</button>}
     </div>
-    {catalog && <div role="status">
+    {catalog && <div>
       {catalog.threads.length > 0
         ? <ul className="studio-session-list">
-          {catalog.threads.map(thread => <li key={thread.id}><bdi>{thread.name || t("نشست بدون عنوان")}</bdi></li>)}
+          {catalog.threads.map(thread => <li key={thread.id}><button type="button" disabled={busy || chatBusy}
+            aria-pressed={view.thread === thread.id} onClick={() => showConversation(thread.id)}>
+            <bdi>{thread.name || t("نشست بدون عنوان")}</bdi>
+          </button></li>)}
         </ul>
         : <p>{t("نشستی برای این حساب و پروژه پیدا نشد.")}</p>}
       {catalog.hasMore && <p className="hint">{t("فقط ۲۰ نشست اول نمایش داده شده‌اند.")}</p>}
     </div>}
-    {status === "ready" && <StudioChat projectId={projectId} profileId={profileId} t={t}
+    {status === "ready" && <StudioChat key={view.serial} projectId={projectId} profileId={profileId}
+      selectedThread={view.thread} onBusyChange={setChatBusy} t={t}
       onRenew={() => { if (!busy) void load("begin_studio_login", true); }}/>}
   </>;
 }

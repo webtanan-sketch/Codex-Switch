@@ -1,8 +1,10 @@
 //! Compatibility checks for the official Codex App Server over local stdio.
 
 mod chat;
+mod history;
 mod transport;
 pub use chat::{run_text_turn, TextEvent, TextTurnOutcome, MAX_PROMPT_BYTES};
+pub use history::{read_project_history, ThreadHistory};
 
 use serde::{de::IgnoredAny, Deserialize, Serialize};
 use serde_json::json;
@@ -47,6 +49,8 @@ pub enum ProbeError {
     Input,
     #[error("The caller could not safely record the turn before sending it.")]
     Checkpoint,
+    #[error("The saved conversation already has an active turn.")]
+    ThreadBusy,
 }
 
 #[derive(Deserialize)]

@@ -10,7 +10,7 @@ use uuid::Uuid;
 mod scope;
 pub use scope::{AccountStatus, RuntimeScope};
 
-const SCHEMA_VERSION: i64 = 3;
+const SCHEMA_VERSION: i64 = 4;
 const RECENT_LIMIT: u8 = 32;
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -118,6 +118,12 @@ impl Catalog {
                         finished_status TEXT
                     ) STRICT;
                     CREATE INDEX turn_intents_scope ON turn_intents(scope_id, id);",
+                )?;
+            }
+            if current < 4 {
+                migration.execute_batch(
+                    "ALTER TABLE turn_intents ADD COLUMN native_turn_id TEXT;
+                     CREATE INDEX turn_intents_thread ON turn_intents(scope_id, native_thread_id);",
                 )?;
             }
             migration.pragma_update(None, "user_version", SCHEMA_VERSION)?;

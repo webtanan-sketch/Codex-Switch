@@ -1,6 +1,9 @@
 use crate::{
     studio::project_error,
-    studio_scope::{catalog, enabled_profile, executable, ready_scope, runtime_error},
+    studio_scope::{
+        catalog, enabled_profile, ensure_unchanged, executable, ready_scope, require_owned_thread,
+        runtime_error,
+    },
     App,
 };
 use codex_runtime::{run_text_turn, ProbeError, TextEvent, TextTurnOutcome, MAX_PROMPT_BYTES};
@@ -25,6 +28,8 @@ struct Message {
 #[serde(rename_all = "camelCase")]
 pub(super) struct ChatSnapshot {
     id: String,
+    thread_id: Option<String>,
+    turn_id: Option<String>,
     revision: u32,
     prompt: String,
     model: Option<String>,
@@ -122,6 +127,7 @@ pub(super) async fn start_studio_chat(
     handle: tauri::AppHandle,
     project_id: String,
     profile_id: String,
+    thread_id: Option<String>,
     prompt: String,
 ) -> Result<ChatSnapshot, &'static str> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -143,9 +149,14 @@ pub(super) async fn start_studio_chat(
         let scope = ready_scope(&app, &project_id, &profile)?;
         let executable = executable(&app)?;
         let catalog = catalog(&app);
+        if let Some(thread) = &thread_id {
+            require_owned_thread(&catalog, &scope, thread)?;
+        }
         let intent = catalog.record_turn_intent(&scope).map_err(project_error)?;
         let snapshot = ChatSnapshot {
             id: intent.to_string(),
+            thread_id: thread_id.clone(),
+            turn_id: None,
             revision: 1,
             prompt: prompt.clone(),
             model: None,
@@ -169,34 +180,33 @@ pub(super) async fn start_studio_chat(
                 &executable,
                 &scope.home,
                 &scope.project_folder,
+                thread_id.as_deref(),
                 &prompt,
                 &job.stop,
                 |event| {
                     if let TextEvent::Thread { id, .. } = &event {
                         let app = worker_handle.state::<App>();
-                        let current_profile =
-                            enabled_profile(&app, &job.profile).map_err(|_| ProbeError::Scope)?;
-                        let current = ready_scope(&app, &job.project, &current_profile)
+                        ensure_unchanged(&app, &job.project, &profile, &scope)
                             .map_err(|_| ProbeError::Scope)?;
-                        if current.id != scope.id
-                            || current.home != scope.home
-                            || current.project_folder != scope.project_folder
-                            || current_profile.identity.fingerprint != profile.identity.fingerprint
-                        {
-                            return Err(ProbeError::Scope);
-                        }
                         catalog
                             .bind_turn_thread(intent, id)
                             .map_err(|_| ProbeError::Checkpoint)?;
                     }
+                    if let TextEvent::Turn { id } = &event {
+                        catalog
+                            .bind_native_turn(intent, id)
+                            .map_err(|_| ProbeError::Checkpoint)?;
+                    }
                     let mut snapshot = job.snapshot().map_err(|_| ProbeError::Checkpoint)?;
                     match event {
-                        TextEvent::Thread { model, .. } => {
+                        TextEvent::Thread { id, model } => {
+                            snapshot.thread_id = Some(id);
                             snapshot.model = Some(model);
                             if snapshot.state != "stopping" {
                                 snapshot.state = "running";
                             }
                         }
+                        TextEvent::Turn { id } => snapshot.turn_id = Some(id),
                         TextEvent::Delta { item, text } => {
                             add_text(&mut snapshot, item, &text, false)
                         }
@@ -240,6 +250,7 @@ pub(super) fn read_studio_chat(
     app: tauri::State<App>,
     project_id: String,
     profile_id: String,
+    thread_id: Option<String>,
     known_id: Option<String>,
     known_revision: Option<u32>,
 ) -> Result<Option<ChatSnapshot>, &'static str> {
@@ -252,7 +263,11 @@ pub(super) fn read_studio_chat(
         return Ok(None);
     };
     let snapshot = job.snapshot()?;
-    if known_id.as_deref() == Some(&snapshot.id) && known_revision == Some(snapshot.revision) {
+    if thread_id
+        .as_deref()
+        .is_some_and(|thread| snapshot.thread_id.as_deref() != Some(thread))
+        || (known_id.as_deref() == Some(&snapshot.id) && known_revision == Some(snapshot.revision))
+    {
         return Ok(None);
     }
     Ok(Some(snapshot.clone()))

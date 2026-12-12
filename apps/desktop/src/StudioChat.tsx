@@ -1,6 +1,6 @@
 import {useEffect, useRef, useState, type FormEvent} from "react";
 import {invoke} from "@tauri-apps/api/core";
-import type {StudioChatSnapshot} from "@codex-manager/shared-types";
+import type {StudioChatSnapshot, StudioThreadHistory} from "@codex-manager/shared-types";
 
 const states: Record<StudioChatSnapshot["state"], string> = {
   starting: "در حال شروع گفت‌وگو…",
@@ -35,17 +35,41 @@ function problemText(error: unknown) {
   return Object.hasOwn(problems, code) ? problems[code] : problems.connection;
 }
 
-export function StudioChat({projectId, profileId, onRenew, t}: {
-  projectId: string; profileId: string; onRenew: () => void; t: (message: string) => string;
+export function StudioChat({projectId, profileId, selectedThread, onBusyChange, onRenew, t}: {
+  projectId: string; profileId: string; selectedThread: string | null | undefined;
+  onBusyChange: (busy: boolean) => void; onRenew: () => void; t: (message: string) => string;
 }) {
   const [draft, setDraft] = useState("");
   const [snapshot, setSnapshot] = useState<StudioChatSnapshot>();
-  const [initializing, setInitializing] = useState(true);
+  const [initializing, setInitializing] = useState(selectedThread !== null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [history, setHistory] = useState<StudioThreadHistory>();
+  const [historyError, setHistoryError] = useState("");
+  const [historyBusy, setHistoryBusy] = useState(false);
+  const [pageCursor, setPageCursor] = useState<string | null>(null);
   const cursor = useRef<StudioChatSnapshot | undefined>(undefined);
   const running = snapshot?.state === "starting" || snapshot?.state === "running" || snapshot?.state === "stopping";
   const tooLong = new TextEncoder().encode(draft).length > 16 * 1024;
+  const threadId = snapshot?.threadId ?? selectedThread ?? null;
+  const finishedTurn = !running ? snapshot?.id : undefined;
+
+  useEffect(() => {
+    onBusyChange(running || busy || historyBusy);
+    return () => onBusyChange(false);
+  }, [busy, historyBusy, onBusyChange, running]);
+
+  useEffect(() => {
+    if (initializing || !threadId || running) return;
+    let active = true;
+    setHistoryBusy(true);
+    setHistoryError("");
+    void invoke<StudioThreadHistory>("studio_thread_history", {projectId, profileId, threadId, cursor: pageCursor})
+      .then(value => { if (active) setHistory(value); })
+      .catch(problem => { if (active) setHistoryError(problemText(problem)); })
+      .finally(() => { if (active) setHistoryBusy(false); });
+    return () => { active = false; };
+  }, [finishedTurn, initializing, pageCursor, profileId, projectId, running, threadId]);
 
   function apply(value: StudioChatSnapshot) {
     if (cursor.current?.id === value.id && cursor.current.revision >= value.revision) return;
@@ -60,7 +84,7 @@ export function StudioChat({projectId, profileId, onRenew, t}: {
     async function read() {
       try {
         const value = await invoke<StudioChatSnapshot | null>("read_studio_chat", {
-          projectId, profileId, knownId: cursor.current?.id ?? null,
+          projectId, profileId, threadId: selectedThread ?? null, knownId: cursor.current?.id ?? null,
           knownRevision: cursor.current?.revision ?? null,
         });
         if (disposed) return;
@@ -74,15 +98,16 @@ export function StudioChat({projectId, profileId, onRenew, t}: {
     }
     void read();
     return () => { disposed = true; clearTimeout(timer); };
-  }, [initializing, running, projectId, profileId]);
+  }, [initializing, running, projectId, profileId, selectedThread]);
 
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || running || tooLong || !draft.trim()) return;
+    if (busy || historyBusy || running || tooLong || !draft.trim()) return;
     setBusy(true);
     setError("");
     try {
-      apply(await invoke<StudioChatSnapshot>("start_studio_chat", {projectId, profileId, prompt: draft}));
+      apply(await invoke<StudioChatSnapshot>("start_studio_chat", {projectId, profileId, threadId, prompt: draft}));
+      setPageCursor(null);
       setDraft("");
     } catch (problem) {
       setError(problemText(problem));
@@ -104,18 +129,36 @@ export function StudioChat({projectId, profileId, onRenew, t}: {
     }
   }
 
+  const saved = history?.messages.filter(message => pageCursor || message.turnId !== snapshot?.turnId) ?? [];
   return <section className="studio-chat" aria-labelledby="studio-chat-title">
     <h3 id="studio-chat-title">{t("گفت‌وگو با Codex")}</h3>
     <p className="hint">{t("دسترسی فقط‌خواندنی")}
       {snapshot?.model && <> · <bdi>{snapshot.model}</bdi></>}
     </p>
-    {snapshot && <div className="studio-chat-transcript">
+    {threadId && <div className="studio-history">
+      <div className="studio-project-tabs">
+        {pageCursor && <button type="button" disabled={historyBusy || busy || running}
+          onClick={() => setPageCursor(null)}>{t("جدیدترین پیام‌ها")}</button>}
+        {history?.nextCursor && <button type="button" disabled={historyBusy || busy || running}
+          onClick={() => setPageCursor(history.nextCursor)}>{t("پیام‌های قدیمی‌تر")}</button>}
+      </div>
+      {historyBusy && <p role="status">{t("در حال خواندن تاریخچه…")}</p>}
+      {historyError && <p className="usage-error" role="status">{t(historyError)}</p>}
+    </div>}
+    {(saved.length > 0 || (snapshot && !pageCursor)) && <div className="studio-chat-transcript">
+      {saved.map(message => <article key={`${message.turnId}/${message.id}`} aria-label={t(message.role === "user" ? "پیام شما" : "پاسخ Codex")}>
+        <strong>{message.role === "user" ? t("شما") : "Codex"}</strong>
+        <pre dir="auto">{message.text}</pre>
+        {message.truncated && <p className="hint">{t("بخشی از پیام به دلیل طول زیاد نمایش داده نشده است.")}</p>}
+      </article>)}
+      {snapshot && !pageCursor && <>
       <article aria-label={t("پیام شما")}><strong>{t("شما")}</strong><pre dir="auto">{snapshot.prompt}</pre></article>
       {snapshot.messages.length > 0 && <article aria-label={t("پاسخ Codex")}>
         <strong>Codex</strong>
         {snapshot.messages.map(message => <pre key={message.id} dir="auto">{message.text}</pre>)}
       </article>}
       {snapshot.truncated && <p className="hint">{t("بخشی از پاسخ به دلیل طول زیاد در این نما نمایش داده نشده است.")}</p>}
+      </>}
     </div>}
     <div role="status">
       {snapshot && <p>{t(states[snapshot.state])}</p>}
@@ -131,8 +174,8 @@ export function StudioChat({projectId, profileId, onRenew, t}: {
       <textarea id="studio-prompt" rows={3} dir="auto" value={draft} maxLength={8192}
         disabled={initializing || busy} onChange={event => setDraft(event.target.value)}/>
       {tooLong && <p className="usage-error" role="status">{t(problems.input)}</p>}
-      <button className="primary" type="submit" disabled={initializing || busy || tooLong || !draft.trim()}>
-        {t("شروع گفت‌وگوی تازه")}
+      <button className="primary" type="submit" disabled={initializing || busy || historyBusy || tooLong || !draft.trim()}>
+        {threadId ? t("ارسال پیام در همین نشست") : t("شروع گفت‌وگوی تازه")}
       </button>
     </form>}
   </section>;

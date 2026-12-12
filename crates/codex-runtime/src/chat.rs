@@ -1,5 +1,7 @@
 use crate::{
-    app_server_command, initialize, run_server, same_project, scoped_home,
+    app_server_command,
+    history::{valid_id, verify_thread},
+    initialize, run_server, same_project, scoped_home,
     transport::{Frame, Transport},
     ProbeError, TIMEOUT,
 };
@@ -11,6 +13,10 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
 };
+
+#[cfg(test)]
+#[path = "native_history_test.rs"]
+mod native_history_test;
 
 pub const MAX_PROMPT_BYTES: usize = 16 * 1024;
 const MAX_TURN_TIME: Duration = Duration::from_secs(600);
@@ -29,6 +35,7 @@ pub enum TextTurnOutcome {
 #[derive(Debug, PartialEq, Eq)]
 pub enum TextEvent {
     Thread { id: String, model: String },
+    Turn { id: String },
     Delta { item: String, text: String },
     Message { item: String, text: String },
 }
@@ -106,6 +113,7 @@ pub fn run_text_turn(
     executable: &Path,
     home: &Path,
     project: &Path,
+    thread_id: Option<&str>,
     prompt: &str,
     stop: &AtomicBool,
     mut event: impl FnMut(TextEvent) -> Result<(), ProbeError>,
@@ -124,7 +132,7 @@ pub fn run_text_turn(
         if stop.load(Ordering::Relaxed) {
             return Ok(TextTurnOutcome::Interrupted);
         }
-        let thread = start_thread(transport, project)?;
+        let thread = open_thread(transport, project, thread_id)?;
         event(TextEvent::Thread {
             id: thread.thread.id.clone(),
             model: thread.model,
@@ -136,19 +144,26 @@ pub fn run_text_turn(
     })
 }
 
-fn start_thread(
+fn open_thread(
     transport: &mut Transport<impl Write>,
     project: &Path,
+    thread_id: Option<&str>,
 ) -> Result<ThreadStart, ProbeError> {
-    let result: ThreadStart = transport.request(
-        "thread/start",
-        json!({
-            "cwd": project, "modelProvider": "openai", "approvalPolicy": "never",
-            "sandbox": "read-only", "ephemeral": false,
-        }),
-        TIMEOUT,
-    )?;
+    let mut params = json!({
+        "cwd": project, "modelProvider": "openai", "approvalPolicy": "never", "sandbox": "read-only",
+    });
+    let method = if let Some(thread) = thread_id {
+        verify_thread(transport, project, thread)?;
+        params["threadId"] = json!(thread);
+        params["excludeTurns"] = json!(true);
+        "thread/resume"
+    } else {
+        params["ephemeral"] = json!(false);
+        "thread/start"
+    };
+    let result: ThreadStart = transport.request(method, params, TIMEOUT)?;
     if !valid_id(&result.thread.id)
+        || thread_id.is_some_and(|expected| result.thread.id != expected)
         || !same_project(&result.thread.cwd, project)
         || !same_project(&result.cwd, project)
     {
@@ -215,6 +230,9 @@ fn run_turn(
                 let response: TurnInfo =
                     serde_json::from_value(value).map_err(|_| ProbeError::Protocol)?;
                 observe_turn(&mut observed_turn, &response.turn.id)?;
+                event(TextEvent::Turn {
+                    id: response.turn.id.clone(),
+                })?;
                 acknowledged = true;
                 let outcome = response.turn.outcome()?;
                 if terminal.is_none() {
@@ -262,14 +280,6 @@ fn observe_turn(previous: &mut Option<String>, id: &str) -> Result<(), ProbeErro
         *previous = Some(id.to_owned());
     }
     Ok(())
-}
-
-fn valid_id(id: &str) -> bool {
-    !id.is_empty()
-        && id.len() <= 128
-        && id
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
 fn notification(
@@ -391,6 +401,9 @@ mod tests {
                     item: "answer".into(),
                     text: "سلام دنیا".into()
                 },
+                TextEvent::Turn {
+                    id: "fixture-turn".into()
+                },
             ]
         );
         assert_eq!(
@@ -478,7 +491,13 @@ mod tests {
                 "fixture-thread",
                 "Test",
                 &AtomicBool::new(false),
-                &mut |_| panic!("cross-thread text exposed")
+                &mut |event| {
+                    assert!(
+                        matches!(event, TextEvent::Turn { .. }),
+                        "cross-thread text exposed"
+                    );
+                    Ok(())
+                }
             )
             .unwrap_err(),
             ProbeError::Scope
@@ -500,7 +519,7 @@ mod tests {
         command.args(["-c", "features.hooks=false"]);
         run_server(command, |transport| {
             initialize(transport, &home)?;
-            let started = start_thread(transport, &project)?;
+            let started = open_thread(transport, &project, None)?;
             assert!(!started.model.is_empty());
             Ok(())
         })

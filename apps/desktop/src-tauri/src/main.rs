@@ -501,6 +501,8 @@ fn main() {
             #[cfg(feature = "studio-v2")]
             studio_scope::list_studio_threads,
             #[cfg(feature = "studio-v2")]
+            studio_scope::studio_thread_history,
+            #[cfg(feature = "studio-v2")]
             studio_chat::start_studio_chat,
             #[cfg(feature = "studio-v2")]
             studio_chat::read_studio_chat,

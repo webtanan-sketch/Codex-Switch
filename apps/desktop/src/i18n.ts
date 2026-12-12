@@ -246,4 +246,10 @@ export const english: Record<string,string> = {
   "تمدید ورود Studio": "Renew Studio sign-in",
   "شروع گفت‌وگوی تازه": "Start a new conversation",
   "گفت‌وگوی این حساب در جریان است. ابتدا آن را کامل یا متوقف کنید.": "This account has an active conversation. Finish it or stop it first.",
+  "گفت‌وگوی جدید": "New conversation",
+  "جدیدترین پیام‌ها": "Newest messages",
+  "پیام‌های قدیمی‌تر": "Older messages",
+  "در حال خواندن تاریخچه…": "Loading conversation history…",
+  "بخشی از پیام به دلیل طول زیاد نمایش داده نشده است.": "Part of this message is too long to display here.",
+  "ارسال پیام در همین نشست": "Send in this session",
 };

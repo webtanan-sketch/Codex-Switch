@@ -1,7 +1,8 @@
 use crate::{studio::project_error, App};
 use account_core::{system, Profile};
-use codex_runtime::{ProbeError, ProjectThreads};
+use codex_runtime::{ProbeError, ProjectThreads, ThreadHistory};
 use serde::Serialize;
+use std::path::Path;
 use std::{path::PathBuf, process::Child};
 use tauri::Manager as _;
 use workspace_core::{AccountStatus, Catalog, RuntimeScope};
@@ -83,6 +84,38 @@ pub(super) fn ready_scope(
     Ok(scope)
 }
 
+pub(super) fn ensure_unchanged(
+    app: &App,
+    project: &str,
+    profile: &Profile,
+    scope: &RuntimeScope,
+) -> Result<(), &'static str> {
+    let current_profile = enabled_profile(app, &profile.id)?;
+    let current = ready_scope(app, project, &current_profile)?;
+    if current.id != scope.id
+        || current.project_folder != scope.project_folder
+        || current.home != scope.home
+        || current_profile.identity.fingerprint != profile.identity.fingerprint
+    {
+        return Err("scope");
+    }
+    Ok(())
+}
+
+pub(super) fn require_owned_thread(
+    catalog: &Catalog,
+    scope: &RuntimeScope,
+    thread: &str,
+) -> Result<(), &'static str> {
+    let owned = catalog
+        .owned_threads(scope, [thread])
+        .map_err(project_error)?;
+    if !owned.contains(thread) {
+        return Err("scope");
+    }
+    Ok(())
+}
+
 pub(super) fn runtime_error(error: ProbeError) -> &'static str {
     match error {
         ProbeError::Executable => "missing",
@@ -92,6 +125,7 @@ pub(super) fn runtime_error(error: ProbeError) -> &'static str {
         ProbeError::Policy | ProbeError::ServerRequest => "policy",
         ProbeError::Input => "input",
         ProbeError::Checkpoint => "checkpoint",
+        ProbeError::ThreadBusy => "turn-busy",
         _ => "connection",
     }
 }
@@ -196,40 +230,68 @@ pub(super) async fn list_studio_threads(
 ) -> Result<ProjectThreads, &'static str> {
     tauri::async_runtime::spawn_blocking(move || {
         let app = handle.state::<App>();
-        let mut login = app.studio_login.try_lock().map_err(|_| "busy")?;
-        if app
-            .studio_chat
-            .lock()
-            .map_err(|_| "storage")?
-            .running_for(&profile_id)?
-        {
-            return Err("turn-busy");
-        }
-        let read_scope = || -> Result<_, &'static str> {
-            let profile = enabled_profile(&app, &profile_id)?;
-            let scope = ready_scope(&app, &project_id, &profile)?;
-            Ok((scope, profile.identity.fingerprint))
-        };
-        if login.pending()? == Some(profile_id.as_str()) {
-            return Err("login-busy");
-        }
-        let (scope, fingerprint) = read_scope()?;
-        let result = codex_runtime::list_project_threads(
-            &executable(&app)?,
-            &scope.home,
-            &scope.project_folder,
-        )
-        .map_err(runtime_error)?;
-        let (current, current_fingerprint) = read_scope()?;
-        if current.id != scope.id
-            || current.project_folder != scope.project_folder
-            || current.home != scope.home
-            || current_fingerprint != fingerprint
-        {
-            return Err("scope");
-        }
-        Ok(result)
+        read_scoped(&app, &project_id, &profile_id, |catalog, scope, exe| {
+            let mut page =
+                codex_runtime::list_project_threads(exe, &scope.home, &scope.project_folder)
+                    .map_err(runtime_error)?;
+            let owned = catalog
+                .owned_threads(scope, page.threads.iter().map(|thread| thread.id.as_str()))
+                .map_err(project_error)?;
+            page.threads.retain(|thread| owned.contains(&thread.id));
+            Ok(page)
+        })
     })
     .await
     .map_err(|_| "connection")?
+}
+
+#[tauri::command]
+pub(super) async fn studio_thread_history(
+    handle: tauri::AppHandle,
+    project_id: String,
+    profile_id: String,
+    thread_id: String,
+    cursor: Option<String>,
+) -> Result<ThreadHistory, &'static str> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let app = handle.state::<App>();
+        read_scoped(&app, &project_id, &profile_id, |catalog, scope, exe| {
+            require_owned_thread(catalog, scope, &thread_id)?;
+            codex_runtime::read_project_history(
+                exe,
+                &scope.home,
+                &scope.project_folder,
+                &thread_id,
+                cursor.as_deref(),
+            )
+            .map_err(runtime_error)
+        })
+    })
+    .await
+    .map_err(|_| "connection")?
+}
+
+fn read_scoped<T>(
+    app: &App,
+    project_id: &str,
+    profile_id: &str,
+    read: impl FnOnce(&Catalog, &RuntimeScope, &Path) -> Result<T, &'static str>,
+) -> Result<T, &'static str> {
+    let mut login = app.studio_login.try_lock().map_err(|_| "busy")?;
+    if app
+        .studio_chat
+        .lock()
+        .map_err(|_| "storage")?
+        .running_for(profile_id)?
+    {
+        return Err("turn-busy");
+    }
+    if login.pending()? == Some(profile_id) {
+        return Err("login-busy");
+    }
+    let profile = enabled_profile(app, profile_id)?;
+    let scope = ready_scope(app, project_id, &profile)?;
+    let result = read(&catalog(app), &scope, &executable(app)?)?;
+    ensure_unchanged(app, project_id, &profile, &scope)?;
+    Ok(result)
 }
