@@ -515,6 +515,8 @@ fn main() {
             #[cfg(feature = "studio-v2")]
             studio_chat::stop_studio_chat,
             #[cfg(feature = "studio-v2")]
+            studio_chat::resolve_studio_approval,
+            #[cfg(feature = "studio-v2")]
             studio_draft::read_studio_draft,
             #[cfg(feature = "studio-v2")]
             studio_draft::save_studio_draft,

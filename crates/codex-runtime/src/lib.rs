@@ -1,10 +1,13 @@
 //! Compatibility checks for the official Codex App Server over local stdio.
 
+mod approval;
 mod chat;
 mod history;
 mod transport;
+pub use approval::{ApprovalFile, ApprovalPrompt, ReviewDecision};
 pub use chat::{
-    run_text_turn, TextEvent, TextTurnOutcome, TurnAttachment, TurnInput, MAX_PROMPT_BYTES,
+    run_text_turn, TextEvent, TextTurnOutcome, TurnAttachment, TurnControl, TurnInput,
+    MAX_PROMPT_BYTES,
 };
 pub use history::{read_project_history, ThreadHistory};
 

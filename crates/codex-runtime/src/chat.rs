@@ -1,19 +1,26 @@
 use crate::{
     app_server_command,
+    approval::Reviews,
     history::{valid_id, verify_thread},
     initialize, run_server, same_project, scoped_home,
     transport::{Frame, Transport},
-    ProbeError, TIMEOUT,
+    ApprovalPrompt, ProbeError, ReviewDecision, TIMEOUT,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
     io::Write,
     path::{Path, PathBuf},
-    sync::atomic::{AtomicBool, Ordering},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
     time::{Duration, Instant},
 };
 
+#[cfg(test)]
+#[path = "approval_test.rs"]
+mod approval_test;
 #[cfg(test)]
 #[path = "native_history_test.rs"]
 mod native_history_test;
@@ -39,6 +46,35 @@ pub enum TextEvent {
     Turn { id: String },
     Delta { item: String, text: String },
     Message { item: String, text: String },
+    Approval(Option<ApprovalPrompt>),
+}
+
+pub struct TurnControl<'a> {
+    stop: &'a AtomicBool,
+    review: Option<&'a mpsc::Receiver<ReviewDecision>>,
+}
+
+impl<'a> TurnControl<'a> {
+    pub fn reviewed(stop: &'a AtomicBool, decisions: &'a mpsc::Receiver<ReviewDecision>) -> Self {
+        Self {
+            stop,
+            review: Some(decisions),
+        }
+    }
+}
+
+impl<'a> From<&'a AtomicBool> for TurnControl<'a> {
+    fn from(stop: &'a AtomicBool) -> Self {
+        Self { stop, review: None }
+    }
+}
+
+fn approval_policy(review: bool) -> &'static str {
+    if review {
+        "on-request"
+    } else {
+        "never"
+    }
 }
 
 pub struct TurnInput<'a> {
@@ -105,6 +141,7 @@ struct ThreadStart {
     model: String,
     model_provider: String,
     approval_policy: String,
+    approvals_reviewer: Option<String>,
     sandbox: Sandbox,
 }
 
@@ -166,16 +203,17 @@ impl Turn {
 
 /// Run one explicit text message using the official read-only OpenAI policy.
 /// The caller checks local account ownership and provides a private, scoped home.
-pub fn run_text_turn<'a>(
+pub fn run_text_turn<'a, 'b>(
     executable: &Path,
     home: &Path,
     project: &Path,
     thread_id: Option<&str>,
     input: impl Into<TurnInput<'a>>,
-    stop: &AtomicBool,
+    control: impl Into<TurnControl<'b>>,
     mut event: impl FnMut(TextEvent) -> Result<(), ProbeError>,
 ) -> Result<TextTurnOutcome, ProbeError> {
     let input = input.into().encode()?;
+    let TurnControl { stop, review } = control.into();
     if stop.load(Ordering::Relaxed) {
         return Ok(TextTurnOutcome::Interrupted);
     }
@@ -187,7 +225,12 @@ pub fn run_text_turn<'a>(
         if stop.load(Ordering::Relaxed) {
             return Ok(TextTurnOutcome::Interrupted);
         }
-        let thread = open_thread(transport, project, thread_id)?;
+        let thread = open_thread(
+            transport,
+            project,
+            thread_id,
+            approval_policy(review.is_some()),
+        )?;
         event(TextEvent::Thread {
             id: thread.thread.id.clone(),
             model: thread.model,
@@ -195,7 +238,14 @@ pub fn run_text_turn<'a>(
         if stop.load(Ordering::Relaxed) {
             return Ok(TextTurnOutcome::Interrupted);
         }
-        run_turn(transport, &thread.thread.id, input, stop, &mut event)
+        run_turn(
+            transport,
+            &thread.thread.id,
+            input,
+            stop,
+            review.map(|decisions| (project, decisions)),
+            &mut event,
+        )
     })
 }
 
@@ -203,10 +253,14 @@ fn open_thread(
     transport: &mut Transport<impl Write>,
     project: &Path,
     thread_id: Option<&str>,
+    policy: &str,
 ) -> Result<ThreadStart, ProbeError> {
     let mut params = json!({
-        "cwd": project, "modelProvider": "openai", "approvalPolicy": "never", "sandbox": "read-only",
+        "cwd": project, "modelProvider": "openai", "approvalPolicy": policy, "sandbox": "read-only",
     });
+    if policy == "on-request" {
+        params["approvalsReviewer"] = json!("user");
+    }
     let method = if let Some(thread) = thread_id {
         verify_thread(transport, project, thread)?;
         params["threadId"] = json!(thread);
@@ -225,7 +279,8 @@ fn open_thread(
         return Err(ProbeError::Scope);
     }
     if result.model_provider != "openai"
-        || result.approval_policy != "never"
+        || result.approval_policy != policy
+        || (policy == "on-request" && result.approvals_reviewer.as_deref() != Some("user"))
         || result.sandbox.kind != "readOnly"
         || result.sandbox.network_access
     {
@@ -239,20 +294,24 @@ fn run_turn(
     thread: &str,
     input: Value,
     stop: &AtomicBool,
+    review: Option<(&Path, &mpsc::Receiver<ReviewDecision>)>,
     event: &mut impl FnMut(TextEvent) -> Result<(), ProbeError>,
 ) -> Result<TextTurnOutcome, ProbeError> {
-    let request = transport.dispatch(
-        "turn/start",
-        json!({
-            "threadId": thread, "input": input,
-            "approvalPolicy": "never", "sandboxPolicy": {"type": "readOnly", "networkAccess": false}
-        }),
-    )?;
+    let mut params = json!({
+        "threadId": thread, "input": input,
+        "approvalPolicy": approval_policy(review.is_some()),
+        "sandboxPolicy": {"type": "readOnly", "networkAccess": false}
+    });
+    if review.is_some() {
+        params["approvalsReviewer"] = json!("user");
+    }
+    let request = transport.dispatch("turn/start", params)?;
     let started_at = Instant::now();
     let mut acknowledged = false;
     let mut observed_turn = None;
     let mut interrupt = None;
     let mut terminal = None;
+    let mut approvals = review.map(|(project, _)| Reviews::new(project));
     loop {
         if acknowledged {
             if let Some(result) = terminal {
@@ -265,10 +324,17 @@ fn run_turn(
         {
             return Err(ProbeError::Timeout);
         }
-        if interrupt.is_none()
-            && terminal.is_none()
-            && (stop.load(Ordering::Relaxed) || elapsed >= MAX_TURN_TIME)
-        {
+        let stopping =
+            interrupt.is_some() || stop.load(Ordering::Relaxed) || elapsed >= MAX_TURN_TIME;
+        if terminal.is_none() {
+            if let Some(approvals) = approvals.as_mut() {
+                let decision = review
+                    .filter(|_| acknowledged)
+                    .and_then(|(_, decisions)| decisions.try_recv().ok());
+                approvals.update(transport, stopping, decision, event)?;
+            }
+        }
+        if interrupt.is_none() && terminal.is_none() && stopping {
             if let Some(turn) = &observed_turn {
                 let id = transport.dispatch(
                     "turn/interrupt",
@@ -318,13 +384,62 @@ fn run_turn(
                 // Wait for its authoritative terminal notification within the same deadline.
             }
             Frame::Notification { method, params } if terminal.is_none() => {
+                if let Some(approvals) = approvals.as_mut() {
+                    if method == "serverRequest/resolved" {
+                        if params["threadId"] != thread {
+                            return Err(ProbeError::Scope);
+                        }
+                        if approvals.resolved(&params["requestId"]) {
+                            event(TextEvent::Approval(None))?;
+                        }
+                    }
+                    if params["item"]["type"] == "fileChange"
+                        && matches!(method.as_str(), "item/started" | "item/completed")
+                    {
+                        observe_item(thread, &mut observed_turn, &params)?;
+                        if method == "item/started" {
+                            approvals.started(&params["item"])?;
+                        } else if approvals.completed(&params["item"]["id"]) {
+                            event(TextEvent::Approval(None))?;
+                        }
+                    }
+                }
                 terminal = notification(thread, &mut observed_turn, &method, params, event)?;
             }
             Frame::Notification { .. } => (),
-            Frame::ServerRequest => return Err(ProbeError::ServerRequest),
+            Frame::ServerRequest { id, method, params } if terminal.is_none() => {
+                let approvals = approvals.as_mut().ok_or(ProbeError::ServerRequest)?;
+                observe_item(thread, &mut observed_turn, &params)?;
+                let prompt = approvals.take_request(id.clone(), &method, &params)?;
+                if stopping || stop.load(Ordering::Relaxed) {
+                    if prompt.is_some() {
+                        approvals.resolved(&id);
+                    }
+                    transport.decide(&id, "cancel")?;
+                } else if let Some(prompt) = prompt {
+                    event(TextEvent::Approval(Some(prompt)))?;
+                } else {
+                    transport.decide(&id, "decline")?;
+                }
+            }
+            Frame::ServerRequest { .. } => return Err(ProbeError::ServerRequest),
             _ => return Err(ProbeError::Protocol),
         }
     }
+}
+
+fn observe_item(
+    thread: &str,
+    observed_turn: &mut Option<String>,
+    params: &Value,
+) -> Result<(), ProbeError> {
+    if params["threadId"] != thread {
+        return Err(ProbeError::Scope);
+    }
+    observe_turn(
+        observed_turn,
+        params["turnId"].as_str().ok_or(ProbeError::Protocol)?,
+    )
 }
 
 fn observe_turn(previous: &mut Option<String>, id: &str) -> Result<(), ProbeError> {
@@ -362,10 +477,7 @@ fn notification(
         }
         return Ok(outcome);
     }
-    observe_turn(
-        observed_turn,
-        params["turnId"].as_str().ok_or(ProbeError::Protocol)?,
-    )?;
+    observe_item(thread, observed_turn, &params)?;
     let (id, text) = if method == "item/agentMessage/delta" {
         (&params["itemId"], params["delta"].as_str())
     } else {
@@ -395,7 +507,10 @@ mod tests {
     use crate::transport::read_frame;
     use std::{io::Cursor, sync::mpsc};
 
-    fn frames<'a>(input: &'a mut Vec<u8>, values: &[Value]) -> Transport<&'a mut Vec<u8>> {
+    pub(super) fn frames<'a>(
+        input: &'a mut Vec<u8>,
+        values: &[Value],
+    ) -> Transport<&'a mut Vec<u8>> {
         let (sender, receiver) = mpsc::channel();
         for value in values {
             let line = format!("{value}\n");
@@ -406,11 +521,11 @@ mod tests {
         Transport::new(input, receiver)
     }
 
-    fn turn_reply(status: &str) -> Value {
+    pub(super) fn turn_reply(status: &str) -> Value {
         json!({"id":1,"result":{"turn":{"id":"fixture-turn","status":status}}})
     }
 
-    fn completed(status: &str, error: Value) -> Value {
+    pub(super) fn completed(status: &str, error: Value) -> Value {
         json!({"method":"turn/completed","params":{"threadId":"fixture-thread","turn":{
             "id":"fixture-turn","status":status,"error":error
         }}})
@@ -437,6 +552,7 @@ mod tests {
                 "fixture-thread",
                 json!([text_item("سلام")]),
                 &AtomicBool::new(false),
+                None,
                 &mut |event| {
                     events.push(event);
                     Ok(())
@@ -489,6 +605,7 @@ mod tests {
                 "fixture-thread",
                 json!([text_item("Stop test")]),
                 &AtomicBool::new(true),
+                None,
                 &mut |_| Ok(())
             )
             .unwrap(),
@@ -526,6 +643,7 @@ mod tests {
                     "fixture-thread",
                     json!([text_item("Test")]),
                     &AtomicBool::new(false),
+                    None,
                     &mut |_| Ok(())
                 )
                 .unwrap(),
@@ -546,6 +664,7 @@ mod tests {
                 "fixture-thread",
                 json!([text_item("Test")]),
                 &AtomicBool::new(false),
+                None,
                 &mut |event| {
                     assert!(
                         matches!(event, TextEvent::Turn { .. }),
@@ -574,7 +693,7 @@ mod tests {
         command.args(["-c", "features.hooks=false"]);
         run_server(command, |transport| {
             initialize(transport, &home)?;
-            let started = open_thread(transport, &project, None)?;
+            let started = open_thread(transport, &project, None, "never")?;
             assert!(!started.model.is_empty());
             Ok(())
         })

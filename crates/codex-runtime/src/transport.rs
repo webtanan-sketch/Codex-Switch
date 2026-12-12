@@ -13,8 +13,15 @@ pub(super) const QUEUE_DEPTH: usize = 4;
 pub(super) enum Frame {
     Result(u64, Value),
     Rejected(u64, i64),
-    Notification { method: String, params: Value },
-    ServerRequest,
+    Notification {
+        method: String,
+        params: Value,
+    },
+    ServerRequest {
+        id: Value,
+        method: String,
+        params: Value,
+    },
 }
 
 #[derive(Deserialize)]
@@ -74,7 +81,7 @@ impl<W: Write> Transport<W> {
                     });
                 }
                 Frame::Notification { .. } => (),
-                Frame::ServerRequest => return Err(ProbeError::ServerRequest),
+                Frame::ServerRequest { .. } => return Err(ProbeError::ServerRequest),
                 _ => return Err(ProbeError::Protocol),
             }
         }
@@ -97,6 +104,10 @@ impl<W: Write> Transport<W> {
 
     pub(super) fn ready(&mut self) -> Result<(), ProbeError> {
         self.send(&json!({"method": "initialized"}))
+    }
+
+    pub(super) fn decide(&mut self, id: &Value, decision: &str) -> Result<(), ProbeError> {
+        self.send(&json!({"id": id, "result": {"decision": decision}}))
     }
 
     pub(super) fn close_input(self) -> mpsc::Receiver<Result<Frame, ProbeError>> {
@@ -134,8 +145,18 @@ pub(super) fn read_frame(
                 method,
                 params: frame.params,
             }),
-            Some(id) if id.is_string() || id.as_i64().is_some() || id.as_u64().is_some() => {
-                Ok(Frame::ServerRequest)
+            Some(id)
+                if id
+                    .as_str()
+                    .is_some_and(|id| !id.is_empty() && id.len() <= 256)
+                    || id.as_i64().is_some()
+                    || id.as_u64().is_some() =>
+            {
+                Ok(Frame::ServerRequest {
+                    id,
+                    method,
+                    params: frame.params,
+                })
             }
             _ => Err(ProbeError::Protocol),
         },

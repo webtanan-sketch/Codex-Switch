@@ -26,6 +26,11 @@
     return drafts.get(key);
   };
   let studioChat;
+  window.requestStudioApproval = id => {
+    if (!studioChat.snapshot.reviewChanges || studioChat.snapshot.state !== 'running') throw Error('Review must be active');
+    studioChat.snapshot.approval = {id,files:[{path:'docs/fixture.md',operation:'update',moveTo:null,diff:'-old\n+<b>safe</b>'}]};
+    studioChat.snapshot.revision++;
+  };
   window.streamStudioChat = (text, state = 'running') => {
     if (!studioChat.snapshot.turnId) {
       studioChat.draft.prompt = "";
@@ -36,6 +41,7 @@
     studioChat.snapshot.turnId ??= `fixture-turn-${studioChat.snapshot.id}`;
     studioChat.snapshot.messages = [{id:'assistant-fixture',text}];
     studioChat.snapshot.state = state;
+    if (state !== 'running') studioChat.snapshot.approval = null;
     studioChat.snapshot.revision++;
   };
   window.completeStudioLogin = (profileId, matches) =>
@@ -112,14 +118,15 @@
         return;
       }
       if (command === 'start_studio_chat') {
-        const {projectId,profileId,prompt,threadId,attachmentIds,shareExternal} = args;
+        const {projectId,profileId,prompt,threadId,options: {attachmentIds,shareExternal,reviewChanges}} = args;
         if (!projectScopes.has(`${projectId}/${profileId}`) || studioLogins.get(profileId) !== 'ready') throw 'account';
         const draft = getDraft(args);
         const selected = attachmentIds.map(id=>draft.attachments.find(file=>file.id===id));
         if (selected.some(file=>!file)) throw 'attachment-path';
         if (!shareExternal && selected.some(file=>file.external)) throw 'attachment-consent';
         const snapshot = {id:String((studioChat ? Number(studioChat.snapshot.id) : 0) + 1),revision:1,prompt,threadId,turnId:null,
-          model:null,messages:[],attachmentNames:selected.map(file=>file.name),truncated:false,state:'starting',problem:null};
+          model:null,messages:[],attachmentNames:selected.map(file=>file.name),truncated:false,state:'starting',problem:null,
+          approval:null,reviewChanges};
         studioChat = {projectId,profileId,snapshot,draft,attachmentIds};
         return structuredClone(snapshot);
       }
@@ -152,6 +159,14 @@
       if (command === 'stop_studio_chat') {
         if (studioChat?.projectId !== args.projectId || studioChat?.profileId !== args.profileId || studioChat.snapshot.id !== args.id) throw 'scope';
         studioChat.snapshot.state = 'stopping';
+        studioChat.snapshot.approval = null;
+        studioChat.snapshot.revision++;
+        return structuredClone(studioChat.snapshot);
+      }
+      if (command === 'resolve_studio_approval') {
+        if (studioChat?.projectId !== args.projectId || studioChat?.profileId !== args.profileId ||
+            studioChat.snapshot.id !== args.id || studioChat.snapshot.approval?.id !== args.approvalId) throw 'approval-stale';
+        studioChat.snapshot.approval = null;
         studioChat.snapshot.revision++;
         return structuredClone(studioChat.snapshot);
       }

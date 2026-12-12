@@ -45,6 +45,10 @@ export interface StudioChatSnapshot {
   attachmentNames: string[];
   model: string | null;
   messages: {id: string; text: string}[];
+  reviewChanges: boolean;
+  approval: {id: number; files: {
+    path: string; operation: "add" | "update" | "delete"; moveTo: string | null; diff: string;
+  }[]} | null;
   truncated: boolean;
   state: "starting" | "running" | "stopping" | "completed" | "interrupted" | "failed" | "quota" | "sign-in-required" | "review-required";
   problem: string | null;

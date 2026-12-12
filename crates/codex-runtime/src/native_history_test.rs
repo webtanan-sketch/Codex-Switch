@@ -17,7 +17,11 @@ const PNG: &[u8] = &[
     127, 1, 248, 1, 46, 23, 142, 11, 90, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
 ];
 
-fn canned_response(mut stream: TcpStream, number: usize) -> io::Result<Option<Value>> {
+fn canned_response(
+    mut stream: TcpStream,
+    number: usize,
+    patch: Option<&str>,
+) -> io::Result<Option<Value>> {
     stream.set_read_timeout(Some(Duration::from_secs(3)))?;
     stream.set_write_timeout(Some(Duration::from_secs(3)))?;
     let mut reader = BufReader::new(&mut stream);
@@ -61,11 +65,28 @@ fn canned_response(mut stream: TcpStream, number: usize) -> io::Result<Option<Va
     }
     eprintln!("local Responses fixture: HTTP stream {number}");
 
+    let request: Value = serde_json::from_slice(&body).map_err(io::Error::other)?;
     let response_id = format!("fixture-response-{number}");
+    let item = if let Some(patch) = patch.filter(|_| number == 1) {
+        let direct = request["tools"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|tool| tool["name"] == "apply_patch" && tool["type"] == "custom");
+        if direct {
+            json!({"id":"fixture-patch","type":"custom_tool_call","call_id":"fixture-patch",
+                "name":"apply_patch","input":patch,"status":"completed"})
+        } else {
+            let args = json!({"cmd":format!("apply_patch <<'EOF'\n{patch}EOF\n")});
+            json!({"type":"function_call","call_id":"fixture-patch","name":"exec_command","arguments":args.to_string()})
+        }
+    } else {
+        json!({"id":format!("answer-{number}"),"type":"message",
+            "role":"assistant","content":[{"type":"output_text","text":ANSWER}],"phase":"final_answer"})
+    };
     let response = [
         json!({"type":"response.created","response":{"id":response_id}}),
-        json!({"type":"response.output_item.done","item":{"id":format!("answer-{number}"),"type":"message",
-            "role":"assistant","content":[{"type":"output_text","text":ANSWER}],"phase":"final_answer"}}),
+        json!({"type":"response.output_item.done","item":item}),
         json!({"type":"response.completed","response":{"id":response_id,"usage":{
             "input_tokens":2,"output_tokens":2,"total_tokens":4,
             "input_tokens_details":null,"output_tokens_details":null
@@ -76,9 +97,7 @@ fn canned_response(mut stream: TcpStream, number: usize) -> io::Result<Option<Va
         .map(|event| format!("data: {event}\n\n"))
         .collect::<String>();
     write!(stream, "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\n\r\n{events}", events.len())?;
-    Ok(Some(
-        serde_json::from_slice(&body).map_err(io::Error::other)?,
-    ))
+    Ok(Some(request))
 }
 
 fn run_fixture_turn(
@@ -89,37 +108,49 @@ fn run_fixture_turn(
     input: TurnInput<'_>,
 ) -> String {
     let mut saved_thread = None;
-    let (done, deadline) = mpsc::channel::<()>();
-    let stop = Arc::new(AtomicBool::new(false));
-    let watchdog = stop.clone();
-    let timer = thread::spawn(move || {
-        if deadline.recv_timeout(Duration::from_secs(30)).is_err() {
-            watchdog.store(true, Ordering::Relaxed);
-        }
+    let result = with_watchdog(|stop| {
+        run_text_turn(exe, home, project, thread_id, input, stop, |event| {
+            if let TextEvent::Thread { id, .. } = event {
+                saved_thread = Some(id);
+            }
+            Ok(())
+        })
     });
-    let result = run_text_turn(exe, home, project, thread_id, input, &stop, |event| {
-        if let TextEvent::Thread { id, .. } = event {
-            saved_thread = Some(id);
-        }
-        Ok(())
-    });
-    let _ = done.send(());
-    timer.join().unwrap();
     assert_eq!(result.unwrap(), TextTurnOutcome::Completed);
     saved_thread.unwrap()
 }
 
-#[test]
-#[ignore = "requires a native executable via CODEX_STUDIO_TEST_EXE"]
-fn official_history_and_resume_against_a_local_responses_fixture() {
-    let exe = PathBuf::from(std::env::var_os("CODEX_STUDIO_TEST_EXE").unwrap());
-    let temp = tempfile::tempdir().unwrap();
-    let home = temp.path().join("studio-home");
-    let project = temp.path().join("پروژهٔ بازیابی");
-    let other_project = temp.path().join("other project");
-    profile_vault::private_dir(&home).unwrap();
-    fs::create_dir(&project).unwrap();
-    fs::create_dir(&other_project).unwrap();
+fn with_watchdog<T>(run: impl FnOnce(&AtomicBool) -> T) -> T {
+    let (done, deadline) = mpsc::channel::<()>();
+    let stop = Arc::new(AtomicBool::new(false));
+    let watchdog = stop.clone();
+    let timer = thread::spawn(move || {
+        if deadline.recv_timeout(Duration::from_secs(35)) == Err(mpsc::RecvTimeoutError::Timeout) {
+            watchdog.store(true, Ordering::Relaxed);
+        }
+    });
+    let result = run(&stop);
+    drop(done);
+    timer.join().unwrap();
+    result
+}
+
+struct MockModel {
+    finish: mpsc::Sender<()>,
+    server: thread::JoinHandle<io::Result<()>>,
+    captured: mpsc::Receiver<Value>,
+}
+
+impl MockModel {
+    fn finish(self) -> Vec<Value> {
+        self.finish.send(()).unwrap();
+        self.server.join().unwrap().unwrap();
+        self.captured.try_iter().collect()
+    }
+}
+
+fn mock_model(home: &Path, patch: Option<&'static str>) -> MockModel {
+    profile_vault::private_dir(home).unwrap();
 
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
@@ -140,7 +171,7 @@ fn official_history_and_resume_against_a_local_responses_fixture() {
         let mut number = 1;
         while let Err(mpsc::TryRecvError::Empty) = done.try_recv() {
             match listener.accept() {
-                Ok((stream, _)) => match canned_response(stream, number) {
+                Ok((stream, _)) => match canned_response(stream, number, patch) {
                     Ok(Some(request)) => {
                         requests.send(request).map_err(io::Error::other)?;
                         number += 1;
@@ -169,6 +200,24 @@ fn official_history_and_resume_against_a_local_responses_fixture() {
         }
         Ok(())
     });
+    MockModel {
+        finish,
+        server,
+        captured,
+    }
+}
+
+#[test]
+#[ignore = "requires a native executable via CODEX_STUDIO_TEST_EXE"]
+fn official_history_and_resume_against_a_local_responses_fixture() {
+    let exe = PathBuf::from(std::env::var_os("CODEX_STUDIO_TEST_EXE").unwrap());
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().join("studio-home");
+    let project = temp.path().join("پروژهٔ بازیابی");
+    let other_project = temp.path().join("other project");
+    fs::create_dir(&project).unwrap();
+    fs::create_dir(&other_project).unwrap();
+    let model = mock_model(&home, None);
 
     let image = temp.path().join("تصویر پیوست.png");
     fs::write(&image, PNG).unwrap();
@@ -211,10 +260,7 @@ fn official_history_and_resume_against_a_local_responses_fixture() {
         run_fixture_turn(&exe, &home, &project, Some(&id), FOLLOW_UP.into()),
         id
     );
-    finish.send(()).unwrap();
-    server.join().unwrap().unwrap();
-
-    let requests: Vec<Value> = captured.try_iter().collect();
+    let requests = model.finish();
     let request_text: Vec<String> = requests.iter().map(Value::to_string).collect();
     assert_eq!(request_text.len(), 2);
     assert!(request_text[0].contains(QUESTION));
@@ -245,5 +291,82 @@ fn official_history_and_resume_against_a_local_responses_fixture() {
             request_text[1].contains(retained),
             "resumed model context is missing fixture text"
         );
+    }
+}
+
+#[test]
+#[ignore = "requires a native executable via CODEX_STUDIO_TEST_EXE"]
+fn official_file_approval_writes_only_after_accepting() {
+    let exe = PathBuf::from(std::env::var_os("CODEX_STUDIO_TEST_EXE").unwrap());
+    for (name, decision) in [
+        ("accept", Some(true)),
+        ("decline", Some(false)),
+        ("stop", None),
+    ] {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().join("studio-home");
+        let project = temp.path().join("پروژهٔ بازبینی");
+        fs::create_dir(&project).unwrap();
+        let project = project.canonicalize().unwrap();
+        let file = project.join("review.md");
+        let model = mock_model(
+            &home,
+            Some("*** Begin Patch\n*** Add File: review.md\n+approved fixture\n*** End Patch\n"),
+        );
+        let (sender, receiver) = mpsc::channel();
+        let mut prompts = 0;
+        let result = with_watchdog(|stop| {
+            run_text_turn(
+                &exe,
+                &home,
+                &project,
+                None,
+                "Update the temporary fixture.",
+                TurnControl::reviewed(stop, &receiver),
+                |event| {
+                    if let TextEvent::Approval(Some(prompt)) = event {
+                        prompts += 1;
+                        let info = serde_json::to_value(&prompt).unwrap();
+                        assert_eq!(info["files"][0]["path"], "review.md");
+                        assert!(info["files"][0]["diff"]
+                            .as_str()
+                            .unwrap()
+                            .contains("approved fixture"));
+                        assert!(!file.exists(), "file created before {name}");
+                        if let Some(accept) = decision {
+                            sender
+                                .send(ReviewDecision {
+                                    prompt: prompt.id,
+                                    accept,
+                                })
+                                .unwrap();
+                        } else {
+                            stop.store(true, Ordering::Relaxed);
+                        }
+                    }
+                    Ok(())
+                },
+            )
+        });
+        let requests = model.finish();
+        assert_eq!(
+            prompts,
+            1,
+            "{name}: result {result:?}, {} fixture requests",
+            requests.len()
+        );
+        assert_eq!(
+            result.unwrap(),
+            if decision.is_some() {
+                TextTurnOutcome::Completed
+            } else {
+                TextTurnOutcome::Interrupted
+            }
+        );
+        if decision == Some(true) {
+            assert_eq!(fs::read_to_string(file).unwrap(), "approved fixture\n");
+        } else {
+            assert!(!file.exists(), "file created after {name}");
+        }
     }
 }

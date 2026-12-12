@@ -3,6 +3,8 @@ import {invoke} from "@tauri-apps/api/core";
 import type {StudioChatSnapshot, StudioThreadHistory} from "@codex-manager/shared-types";
 import {StudioDraftComposer, studioDraftError} from "./StudioDraftComposer";
 
+const operations = {add: "افزودن", update: "ویرایش", delete: "حذف"};
+
 const states: Record<StudioChatSnapshot["state"], string> = {
   starting: "در حال شروع گفت‌وگو…",
   running: "Codex در حال پاسخ دادن است…",
@@ -29,6 +31,7 @@ const problems: Record<string, string> = {
   timeout: "Codex در زمان تعیین‌شده پاسخ نداد. دوباره امتحان کنید.",
   "turn-busy": "Codex در پروژهٔ دیگری مشغول است. آن گفت‌وگو را کامل یا متوقف کنید.",
   unsupported: "این نسخهٔ Codex از اجرای گفت‌وگو پشتیبانی نمی‌کند.",
+  "approval-stale": "این درخواست تأیید دیگر فعال نیست.",
 };
 
 function problemText(error: unknown) {
@@ -51,6 +54,7 @@ export function StudioChat({projectId, profileId, selectedThread, onBusyChange, 
   const [pageCursor, setPageCursor] = useState<string | null>(null);
   const [acceptedThread, setAcceptedThread] = useState<string>();
   const cursor = useRef<StudioChatSnapshot | undefined>(undefined);
+  const stopButton = useRef<HTMLButtonElement>(null);
   const running = snapshot?.state === "starting" || snapshot?.state === "running" || snapshot?.state === "stopping";
   const threadId = acceptedThread ?? selectedThread ?? null;
   const finishedTurn = !running ? snapshot?.id : undefined;
@@ -102,12 +106,14 @@ export function StudioChat({projectId, profileId, selectedThread, onBusyChange, 
     return () => { disposed = true; clearTimeout(timer); };
   }, [initializing, running, projectId, profileId, selectedThread]);
 
-  async function send(prompt: string, attachmentIds: string[], shareExternal: boolean) {
+  async function send(prompt: string, attachmentIds: string[], shareExternal: boolean, reviewChanges: boolean) {
     if (busy || historyBusy || running) return;
     setBusy(true);
     setError("");
     try {
-      apply(await invoke<StudioChatSnapshot>("start_studio_chat", {projectId, profileId, threadId, prompt, attachmentIds, shareExternal}));
+      apply(await invoke<StudioChatSnapshot>("start_studio_chat", {
+        projectId, profileId, threadId, prompt, options: {attachmentIds, shareExternal, reviewChanges},
+      }));
       setPageCursor(null);
     } catch (problem) {
       setError(problemText(problem));
@@ -129,10 +135,27 @@ export function StudioChat({projectId, profileId, selectedThread, onBusyChange, 
     }
   }
 
+  async function decide(accept: boolean) {
+    if (busy || !snapshot?.approval) return;
+    setBusy(true);
+    setError("");
+    try {
+      apply(await invoke<StudioChatSnapshot>("resolve_studio_approval", {
+        projectId, profileId, id: snapshot.id, approvalId: snapshot.approval.id, accept,
+      }));
+    } catch (problem) {
+      setError(problemText(problem));
+    } finally {
+      setBusy(false);
+      requestAnimationFrame(() => stopButton.current?.focus());
+    }
+  }
+
   const saved = history?.messages.filter(message => pageCursor || message.turnId !== snapshot?.turnId) ?? [];
+  const approval = snapshot?.approval;
   return <section className="studio-chat" aria-labelledby="studio-chat-title">
     <h3 id="studio-chat-title">{t("گفت‌وگو با Codex")}</h3>
-    <p className="hint">{t("دسترسی فقط‌خواندنی")}
+    <p className="hint">{t(running && snapshot.reviewChanges ? "تغییر فایل با تأیید موردی" : "دسترسی فقط‌خواندنی")}
       {snapshot?.model && <> · <bdi>{snapshot.model}</bdi></>}
     </p>
     {threadId && <div className="studio-history">
@@ -166,10 +189,25 @@ export function StudioChat({projectId, profileId, selectedThread, onBusyChange, 
       </>}
     </div>}
     <div role="status">
-      {snapshot && <p>{t(states[snapshot.state])}</p>}
+      {snapshot && <p>{t(approval ? "Codex منتظر تصمیم شماست." : states[snapshot.state])}</p>}
       {(error || snapshot?.problem) && <p className="usage-error">{t(error || problemText(snapshot?.problem))}</p>}
     </div>
-    {running ? <button type="button" disabled={busy || snapshot.state === "stopping"} onClick={() => void stop()}>
+    {running && approval && <section className="studio-approval" aria-labelledby="studio-approval-title">
+      <h4 id="studio-approval-title">{t("تأیید تغییر فایل‌ها")}</h4>
+      <p className="hint">{t("اگر تا ۹۰ ثانیه تصمیم نگیرید، درخواست رد می‌شود.")}</p>
+      <ul>
+        {approval.files.map((file, index) => <li key={index}>
+          <strong>{t(file.moveTo ? "جابه‌جایی" : operations[file.operation])} · <bdi dir="ltr">{file.path}</bdi></strong>
+          {file.moveTo && <p>{t("مسیر مقصد")} · <bdi dir="ltr">{file.moveTo}</bdi></p>}
+          <pre dir="ltr" tabIndex={0} aria-label={t("پیش‌نمایش تغییرات فایل")}>{file.diff}</pre>
+        </li>)}
+      </ul>
+      <div className="studio-project-tabs">
+        <button type="button" disabled={busy} onClick={() => void decide(false)}>{t("رد درخواست")}</button>
+        <button className="primary" type="button" disabled={busy} onClick={() => void decide(true)}>{t("تأیید همین تغییرات")}</button>
+      </div>
+    </section>}
+    {running ? <button ref={stopButton} type="button" disabled={busy || snapshot.state === "stopping"} onClick={() => void stop()}>
       {t("توقف پاسخ")}
     </button> : !initializing && <StudioDraftComposer key={threadId ?? "new"}
       projectId={projectId} profileId={profileId} threadId={threadId} disabled={busy || historyBusy}

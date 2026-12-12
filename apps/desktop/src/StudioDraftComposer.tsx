@@ -37,7 +37,7 @@ function readFile(file: File): Promise<{name: string; data: string}> {
 
 export function StudioDraftComposer({projectId, profileId, threadId, disabled, onSend, onBusyChange, t, renew}: {
   projectId: string; profileId: string; threadId: string | null; disabled: boolean;
-  onSend: (prompt: string, attachments: string[], shareExternal: boolean) => Promise<void>;
+  onSend: (prompt: string, attachments: string[], shareExternal: boolean, reviewChanges: boolean) => Promise<void>;
   onBusyChange: (busy: boolean) => void; t: (message: string) => string; renew?: () => void;
 }) {
   const target: StudioDraftTarget = useMemo(() => ({projectId, profileId, threadId}), [profileId, projectId, threadId]);
@@ -46,6 +46,7 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, o
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [consent, setConsent] = useState(false);
+  const [reviewChanges, setReviewChanges] = useState(false);
   const [error, setError] = useState("");
   const [dragging, setDragging] = useState(false);
   const revision = useRef(0);
@@ -146,7 +147,7 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, o
     setError("");
     try {
       await persist(prompt);
-      await onSend(prompt, files.map(file => file.id), consent);
+      await onSend(prompt, files.map(file => file.id), consent, reviewChanges);
     } catch (problem) {
       setError(studioDraftError(problem) ?? messages["draft-storage"]);
     } finally {
@@ -191,6 +192,10 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, o
       <input type="checkbox" checked={consent} disabled={locked} onChange={event => setConsent(event.target.checked)}/>
       {t("محتوای پیوست‌های بیرون از پروژه همراه پیام برای Codex ارسال شود.")}
     </label>}
+    <label className="studio-attachment-consent">
+      <input type="checkbox" checked={reviewChanges} disabled={locked} onChange={event => setReviewChanges(event.target.checked)}/>
+      {t("تغییرات پیشنهادی فایل‌ها را در این پیام برای تأیید نشان بده")}
+    </label>
     {(error || tooLong) && <p className="usage-error" role="status">{t(tooLong ? "یک پیام کوتاه‌تر وارد کنید." : error)}</p>}
     <button className="primary" type="submit"
       disabled={locked || tooLong || (hasExternal && !consent) || (!prompt.trim() && !files.length)}>

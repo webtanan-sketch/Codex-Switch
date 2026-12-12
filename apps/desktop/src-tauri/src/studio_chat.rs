@@ -7,16 +7,16 @@ use crate::{
     App,
 };
 use codex_runtime::{
-    run_text_turn, ProbeError, TextEvent, TextTurnOutcome, TurnAttachment, TurnInput,
-    MAX_PROMPT_BYTES,
+    run_text_turn, ApprovalPrompt, ProbeError, ReviewDecision, TextEvent, TextTurnOutcome,
+    TurnAttachment, TurnControl, TurnInput, MAX_PROMPT_BYTES,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
-    Arc, Mutex, MutexGuard,
+    mpsc, Arc, Mutex, MutexGuard,
 };
 use tauri::Manager as _;
-use workspace_core::{AttachmentKind, Catalog, DraftSubmission};
+use workspace_core::{AttachmentKind, Catalog, DraftSubmission, RuntimeScope};
 
 const MAX_MESSAGES: usize = 16;
 const MAX_MESSAGE_BYTES: usize = 24 * 1024;
@@ -39,6 +39,8 @@ pub(super) struct ChatSnapshot {
     attachment_names: Vec<String>,
     model: Option<String>,
     messages: Vec<Message>,
+    review_changes: bool,
+    approval: Option<ApprovalPrompt>,
     truncated: bool,
     state: &'static str,
     problem: Option<&'static str>,
@@ -48,6 +50,9 @@ struct ChatJob {
     project: String,
     profile: String,
     stop: AtomicBool,
+    review: Option<mpsc::SyncSender<ReviewDecision>>,
+    identity: account_core::Profile,
+    scope: RuntimeScope,
     snapshot: Mutex<ChatSnapshot>,
 }
 
@@ -67,6 +72,7 @@ impl ChatJob {
         if matches!(snapshot.state, "starting" | "running") {
             self.stop.store(true, Ordering::Relaxed);
             snapshot.state = "stopping";
+            snapshot.approval = None;
             snapshot.revision = snapshot.revision.saturating_add(1);
         }
     }
@@ -134,11 +140,14 @@ pub(super) async fn start_studio_chat(
     profile_id: String,
     thread_id: Option<String>,
     prompt: String,
-    attachment_ids: Option<Vec<String>>,
-    share_external: Option<bool>,
+    options: StudioSubmissionOptions,
 ) -> Result<ChatSnapshot, &'static str> {
     tauri::async_runtime::spawn_blocking(move || {
-        let attachment_ids = attachment_ids.unwrap_or_default();
+        let StudioSubmissionOptions {
+            attachment_ids,
+            share_external,
+            review_changes,
+        } = options;
         if (prompt.trim().is_empty() && attachment_ids.is_empty())
             || prompt.len() > MAX_PROMPT_BYTES
         {
@@ -167,7 +176,7 @@ pub(super) async fn start_studio_chat(
                 &scope,
                 thread_id.as_deref().unwrap_or(""),
                 &attachment_ids,
-                share_external.unwrap_or(false),
+                share_external,
             )
             .map_err(project_error)?;
         let files = TurnFiles::new(&catalog, &submission)?;
@@ -185,14 +194,25 @@ pub(super) async fn start_studio_chat(
                 .collect(),
             model: None,
             messages: Vec::new(),
+            review_changes,
+            approval: None,
             truncated: false,
             state: "starting",
             problem: None,
+        };
+        let (review, decisions) = if review_changes {
+            let (sender, receiver) = mpsc::sync_channel(1);
+            (Some(sender), Some(receiver))
+        } else {
+            (None, None)
         };
         let job = Arc::new(ChatJob {
             project: project_id,
             profile: profile_id,
             stop: AtomicBool::new(false),
+            review,
+            identity: profile,
+            scope,
             snapshot: Mutex::new(snapshot.clone()),
         });
         jobs.0 = Some(job.clone());
@@ -201,6 +221,7 @@ pub(super) async fn start_studio_chat(
         let worker_handle = handle.clone();
         tauri::async_runtime::spawn_blocking(move || {
             let mut draft_problem = None;
+            let scope = &job.scope;
             let result = files.inputs(&submission).and_then(|attachments| {
                 run_text_turn(
                     &executable,
@@ -211,11 +232,14 @@ pub(super) async fn start_studio_chat(
                         prompt: &prompt,
                         attachments: &attachments,
                     },
-                    &job.stop,
+                    decisions.as_ref().map_or_else(
+                        || TurnControl::from(&job.stop),
+                        |receiver| TurnControl::reviewed(&job.stop, receiver),
+                    ),
                     |event| {
                         if let TextEvent::Thread { id, .. } = &event {
                             let app = worker_handle.state::<App>();
-                            ensure_unchanged(&app, &job.project, &profile, &scope)
+                            ensure_unchanged(&app, &job.project, &job.identity, scope)
                                 .map_err(|_| ProbeError::Scope)?;
                             catalog
                                 .bind_turn_thread(intent, id)
@@ -227,7 +251,7 @@ pub(super) async fn start_studio_chat(
                                 .map_err(|_| ProbeError::Checkpoint)?;
                             if catalog
                                 .acknowledge_submission(
-                                    &scope,
+                                    scope,
                                     thread_id.as_deref().unwrap_or(""),
                                     &submission,
                                 )
@@ -252,6 +276,11 @@ pub(super) async fn start_studio_chat(
                             TextEvent::Message { item, text } => {
                                 add_text(&mut snapshot, item, &text, true)
                             }
+                            TextEvent::Approval(prompt) => {
+                                if snapshot.state == "running" {
+                                    snapshot.approval = prompt;
+                                }
+                            }
                         }
                         snapshot.revision = snapshot.revision.saturating_add(1);
                         Ok(())
@@ -275,6 +304,7 @@ pub(super) async fn start_studio_chat(
             }
             if let Ok(mut snapshot) = job.snapshot() {
                 snapshot.state = state;
+                snapshot.approval = None;
                 snapshot.problem = problem.or(draft_problem);
                 snapshot.revision = snapshot.revision.saturating_add(1);
             }
@@ -283,6 +313,14 @@ pub(super) async fn start_studio_chat(
     })
     .await
     .map_err(|_| "connection")?
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub(super) struct StudioSubmissionOptions {
+    attachment_ids: Vec<String>,
+    share_external: bool,
+    review_changes: bool,
 }
 
 #[tauri::command]
@@ -391,5 +429,45 @@ pub(super) fn stop_studio_chat(
         return Err("scope");
     }
     job.request_stop(&mut snapshot);
+    Ok(snapshot.clone())
+}
+
+#[tauri::command]
+pub(super) fn resolve_studio_approval(
+    app: tauri::State<App>,
+    project_id: String,
+    profile_id: String,
+    id: String,
+    approval_id: u32,
+    accept: bool,
+) -> Result<ChatSnapshot, &'static str> {
+    let jobs = app.studio_chat.lock().map_err(|_| "storage")?;
+    let job = jobs
+        .0
+        .as_ref()
+        .filter(|job| job.project == project_id && job.profile == profile_id)
+        .ok_or("scope")?;
+    let sender = job.review.as_ref().ok_or("approval-stale")?;
+    let mut snapshot = job.snapshot()?;
+    if snapshot.id != id
+        || snapshot.state != "running"
+        || snapshot
+            .approval
+            .as_ref()
+            .is_none_or(|prompt| prompt.id != approval_id)
+    {
+        return Err("approval-stale");
+    }
+    if accept {
+        ensure_unchanged(&app, &job.project, &job.identity, &job.scope)?;
+    }
+    sender
+        .try_send(ReviewDecision {
+            prompt: approval_id,
+            accept,
+        })
+        .map_err(|_| "approval-stale")?;
+    snapshot.approval = None;
+    snapshot.revision = snapshot.revision.saturating_add(1);
     Ok(snapshot.clone())
 }
