@@ -4,6 +4,8 @@ export interface ManagerState { profiles: Profile[]; activeProfileId: string | n
 export interface Settings { vscodePath: string | null; codexPath: string | null; notificationsEnabled: boolean; quotaAlertsEnabled: boolean; smsEnabled: boolean; smsRecipient: string | null; smsFrom: string | null; smsConfigured: boolean }
 export interface Diagnostics { windows: boolean; home: string; authPresent: boolean; configPresent: boolean; storage: "file" | "auto" | "keyring" | "ephemeral" | "unspecified"; vscodePath: string | null; codexPath: string | null; legacyMaintenancePresent: boolean; legacyProfilesPresent: boolean; recoveryPending: boolean }
 export interface Snapshot { state: ManagerState; settings: Settings; diagnostics: Diagnostics; ipcReady: boolean; studioV2Enabled: boolean }
+export interface RecentStudioProject { id: string; name: string; path: string }
+export interface OpenedStudioProject { project: RecentStudioProject; git: {root: string; branch: string | null; linked: boolean} | null }
 export interface UsageWindow { kind: "primary" | "secondary"; usedPercent: number; durationMins: number | null; resetsAt: number | null }
 export interface UsageBucket { id: string; name: string; windows: UsageWindow[] }
 export interface UsageResetCredit { title: string | null; status: "available" | "redeeming" | "redeemed" | "unknown"; expiresAt: number | null }

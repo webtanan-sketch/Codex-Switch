@@ -13,6 +13,13 @@
   let nextCallback = 0;
   const callbacks = new Map();
   const listeners = new Map();
+  const firstProject = {id:'project-a', name:'پروژهٔ فارسی', path:'D:/Fixture/پروژهٔ فارسی'};
+  const secondProject = {id:'project-b', name:'Release notes', path:'D:/Fixture/Release notes'};
+  let projectPicks = 0;
+  const fixtureProject = project => ({
+    project,
+    git: project.id === firstProject.id ? {root:project.path, branch:'feature/studio', linked:false} : null,
+  });
   window.testEmit = (event, payload) => { for (const [id, listener] of listeners) if (listener.event === event) callbacks.get(listener.handler)?.({event,id,payload}); };
   const reading = (id, details = false) => ({profileId:scenario === 'wrong-profile' ? 'unrelated' : id,checkedAt:Math.floor(Date.now()/1000),
     ordinaryUsageAllowed:null,providerBlocked:scenario==='provider-block' && id==='a',resetCreditsAvailable:id==='a'?2:0,
@@ -38,6 +45,12 @@
       if (command === 'plugin:event|listen') { const id=++nextCallback; listeners.set(id,args); return id; }
       if (command === 'plugin:event|unlisten') { listeners.delete(args.eventId); return; }
       window.testCalls.push({command,args});
+      if (command === 'list_studio_projects') return [firstProject];
+      if (command === 'choose_studio_project') return projectPicks++ === 0 ? fixtureProject(secondProject) : null;
+      if (command === 'open_studio_project') {
+        if (args.id !== firstProject.id) throw 'unknown';
+        return fixtureProject(firstProject);
+      }
       if (command === 'check_studio_runtime') {
         if (scenario === 'studio-error') throw 'unsupported';
         await new Promise(resolve => { window.completeStudioCheck = resolve; });

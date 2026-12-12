@@ -1,0 +1,182 @@
+use super::*;
+use std::sync::{Arc, Barrier};
+
+fn folder(temp: &tempfile::TempDir, name: &str) -> PathBuf {
+    let path = temp.path().join(name);
+    fs::create_dir_all(&path).unwrap();
+    path
+}
+
+#[test]
+fn recent_projects_survive_reopening_in_most_recent_order() {
+    let temp = tempfile::tempdir().unwrap();
+    let first = folder(&temp, "پروژهٔ فارسی");
+    let second = folder(&temp, "Another project");
+    let catalog = Catalog::new(temp.path());
+    let a = catalog.add_folder(&first).unwrap().project;
+    let b = catalog.add_folder(&second).unwrap().project;
+    assert_eq!(catalog.recent().unwrap()[0], b);
+    let reopened = Catalog::new(temp.path());
+    assert_eq!(reopened.open_recent(&a.id).unwrap().project, a);
+    assert_eq!(reopened.recent().unwrap(), vec![a, b]);
+}
+
+#[test]
+fn opening_a_folder_twice_keeps_the_same_project_identity() {
+    let temp = tempfile::tempdir().unwrap();
+    let repo = folder(&temp, "demo");
+    let catalog = Catalog::new(temp.path());
+    let a = catalog.add_folder(&repo).unwrap().project;
+    let b = catalog.add_folder(&repo.join(".")).unwrap().project;
+    assert_eq!(a, b);
+    assert_eq!(catalog.recent().unwrap().len(), 1);
+}
+
+#[test]
+fn relative_files_and_missing_folders_are_rejected_without_losing_recent_entries() {
+    let temp = tempfile::tempdir().unwrap();
+    let catalog = Catalog::new(temp.path());
+    let project = folder(&temp, "project");
+    let saved = catalog.add_folder(&project).unwrap().project;
+    fs::rename(project, temp.path().join("moved")).unwrap();
+    let file = temp.path().join("file");
+    fs::write(&file, "").unwrap();
+    assert_eq!(
+        catalog.add_folder(Path::new(".")).unwrap_err(),
+        WorkspaceError::Folder
+    );
+    assert_eq!(
+        catalog.add_folder(&file).unwrap_err(),
+        WorkspaceError::Folder
+    );
+    assert_eq!(
+        catalog.open_recent(&saved.id).unwrap_err(),
+        WorkspaceError::Folder
+    );
+    assert_eq!(
+        catalog.open_recent("not-an-id").unwrap_err(),
+        WorkspaceError::UnknownProject
+    );
+    assert_eq!(catalog.recent().unwrap(), vec![saved]);
+}
+
+#[test]
+fn reads_git_root_and_branch_without_opening_linked_worktree_pointers() {
+    let temp = tempfile::tempdir().unwrap();
+    let repo = folder(&temp, "project");
+    let git = repo.join(".git");
+    fs::create_dir(&git).unwrap();
+    fs::write(git.join("HEAD"), "ref: refs/heads/feature/فارسی\r\n").unwrap();
+    let child = repo.join("src");
+    fs::create_dir(&child).unwrap();
+    let catalog = Catalog::new(temp.path());
+    let repo_project = catalog.add_folder(&repo).unwrap().project;
+    let source = catalog.add_folder(&child).unwrap();
+    let info = source.git.unwrap();
+    assert_eq!(info.root, repo_project.path);
+    assert_eq!(info.branch.as_deref(), Some("feature/فارسی"));
+    assert!(!info.linked);
+
+    let plain = folder(&temp, "plain");
+    assert!(catalog.add_folder(&plain).unwrap().git.is_none());
+    fs::write(plain.join(".git"), "gitdir: ../project/.git").unwrap();
+    let linked = catalog.add_folder(&plain).unwrap().git.unwrap();
+    assert_eq!(linked.branch, None);
+    assert!(linked.linked);
+}
+
+#[test]
+fn rejects_unknown_schema_without_replacing_the_database() {
+    let temp = tempfile::tempdir().unwrap();
+    let catalog = Catalog::new(temp.path());
+    let connection = catalog.connect().unwrap();
+    connection
+        .pragma_update(None, "user_version", SCHEMA_VERSION + 1)
+        .unwrap();
+    assert_eq!(catalog.recent().unwrap_err(), WorkspaceError::Schema);
+    let version: i64 = connection
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, SCHEMA_VERSION + 1);
+}
+
+#[test]
+fn corrupt_catalog_is_preserved_for_recovery() {
+    let temp = tempfile::tempdir().unwrap();
+    let catalog = Catalog::new(temp.path());
+    fs::create_dir(&catalog.root).unwrap();
+    let database = catalog.root.join("studio.sqlite3");
+    let contents = b"corrupt fixture";
+    fs::write(&database, contents).unwrap();
+    assert_eq!(catalog.recent().unwrap_err(), WorkspaceError::Storage);
+    assert_eq!(fs::read(database).unwrap(), contents);
+}
+
+#[test]
+fn concurrent_adds_use_one_saved_row_for_the_same_folder() {
+    let temp = tempfile::tempdir().unwrap();
+    let project = folder(&temp, "shared");
+    let catalog = Catalog::new(temp.path());
+    catalog.recent().unwrap();
+    let root = temp.path().to_owned();
+    let start = Arc::new(Barrier::new(2));
+    let workers: Vec<_> = (0..2)
+        .map(|_| {
+            let (root, project, start) = (root.clone(), project.clone(), start.clone());
+            std::thread::spawn(move || {
+                start.wait();
+                Catalog::new(&root).add_folder(&project).unwrap().project
+            })
+        })
+        .collect();
+    let projects: Vec<_> = workers
+        .into_iter()
+        .map(|worker| worker.join().unwrap())
+        .collect();
+    assert_eq!(projects[0], projects[1]);
+    assert_eq!(
+        catalog.recent().unwrap(),
+        vec![projects.into_iter().next().unwrap()]
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn rejects_network_paths_and_returns_a_readable_drive_path() {
+    assert!(!local_absolute_path(Path::new(r"\\server\share\demo")));
+    assert!(!local_absolute_path(Path::new(
+        r"\\?\UNC\server\share\demo"
+    )));
+    assert_eq!(display_path(r"\\?\D:\Projects\نمونه"), r"D:\Projects\نمونه");
+}
+
+#[cfg(windows)]
+#[test]
+fn reopens_an_extended_length_path() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut folder = fs::canonicalize(temp.path()).unwrap();
+    for _ in 0..5 {
+        folder.push("abcdefghij".repeat(7));
+    }
+    fs::create_dir_all(&folder).unwrap();
+    let catalog = Catalog::new(temp.path());
+    let project = catalog.add_folder(&folder).unwrap().project;
+    assert!(project.path.len() > 260);
+    assert_eq!(catalog.open_recent(&project.id).unwrap().project, project);
+}
+
+#[cfg(unix)]
+#[test]
+fn refuses_to_retarget_a_saved_path_through_a_replacement_symlink() {
+    let temp = tempfile::tempdir().unwrap();
+    let catalog = Catalog::new(temp.path());
+    let first = folder(&temp, "first");
+    let second = folder(&temp, "second");
+    let saved = catalog.add_folder(&first).unwrap().project;
+    fs::rename(&first, temp.path().join("moved")).unwrap();
+    std::os::unix::fs::symlink(second, first).unwrap();
+    assert_eq!(
+        catalog.open_recent(&saved.id).unwrap_err(),
+        WorkspaceError::Moved
+    );
+}

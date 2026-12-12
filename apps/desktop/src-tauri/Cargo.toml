@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 [features]
-studio-v2 = ["dep:codex-runtime"]
+studio-v2 = ["dep:codex-runtime", "dep:tauri-plugin-dialog", "dep:workspace-core"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -12,11 +12,13 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-single-instance = "2"
 tauri-plugin-notification = "=2.3.3"
+tauri-plugin-dialog = { version = "=2.8.4", optional = true }
 account-core = { path = "../../../crates/account-core" }
 codex-auth = { path = "../../../crates/codex-auth" }
 codex-runtime = { path = "../../../crates/codex-runtime", optional = true }
 profile-vault = { path = "../../../crates/profile-vault" }
 vscode-ipc = { path = "../../../crates/vscode-ipc" }
+workspace-core = { path = "../../../crates/workspace-core", optional = true }
 serde.workspace = true
 serde_json.workspace = true
 zeroize.workspace = true

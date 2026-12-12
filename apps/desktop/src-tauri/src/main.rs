@@ -14,6 +14,8 @@ struct App {
     monitor: monitor::Monitor,
     #[cfg(feature = "studio-v2")]
     studio_probe: std::sync::Mutex<()>,
+    #[cfg(feature = "studio-v2")]
+    studio_folder_picker: std::sync::Mutex<()>,
 }
 fn err(e: account_core::Error) -> String {
     e.to_string()
@@ -341,7 +343,10 @@ fn reset_state(app: tauri::State<App>) -> Result<(), String> {
     app.manager.reset_state().map_err(err)
 }
 fn main() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(feature = "studio-v2")]
+    let builder = builder.plugin(tauri_plugin_dialog::init());
+    builder
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_single_instance::init(|handle, _, _| {
             if let Some(w) = handle.get_webview_window("main") {
@@ -378,6 +383,8 @@ fn main() {
                 monitor: monitor::Monitor::new(&manager.root),
                 #[cfg(feature = "studio-v2")]
                 studio_probe: std::sync::Mutex::new(()),
+                #[cfg(feature = "studio-v2")]
+                studio_folder_picker: std::sync::Mutex::new(()),
             };
             let state = manager.state()?;
             let p = state
@@ -463,6 +470,12 @@ fn main() {
             snapshot,
             #[cfg(feature = "studio-v2")]
             studio::check_studio_runtime,
+            #[cfg(feature = "studio-v2")]
+            studio::choose_studio_project,
+            #[cfg(feature = "studio-v2")]
+            studio::list_studio_projects,
+            #[cfg(feature = "studio-v2")]
+            studio::open_studio_project,
             read_profile_usage,
             read_all_profile_usage,
             switch_profile,

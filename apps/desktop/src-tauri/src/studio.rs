@@ -1,5 +1,77 @@
 use crate::App;
 use tauri::Manager as _;
+use tauri_plugin_dialog::DialogExt;
+use workspace_core::{Catalog, OpenedProject, RecentProject, WorkspaceError};
+
+fn project_error(error: WorkspaceError) -> &'static str {
+    match error {
+        WorkspaceError::Folder => "folder",
+        WorkspaceError::Moved => "moved",
+        WorkspaceError::UnknownProject => "unknown",
+        WorkspaceError::Storage => "storage",
+        WorkspaceError::Schema => "schema",
+    }
+}
+
+#[tauri::command]
+pub(super) async fn choose_studio_project(
+    window: tauri::WebviewWindow,
+    language: String,
+) -> Result<Option<OpenedProject>, &'static str> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let app = window.state::<App>();
+        let _lock = app.studio_folder_picker.try_lock().map_err(|_| "busy")?;
+        let title = if language == "fa" {
+            "انتخاب پوشهٔ پروژه"
+        } else {
+            "Choose a project folder"
+        };
+        let folder = window
+            .app_handle()
+            .dialog()
+            .file()
+            .set_parent(&window)
+            .set_title(title)
+            .blocking_pick_folder();
+        let Some(folder) = folder else {
+            return Ok(None);
+        };
+        let path = folder.into_path().map_err(|_| "folder")?;
+        Catalog::new(&app.manager.root)
+            .add_folder(&path)
+            .map(Some)
+            .map_err(project_error)
+    })
+    .await
+    .map_err(|_| "storage")?
+}
+
+#[tauri::command]
+pub(super) async fn list_studio_projects(
+    handle: tauri::AppHandle,
+) -> Result<Vec<RecentProject>, &'static str> {
+    tauri::async_runtime::spawn_blocking(move || {
+        Catalog::new(&handle.state::<App>().manager.root)
+            .recent()
+            .map_err(project_error)
+    })
+    .await
+    .map_err(|_| "storage")?
+}
+
+#[tauri::command]
+pub(super) async fn open_studio_project(
+    handle: tauri::AppHandle,
+    id: String,
+) -> Result<OpenedProject, &'static str> {
+    tauri::async_runtime::spawn_blocking(move || {
+        Catalog::new(&handle.state::<App>().manager.root)
+            .open_recent(&id)
+            .map_err(project_error)
+    })
+    .await
+    .map_err(|_| "storage")?
+}
 
 #[tauri::command]
 pub(super) async fn check_studio_runtime(handle: tauri::AppHandle) -> Result<(), &'static str> {

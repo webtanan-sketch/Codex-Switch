@@ -1,0 +1,104 @@
+import {useEffect, useState} from "react";
+import {invoke} from "@tauri-apps/api/core";
+import type {OpenedStudioProject, RecentStudioProject} from "@codex-manager/shared-types";
+import type {Language} from "./i18n";
+
+const errors: Record<string, string> = {
+  busy: "پنجرهٔ انتخاب پوشه باز است.",
+  folder: "پوشهٔ محلی در دسترس نیست. یک پوشهٔ دیگر انتخاب کنید.",
+  moved: "مسیر پروژه تغییر کرده است. پوشه را دوباره انتخاب کنید.",
+  unknown: "پروژه در فهرست محلی پیدا نشد.",
+  schema: "فهرست پروژه‌ها با نسخهٔ جدیدتری از برنامه ساخته شده است.",
+  storage: "خواندن یا ذخیرهٔ فهرست پروژه‌ها انجام نشد.",
+};
+
+function projectError(error: unknown) {
+  const key = String(error);
+  return Object.hasOwn(errors, key) ? errors[key] : errors.storage;
+}
+
+export function StudioProjects({language, t}: {language: Language; t: (value: string) => string}) {
+  const [recent, setRecent] = useState<RecentStudioProject[]>([]);
+  const [opened, setOpened] = useState<OpenedStudioProject[]>([]);
+  const [activeId, setActiveId] = useState<string>();
+  const [busy, setBusy] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    void invoke<RecentStudioProject[]>("list_studio_projects").then(projects => {
+      if (active) setRecent(projects);
+    }).catch(problem => {
+      if (active) setError(projectError(problem));
+    }).finally(() => {
+      if (active) setBusy(false);
+    });
+    return () => { active = false; };
+  }, []);
+
+  async function openProject(choice: () => Promise<OpenedStudioProject | null>) {
+    setBusy(true);
+    setError("");
+    try {
+      const selected = await choice();
+      if (!selected) return;
+      const {id} = selected.project;
+      setRecent(projects => [selected.project, ...projects.filter(project => project.id !== id)].slice(0, 32));
+      setOpened(projects => projects.some(value => value.project.id === id)
+        ? projects.map(value => value.project.id === id ? selected : value)
+        : [...projects, selected]);
+      setActiveId(id);
+    } catch (problem) {
+      setError(projectError(problem));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const current = opened.find(value => value.project.id === activeId);
+
+  function closeProject() {
+    const remaining = opened.filter(value => value.project.id !== activeId);
+    setOpened(remaining);
+    setActiveId(remaining.at(-1)?.project.id);
+  }
+
+  return <section className="panel studio-projects" aria-labelledby="studio-project-title">
+    <div className="studio-project-heading">
+      <h2 id="studio-project-title">{t("پروژه‌ها")}</h2>
+      <button className="primary" type="button" disabled={busy} onClick={() => void openProject(
+        () => invoke<OpenedStudioProject | null>("choose_studio_project", {language}),
+      )}>{t("انتخاب پوشهٔ پروژه")}</button>
+    </div>
+    {opened.length > 0 && <div className="studio-project-tabs" role="group" aria-label={t("پروژه‌های باز")}>
+      {opened.map(({project}) => <button key={project.id} type="button" disabled={busy}
+        aria-pressed={project.id === activeId} title={project.path} onClick={() => setActiveId(project.id)}>
+        <bdi>{project.name}</bdi>
+      </button>)}
+      <button type="button" disabled={busy} onClick={closeProject}>{t("بستن پروژهٔ فعال")}</button>
+    </div>}
+    {current && <dl className="studio-project-detail">
+      <dt>{t("پوشهٔ فعال")}</dt><dd><bdi>{current.project.path}</bdi></dd>
+      {current.git ? <>
+        <dt>{t("ریشهٔ Git")}</dt><dd><bdi>{current.git.root}</bdi></dd>
+        {current.git.linked && <><dt>Git worktree</dt><dd>{t("فضای کاری پیوندشده")}</dd></>}
+        <dt>{t("شاخهٔ Git")}</dt><dd>{current.git.branch
+          ? <bdi>{current.git.branch}</bdi>
+          : t("اطلاعات شاخه در دسترس نیست.")}</dd>
+      </> : <><dt>Git</dt><dd>{t("مخزن Git پیدا نشد.")}</dd></>}
+      <dt>{t("مجوز اجرای فرمان")}</dt><dd>{t("داده نشده")}</dd>
+    </dl>}
+    <div role="status">{error && <p className="usage-error">{t(error)}</p>}</div>
+    <h3>{t("پروژه‌های اخیر")}</h3>
+    {recent.length > 0 ? <ul className="studio-project-list">
+      {recent.map(project => <li key={project.id}>
+        <button type="button" disabled={busy} onClick={() => void openProject(
+          () => invoke<OpenedStudioProject>("open_studio_project", {id: project.id}),
+        )}>
+          <strong><bdi>{project.name}</bdi></strong>
+          <small><bdi>{project.path}</bdi></small>
+        </button>
+      </li>)}
+    </ul> : !busy && !error && <p className="hint">{t("هنوز پروژه‌ای باز نشده است.")}</p>}
+  </section>;
+}

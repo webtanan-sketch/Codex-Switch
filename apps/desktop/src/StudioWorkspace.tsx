@@ -1,5 +1,7 @@
 import {useState} from "react";
 import {invoke} from "@tauri-apps/api/core";
+import {StudioProjects} from "./StudioProjects";
+import type {Language} from "./i18n";
 
 const resultMessages = {
   ready: "اتصال به Codex و خواندن فهرست نشست‌های آزمایشی تأیید شد.",
@@ -11,7 +13,7 @@ const resultMessages = {
   connection: "ارتباط با App Server برقرار نشد. مسیر و نسخهٔ Codex را بررسی کنید.",
 };
 
-export function StudioWorkspace({t}: {t: (value: string) => string}) {
+export function StudioWorkspace({language, t}: {language: Language; t: (value: string) => string}) {
   const [checking, setChecking] = useState(false);
   const [result, setResult] = useState("");
 
@@ -31,7 +33,9 @@ export function StudioWorkspace({t}: {t: (value: string) => string}) {
     }
   }
 
-  return <section className="panel" aria-labelledby="studio-runtime-title">
+  return <>
+  <StudioProjects language={language} t={t}/>
+  <section className="panel" aria-labelledby="studio-runtime-title">
     <h2 id="studio-runtime-title">{t("سازگاری Codex")}</h2>
     <p>{t("این بررسی App Server را در یک پوشهٔ موقت باز می‌کند و فهرست نشست‌های همان پوشه را می‌خواند.")}</p>
     <button className="primary" type="button" disabled={checking} onClick={() => void checkRuntime()}>
@@ -40,5 +44,6 @@ export function StudioWorkspace({t}: {t: (value: string) => string}) {
     <div role="status">
       {checking ? <p>{t("در حال بررسی اتصال…")}</p> : result && <p>{t(result)}</p>}
     </div>
-  </section>;
+  </section>
+  </>;
 }

@@ -1,0 +1,15 @@
+[package]
+name = "workspace-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+profile-vault = { path = "../profile-vault" }
+rusqlite = { version = "=0.40.2", default-features = false, features = ["bundled"] }
+serde.workspace = true
+thiserror.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

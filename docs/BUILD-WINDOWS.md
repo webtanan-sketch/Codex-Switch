@@ -22,9 +22,9 @@ The application is `target\release\codex-account-manager.exe`. Copy it to a trus
 
 ## Try the experimental Workspace
 
-From the V2 development branch, run `npm run desktop:dev -- --features studio-v2`. Open **Workspace** and select **Check Codex connection**. It starts the configured Codex CLI in a temporary private folder and checks the empty session catalog through its local App Server. The account manager remains available in the same build.
+From the V2 development branch, run `npm run desktop:dev -- --features studio-v2`. In **Workspace**, use **Choose a project folder** to open a local folder through the Windows picker. Open projects can be switched independently, and recent folders are stored locally under `%APPDATA%\CodexAccountManager\workspace`. **Check Codex connection** starts the configured CLI in a temporary private folder and checks its empty session catalog.
 
-در شاخهٔ توسعهٔ V2، دستور `npm run desktop:dev -- --features studio-v2` را اجرا کنید. در **فضای کاری**، دکمهٔ **بررسی اتصال Codex** را بزنید. نتیجهٔ بررسی فهرست نشست‌ها در همان صفحه نمایش داده می‌شود.
+در شاخهٔ توسعهٔ V2، دستور `npm run desktop:dev -- --features studio-v2` را اجرا کنید. در **فضای کاری**، با **انتخاب پوشهٔ پروژه** یک پوشهٔ محلی باز کنید. پروژه‌های باز در همان صفحه و پوشه‌های اخیر پس از اجرای دوبارهٔ برنامه هم در دسترس‌اند. دکمهٔ **بررسی اتصال Codex** نتیجهٔ آزمایش فهرست نشست‌ها را نشان می‌دهد.
 
 ## Build an installer and VS Code companion
 
