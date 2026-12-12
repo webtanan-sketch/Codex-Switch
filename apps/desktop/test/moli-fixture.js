@@ -39,6 +39,10 @@
       durationMs:exitCode === null ? null : 1250,redacted:exitCode !== null,truncated:false}];
     studioChat.snapshot.revision++;
   };
+  window.streamStudioMcp = (state, reauthenticationRequired = false) => {
+    studioChat.snapshot.mcpStartup = [{name:'fixture-mcp',environmentId:null,state,reauthenticationRequired}];
+    studioChat.snapshot.revision++;
+  };
   window.requestStudioApproval = id => {
     if (!studioChat.snapshot.reviewChanges || studioChat.snapshot.state !== 'running') throw Error('Review must be active');
     studioChat.snapshot.approval = {id,files:[{path:'docs/fixture.md',operation:'update',moveTo:null,diff:'-old\n+<b>safe</b>'}]};
@@ -135,6 +139,19 @@
         if (!projectScopes.has(`${projectId}/${profileId}`) || studioLogins.get(profileId) !== 'ready') throw 'account';
         return {skills:structuredClone(skills),skipped:0,discoveryErrors:0};
       }
+      if (command === 'inspect_studio_configuration') {
+        const {projectId,profileId} = args;
+        if (!projectScopes.has(`${projectId}/${profileId}`) || studioLogins.get(profileId) !== 'ready') throw 'account';
+        return {
+          model:'fixture-model',provider:'openai',configuredSandbox:'read-only',configuredApproval:'never',
+          hooksEnabled:false,
+          layers:{items:[{source:'project',active:false},{source:'user',active:true}],limited:false},
+          mcp:{items:[{name:'fixture-mcp',enabled:true,required:false,transport:'http',source:'user'}],limited:false},
+          requirements:{status:'ready',value:{managed:true,sandboxModes:['read-only'],approvalPolicies:['never'],allowLocal:null}},
+          hooks:{status:'unsupported'},windowsSandbox:{status:'ready',value:'updateRequired'},
+          sources:[{scope:'project',instructions:'TEAM_GUIDE.md',rules:{items:['workspace.rules'],limited:false},readable:true}],
+        };
+      }
       if (command === 'start_studio_chat') {
         const {projectId,profileId,prompt,threadId,options: {attachmentIds,shareExternal,reviewChanges,skillIds,shareExternalSkills}} = args;
         if (!projectScopes.has(`${projectId}/${profileId}`) || studioLogins.get(profileId) !== 'ready') throw 'account';
@@ -147,7 +164,7 @@
         if (!shareExternalSkills && chosen.some(skill=>skill.external)) throw 'skill-consent';
         const snapshot = {id:String((studioChat ? Number(studioChat.snapshot.id) : 0) + 1),revision:1,prompt,threadId,turnId:null,
           model:null,messages:[],attachmentNames:selected.map(file=>file.name),truncated:false,state:'starting',problem:null,
-          approval:null,reviewChanges,commands:[],commandsLimited:false,skillNames:chosen.map(skill=>skill.name)};
+          approval:null,reviewChanges,commands:[],commandsLimited:false,skillNames:chosen.map(skill=>skill.name),mcpStartup:[]};
         studioChat = {projectId,profileId,snapshot,draft,attachmentIds};
         return structuredClone(snapshot);
       }

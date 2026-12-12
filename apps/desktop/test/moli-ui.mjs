@@ -209,6 +209,16 @@ try {
   await evaluate("window.completeStudioLogin('b',true)");
   await click('Check sign-in status', studioScope);
   await waitFor(`${studioScope}.textContent.includes('ready to read')`);
+  assert.equal(await evaluate("window.testCalls.some(call=>call.command==='inspect_studio_configuration')"),false);
+  await click('Codex compatibility', studioScope);
+  await waitFor("document.querySelector('.studio-compat-summary')?.textContent.includes('Update required')");
+  await evaluate("document.querySelectorAll('.studio-compatibility summary').forEach(item=>item.click())");
+  await waitFor("[...document.querySelectorAll('.studio-compatibility details')].every(item=>item.open)");
+  assert.equal(await evaluate("document.querySelector('.studio-compatibility').textContent.includes('Project · Disabled')"),true);
+  assert.equal(await evaluate("document.querySelector('.studio-compatibility').textContent.includes('TEAM_GUIDE.md') && document.querySelector('.studio-compatibility').textContent.includes('fixture-mcp')"),true);
+  assert.deepEqual(await evaluate("window.testCalls.find(call=>call.command==='inspect_studio_configuration').args"), {projectId:'project-a',profileId:'b'});
+  await click('Codex compatibility', studioScope);
+  console.log('PASS: explicit scope-bound configuration report, policy provenance, Rules, and unconfigured sandbox status');
   await click('Read project sessions', studioScope);
   await waitFor(`${studioScope}.querySelector('.studio-session-list')?.textContent.includes('Saved project discussion')`);
   assert.deepEqual(await evaluate("window.testCalls.find(call=>call.command==='list_studio_threads').args"), {projectId:'project-a',profileId:'b'});
@@ -248,6 +258,8 @@ try {
   console.log('PASS: picker, clipboard, file drop, preview, removal, draft restoration and explicit attachment consent');
   await evaluate("window.streamStudioChat('پاسخ Codex <b>safe</b>')");
   await waitFor("document.querySelector('.studio-chat-transcript')?.textContent.includes('پاسخ Codex <b>safe</b>')");
+  await evaluate("window.streamStudioMcp('failed',true)");
+  await waitFor("document.querySelector('.studio-mcp-startup')?.textContent.includes('MCP sign-in required')");
   await evaluate("window.streamStudioCommand('inProgress','live <b>safe</b>')");
   await waitFor("document.querySelector('.studio-commands summary')?.textContent.includes('Running')");
   await evaluate("document.querySelector('.studio-commands summary').click()");
@@ -319,6 +331,7 @@ try {
   await selectStudioAccount('a');
   await waitFor(`${studioScope}.textContent.includes('Authorize this account')`);
   assert.equal(await evaluate(`${studioScope}.querySelector('.studio-session-list')===null`), true);
+  assert.equal(await evaluate(`${studioScope}.querySelector('.studio-compatibility')===null`), true);
   assert.equal(await evaluate("window.testCalls.some(call=>call.command==='switch_profile')"), false);
   console.log('PASS: explicit account consent, mismatched sign-in, and scope isolation in Workspace');
   assert.equal(await evaluate("window.testCalls.some(call=>call.command==='check_studio_runtime')"),false);

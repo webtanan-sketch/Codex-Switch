@@ -2,10 +2,11 @@ use crate::{
     app_server_command,
     approval::Reviews,
     command_output::{CommandUpdate, Commands},
+    compatibility::{mcp_startup, MCP_STARTUP_LIMIT},
     history::{valid_id, verify_thread},
     initialize, run_server, same_project, scoped_home, skills,
     transport::{Frame, Transport},
-    ApprovalPrompt, CommandActivity, ProbeError, ReviewDecision, SkillOptions, TIMEOUT,
+    ApprovalPrompt, CommandActivity, McpStartup, ProbeError, ReviewDecision, SkillOptions, TIMEOUT,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -51,6 +52,7 @@ pub enum TextEvent {
     Command(CommandActivity),
     CommandLimit,
     Skills(Vec<String>),
+    McpStartup(McpStartup),
 }
 
 pub struct TurnControl<'a> {
@@ -155,6 +157,8 @@ struct ThreadStart {
     approval_policy: String,
     approvals_reviewer: Option<String>,
     sandbox: Sandbox,
+    #[serde(skip)]
+    mcp_startup: Vec<McpStartup>,
 }
 
 #[derive(Deserialize)]
@@ -262,6 +266,9 @@ pub fn run_text_turn<'a, 'b>(
             id: thread.thread.id.clone(),
             model: thread.model,
         })?;
+        for update in thread.mcp_startup {
+            event(TextEvent::McpStartup(update))?;
+        }
         if stop.load(Ordering::Relaxed) {
             return Ok(TextTurnOutcome::Interrupted);
         }
@@ -301,7 +308,27 @@ fn open_thread(
         params["ephemeral"] = json!(false);
         "thread/start"
     };
-    let result: ThreadStart = transport.request(method, params, TIMEOUT)?;
+    let mut updates: Vec<(String, McpStartup)> = Vec::new();
+    let mut result: ThreadStart =
+        transport.request_observing(method, params, TIMEOUT, |method, params| {
+            if method != "mcpServer/startupStatus/updated" {
+                return;
+            }
+            let Some((thread, update)) = mcp_startup(params) else {
+                return;
+            };
+            if thread_id.is_some_and(|expected| expected != thread) {
+                return;
+            }
+            if let Some((_, previous)) = updates
+                .iter_mut()
+                .find(|(id, previous)| id == thread && previous.same_registration(&update))
+            {
+                *previous = update;
+            } else if updates.len() < MCP_STARTUP_LIMIT {
+                updates.push((thread.to_owned(), update));
+            }
+        })?;
     if !valid_id(&result.thread.id)
         || thread_id.is_some_and(|expected| result.thread.id != expected)
         || !same_project(&result.thread.cwd, project)
@@ -316,6 +343,11 @@ fn open_thread(
         || result.sandbox.network_access
     {
         return Err(ProbeError::Policy);
+    }
+    for (thread, update) in updates {
+        if thread == result.thread.id {
+            update.record(&mut result.mcp_startup);
+        }
     }
     Ok(result)
 }
@@ -500,6 +532,14 @@ fn notification(
     commands: &mut Commands<'_>,
     event: &mut impl FnMut(TextEvent) -> Result<(), ProbeError>,
 ) -> Result<Option<TextTurnOutcome>, ProbeError> {
+    if method == "mcpServer/startupStatus/updated" {
+        if let Some((_, update)) =
+            mcp_startup(&params).filter(|(native_thread, _)| *native_thread == thread)
+        {
+            event(TextEvent::McpStartup(update))?;
+        }
+        return Ok(None);
+    }
     let command_event = match method {
         "item/commandExecution/outputDelta" => {
             observe_item(thread, observed_turn, &params)?;
@@ -632,6 +672,34 @@ mod tests {
         json!({"method":"turn/completed","params":{"threadId":"fixture-thread","turn":{
             "id":"fixture-turn","status":status,"error":error
         }}})
+    }
+
+    #[test]
+    fn preserves_early_mcp_updates_only_for_the_acknowledged_thread() {
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path().canonicalize().unwrap();
+        let status = |thread: &str, name: &str, state: &str| {
+            json!({"method":"mcpServer/startupStatus/updated","params":{"threadId":thread,
+                "name":name,"status":state,"error":"synthetic private detail"}})
+        };
+        let mut input = Vec::new();
+        let mut transport = frames(
+            &mut input,
+            &[
+                status("foreign-thread", "foreign", "failed"),
+                status("fixture-thread", "configured-mcp", "starting"),
+                status("fixture-thread", "configured-mcp", "ready"),
+                json!({"id":1,"result":{"thread":{"id":"fixture-thread","cwd":root},"cwd":root,
+                "model":"fixture","modelProvider":"openai","approvalPolicy":"never","sandbox":{"type":"readOnly"}}}),
+            ],
+        );
+        let opened = open_thread(&mut transport, &root, None, "never").unwrap();
+        assert_eq!(opened.mcp_startup.len(), 1);
+        assert_eq!(opened.mcp_startup[0].name, "configured-mcp");
+        assert_eq!(opened.mcp_startup[0].state, crate::McpStartupState::Ready);
+        assert!(!serde_json::to_string(&opened.mcp_startup)
+            .unwrap()
+            .contains("synthetic private detail"));
     }
 
     #[test]

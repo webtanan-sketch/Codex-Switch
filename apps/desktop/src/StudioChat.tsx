@@ -1,6 +1,6 @@
 import {useEffect, useRef, useState} from "react";
 import {invoke} from "@tauri-apps/api/core";
-import type {StudioChatSnapshot, StudioCommandActivity, StudioSubmissionOptions, StudioThreadHistory} from "@codex-manager/shared-types";
+import type {StudioChatSnapshot, StudioCommandActivity, StudioMcpStartup, StudioSubmissionOptions, StudioThreadHistory} from "@codex-manager/shared-types";
 import {StudioDraftComposer, studioDraftError} from "./StudioDraftComposer";
 
 const operations = {add: "افزودن", update: "ویرایش", delete: "حذف"};
@@ -11,6 +11,12 @@ const commandStates: Record<StudioCommandActivity["state"], string> = {
   declined: "درخواست اجرا رد شد",
   interrupted: "اجرا متوقف شد",
   unavailable: "نتیجهٔ اجرا در دسترس نیست",
+};
+const mcpStates: Record<StudioMcpStartup["state"], string> = {
+  starting: "در حال راه‌اندازی",
+  ready: "آماده",
+  failed: "راه‌اندازی ناموفق",
+  cancelled: "راه‌اندازی لغو شد",
 };
 
 const states: Record<StudioChatSnapshot["state"], string> = {
@@ -49,8 +55,9 @@ function problemText(error: unknown) {
   return studioDraftError(error) ?? (Object.hasOwn(problems, code) ? problems[code] : problems.connection);
 }
 
-export function StudioChat({projectId, profileId, selectedThread, onBusyChange, onRenew, t}: {
+export function StudioChat({projectId, profileId, selectedThread, disabled, onBusyChange, onRenew, t}: {
   projectId: string; profileId: string; selectedThread: string | null | undefined;
+  disabled: boolean;
   onBusyChange: (busy: boolean) => void; onRenew: () => void; t: (message: string) => string;
 }) {
   const [snapshot, setSnapshot] = useState<StudioChatSnapshot>();
@@ -117,7 +124,7 @@ export function StudioChat({projectId, profileId, selectedThread, onBusyChange, 
   }, [initializing, running, projectId, profileId, selectedThread]);
 
   async function send(prompt: string, options: StudioSubmissionOptions) {
-    if (busy || historyBusy || running) return;
+    if (disabled || busy || historyBusy || running) return;
     setBusy(true);
     setError("");
     try {
@@ -194,6 +201,14 @@ export function StudioChat({projectId, profileId, selectedThread, onBusyChange, 
           {snapshot.skillNames.map(name => <li key={name}><bdi dir="ltr">${name}</bdi></li>)}
         </ul>}
       </article>
+      {snapshot.mcpStartup.length > 0 && <details className="studio-mcp-startup">
+        <summary>{t("راه‌اندازی MCP در این پیام")}</summary>
+        <ul>{snapshot.mcpStartup.map(server => <li key={JSON.stringify([server.environmentId, server.name])}>
+          <bdi dir="ltr">{server.name}</bdi>
+          {server.environmentId && <> · <bdi dir="ltr">{server.environmentId}</bdi></>}
+          <> · {t(server.reauthenticationRequired ? "ورود دوباره برای MCP لازم است" : mcpStates[server.state])}</>
+        </li>)}</ul>
+      </details>}
       {(snapshot.commands.length > 0 || snapshot.commandsLimited) && <section className="studio-commands" aria-labelledby="studio-commands-title">
         <h4 id="studio-commands-title">{t("فرمان‌های Codex")}</h4>
         {snapshot.commands.map(command => <details key={command.id}>
@@ -242,7 +257,7 @@ export function StudioChat({projectId, profileId, selectedThread, onBusyChange, 
     {running ? <button ref={stopButton} type="button" disabled={busy || snapshot.state === "stopping"} onClick={() => void stop()}>
       {t("توقف پاسخ")}
     </button> : !initializing && <StudioDraftComposer key={threadId ?? "new"}
-      projectId={projectId} profileId={profileId} threadId={threadId} disabled={busy || historyBusy}
+      projectId={projectId} profileId={profileId} threadId={threadId} disabled={disabled || busy || historyBusy}
       onBusyChange={setComposerBusy} onSend={send} renew={snapshot?.state === "sign-in-required" ? onRenew : undefined} t={t}/>}
   </section>;
 }

@@ -290,6 +290,23 @@ pub(super) async fn list_studio_skills(
     .map_err(|_| "connection")?
 }
 
+#[tauri::command]
+pub(super) async fn inspect_studio_configuration(
+    handle: tauri::AppHandle,
+    project_id: String,
+    profile_id: String,
+) -> Result<codex_runtime::ConfigurationReport, &'static str> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let app = handle.state::<App>();
+        read_scoped(&app, &project_id, &profile_id, |_, scope, exe| {
+            codex_runtime::inspect_project_configuration(exe, &scope.home, &scope.project_folder)
+                .map_err(runtime_error)
+        })
+    })
+    .await
+    .map_err(|_| "connection")?
+}
+
 fn read_scoped<T>(
     app: &App,
     project_id: &str,

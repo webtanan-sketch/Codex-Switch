@@ -210,6 +210,14 @@ footer > span:last-child { margin-inline-start: auto; }
 .studio-session-scope h3 { margin-block-start: 0; }
 .studio-account-select { display: grid; gap: 6px; max-inline-size: 24rem; }
 .studio-account-select select { inline-size: 100%; }
+.studio-compatibility { margin-block: 10px; }
+.studio-compatibility details, .studio-mcp-startup { border: 1px solid var(--line); border-radius: 7px; padding: 8px 10px; margin-block: 5px; overflow-wrap: anywhere; }
+.studio-compatibility summary, .studio-mcp-startup summary { cursor: pointer; }
+.studio-compat-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 6px; margin-block: 8px; }
+.studio-compat-summary > div { background: #111b1b; border-radius: 6px; padding: 6px 8px; min-inline-size: 0; overflow-wrap: anywhere; }
+.studio-compat-summary dt { color: var(--muted); font-size: .86rem; }
+.studio-compat-summary dd { margin-inline-start: 0; }
+.studio-compatibility h4 { margin-block: 8px 4px; }
 .studio-session-list { padding-inline-start: 1.4rem; overflow-wrap: anywhere; }
 .studio-session-list button[aria-pressed="true"] { border-color: var(--accent); }
 .studio-history { margin-block-end: 10px; }

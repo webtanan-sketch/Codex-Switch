@@ -7,8 +7,9 @@ use crate::{
     App,
 };
 use codex_runtime::{
-    run_text_turn, ApprovalPrompt, CommandActivity, ProbeError, ReviewDecision, SkillOptions,
-    TextEvent, TextTurnOutcome, TurnAttachment, TurnControl, TurnInput, MAX_PROMPT_BYTES,
+    run_text_turn, ApprovalPrompt, CommandActivity, McpStartup, ProbeError, ReviewDecision,
+    SkillOptions, TextEvent, TextTurnOutcome, TurnAttachment, TurnControl, TurnInput,
+    MAX_PROMPT_BYTES,
 };
 use serde::{Deserialize, Serialize};
 use std::sync::{
@@ -38,6 +39,7 @@ pub(super) struct ChatSnapshot {
     prompt: String,
     attachment_names: Vec<String>,
     skill_names: Vec<String>,
+    mcp_startup: Vec<McpStartup>,
     model: Option<String>,
     messages: Vec<Message>,
     commands: Vec<CommandActivity>,
@@ -199,6 +201,7 @@ pub(super) async fn start_studio_chat(
                 .collect(),
             model: None,
             skill_names: Vec::new(),
+            mcp_startup: Vec::new(),
             messages: Vec::new(),
             commands: Vec::new(),
             commands_limited: false,
@@ -306,6 +309,9 @@ pub(super) async fn start_studio_chat(
                             }
                             TextEvent::CommandLimit => snapshot.commands_limited = true,
                             TextEvent::Skills(names) => snapshot.skill_names = names,
+                            TextEvent::McpStartup(update) => {
+                                update.record(&mut snapshot.mcp_startup)
+                            }
                         }
                         snapshot.revision = snapshot.revision.saturating_add(1);
                         Ok(())

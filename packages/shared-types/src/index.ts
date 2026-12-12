@@ -47,6 +47,36 @@ export interface StudioCommandActivity {
   truncated: boolean;
 }
 
+export interface StudioMcpStartup {
+  name: string;
+  environmentId: string | null;
+  state: "starting" | "ready" | "failed" | "cancelled";
+  reauthenticationRequired: boolean;
+}
+
+export type StudioConfigSource = "packagedDefaults" | "mdm" | "system" | "enterpriseManaged" | "user" | "project" |
+  "sessionFlags" | "legacyManagedConfigTomlFromFile" | "legacyManagedConfigTomlFromMdm" | "unknown";
+export type StudioSandboxMode = "read-only" | "workspace-write" | "danger-full-access";
+export type StudioApprovalPolicy = "never" | "on-request" | "untrusted" | "on-failure" | "granular";
+type StudioInspection<T> = {status: "ready"; value: T} | {status: "unsupported" | "unavailable"};
+type StudioInventory<T> = {items: T[]; limited: boolean};
+
+export interface StudioConfigurationReport {
+  model: string | null;
+  provider: string | null;
+  configuredSandbox: StudioSandboxMode | null;
+  configuredApproval: StudioApprovalPolicy | null;
+  hooksEnabled: boolean | null;
+  layers: StudioInventory<{source: StudioConfigSource; active: boolean}>;
+  mcp: StudioInventory<{name: string; enabled: boolean; required: boolean;
+    transport: "stdio" | "http" | "unknown"; source: StudioConfigSource | null}>;
+  requirements: StudioInspection<{managed: boolean; sandboxModes: StudioSandboxMode[] | null;
+    approvalPolicies: StudioApprovalPolicy[] | null; allowLocal: boolean | null}>;
+  hooks: StudioInspection<{enabled: number; disabled: number; errors: number; warnings: number}>;
+  windowsSandbox: StudioInspection<"ready" | "notConfigured" | "updateRequired" | "unknown">;
+  sources: {scope: "studio" | "project"; instructions: string | null; rules: StudioInventory<string>; readable: boolean}[];
+}
+
 export interface StudioSkill {
   id: string;
   name: string;
@@ -80,6 +110,7 @@ export interface StudioChatSnapshot {
   prompt: string;
   attachmentNames: string[];
   skillNames: string[];
+  mcpStartup: StudioMcpStartup[];
   model: string | null;
   messages: {id: string; text: string}[];
   commands: StudioCommandActivity[];

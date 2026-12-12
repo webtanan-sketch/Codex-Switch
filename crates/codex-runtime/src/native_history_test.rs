@@ -391,6 +391,59 @@ fn official_skill_inventory_and_explicit_invocation() {
 
 #[test]
 #[ignore = "requires a native executable via CODEX_STUDIO_TEST_EXE"]
+fn official_chat_reports_unavailable_configured_mcp() {
+    let exe = PathBuf::from(std::env::var_os("CODEX_STUDIO_TEST_EXE").unwrap());
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().join("studio-home");
+    let project = temp.path().join("پروژهٔ ابزار");
+    fs::create_dir(&project).unwrap();
+    let project = project.canonicalize().unwrap();
+    let model = mock_model(&home, None);
+    let silent = TcpListener::bind("127.0.0.1:0").unwrap();
+    silent.set_nonblocking(true).unwrap();
+    let config_file = home.join("config.toml");
+    let mut config = fs::read_to_string(&config_file).unwrap();
+    config.push_str(&format!(
+        "\n[mcp_servers.fixture-unavailable]\nurl = \"http://{}/mcp\"\nstartup_timeout_sec = 1\n",
+        silent.local_addr().unwrap()
+    ));
+    fs::write(config_file, config).unwrap();
+
+    let mut updates = Vec::new();
+    let result = with_watchdog(|stop| {
+        run_text_turn(
+            &exe,
+            &home,
+            &project,
+            None,
+            "Reply to this local synthetic fixture.",
+            stop,
+            |event| {
+                if let TextEvent::McpStartup(update) = event {
+                    updates.push(update);
+                }
+                Ok(())
+            },
+        )
+    });
+    let requests = model.finish();
+    assert_eq!(result.unwrap(), TextTurnOutcome::Completed);
+    assert_eq!(requests.len(), 1);
+    assert!(
+        silent.accept().is_ok(),
+        "an active conversation must discover its configured MCP server"
+    );
+    assert!(
+        updates
+            .iter()
+            .any(|update| update.name == "fixture-unavailable"
+                && update.state == crate::McpStartupState::Failed),
+        "missing scoped failure: {updates:?}"
+    );
+}
+
+#[test]
+#[ignore = "requires a native executable via CODEX_STUDIO_TEST_EXE"]
 fn official_file_approval_writes_only_after_accepting() {
     let exe = PathBuf::from(std::env::var_os("CODEX_STUDIO_TEST_EXE").unwrap());
     for (name, decision) in [

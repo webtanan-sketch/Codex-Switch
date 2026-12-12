@@ -3,6 +3,7 @@
 mod approval;
 mod chat;
 mod command_output;
+mod compatibility;
 mod history;
 mod skills;
 mod transport;
@@ -12,6 +13,9 @@ pub use chat::{
     MAX_PROMPT_BYTES,
 };
 pub use command_output::{CommandActivity, CommandState};
+pub use compatibility::{
+    inspect_project_configuration, ConfigurationReport, McpStartup, McpStartupState,
+};
 pub use history::{read_project_history, ThreadHistory};
 pub use skills::{list_project_skills, ProjectSkills, SkillOptions, SkillSummary};
 

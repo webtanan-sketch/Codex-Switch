@@ -511,6 +511,8 @@ fn main() {
             #[cfg(feature = "studio-v2")]
             studio_scope::list_studio_skills,
             #[cfg(feature = "studio-v2")]
+            studio_scope::inspect_studio_configuration,
+            #[cfg(feature = "studio-v2")]
             studio_chat::start_studio_chat,
             #[cfg(feature = "studio-v2")]
             studio_chat::read_studio_chat,

@@ -63,6 +63,16 @@ impl<W: Write> Transport<W> {
         params: Value,
         timeout: Duration,
     ) -> Result<T, ProbeError> {
+        self.request_observing(method, params, timeout, |_, _| ())
+    }
+
+    pub(super) fn request_observing<T: DeserializeOwned>(
+        &mut self,
+        method: &str,
+        params: Value,
+        timeout: Duration,
+        mut notify: impl FnMut(&str, &Value),
+    ) -> Result<T, ProbeError> {
         let id = self.dispatch(method, params)?;
         let deadline = Instant::now() + timeout;
         loop {
@@ -80,7 +90,7 @@ impl<W: Write> Transport<W> {
                         ProbeError::Rejected
                     });
                 }
-                Frame::Notification { .. } => (),
+                Frame::Notification { method, params } => notify(&method, &params),
                 Frame::ServerRequest { .. } => return Err(ProbeError::ServerRequest),
                 _ => return Err(ProbeError::Protocol),
             }
