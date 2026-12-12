@@ -1,4 +1,4 @@
-// Run against a local preview and an isolated `moli serve --layout` instance
+// Run against a local preview and an isolated `moli serve --lazy` instance
 // started with --document-start-script-file test/moli-fixture.js.
 import assert from 'node:assert/strict';
 import {mkdir, readFile, writeFile} from 'node:fs/promises';
@@ -250,6 +250,7 @@ try {
   await evaluate(`${studioScope}.querySelector('.studio-native-history summary').click()`);
   await click('Read Codex chats', studioScope);
   await waitFor(`${studioScope}.querySelector('.studio-native-history .studio-session-list')?.textContent.includes('Codex app discussion')`);
+  assert.equal(await evaluate(`${studioScope}.querySelector('.studio-native-history').textContent.includes('Older chats or chats without this ID may still appear.')`),true);
   assert.deepEqual(await evaluate("window.testCalls.find(call=>call.command==='list_codex_threads').args"),
     {projectId:'project-a',profileId:'b',cursor:null,searchTerm:null});
   await click('Codex app discussion', `${studioScope}.querySelector('.studio-native-history')`);
@@ -274,6 +275,11 @@ try {
   await evaluate(`(()=>{const select=[...document.querySelectorAll('select')].find(item=>[...item.options].some(option=>option.value==='fa')&&[...item.options].some(option=>option.value==='en'));if(!select)throw new Error('Language selector not found');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,'fa');select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
   await waitFor("document.documentElement.lang==='fa'&&document.documentElement.dir==='rtl'");
   assert.equal(await evaluate("document.querySelector('.studio-conversation-nav button[aria-current=page]')?.getAttribute('aria-label')?.startsWith('گفت‌وگوی Studio: ')"),true);
+  await evaluate(`(()=>{const button=[...document.querySelectorAll('.studio-conversation-nav button')].find(item=>item.getAttribute('aria-label')?.endsWith('Codex app discussion'));if(!button)throw new Error('Codex history tab not found');button.click();})()`);
+  await waitFor(`${studioScope}.querySelector('.studio-native-history .studio-chat-transcript')?.textContent.includes('Saved Codex answer')`);
+  assert.equal(await evaluate(`${studioScope}.querySelector('.studio-native-history').textContent.includes('چت‌های قدیمی یا بدون این شناسه نیز ممکن است نمایش داده شوند.')`),true);
+  await evaluate(`(()=>{const button=[...document.querySelectorAll('.studio-conversation-nav button')].find(item=>item.getAttribute('aria-label')?.startsWith('گفت‌وگوی Studio: '));if(!button)throw new Error('Studio conversation tab not found');button.click();})()`);
+  await waitFor(`${studioScope}.querySelector('.studio-chat #studio-prompt')!==null`);
   await evaluate(`(()=>{const select=[...document.querySelectorAll('select')].find(item=>[...item.options].some(option=>option.value==='fa')&&[...item.options].some(option=>option.value==='en'));Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,'en');select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
   await waitFor("document.documentElement.lang==='en'&&document.documentElement.dir==='ltr'");
   assert.equal(await evaluate("document.querySelector('.studio-conversation-nav button[aria-current=page]')?.getAttribute('aria-label')?.startsWith('Studio conversation: ')"),true);

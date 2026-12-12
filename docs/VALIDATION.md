@@ -25,6 +25,14 @@ Recorded on `feat/v2-codex-runtime`, commit `048f9ca` (`feat(studio): browse loc
 - `npm run typecheck`, `npm run test` (4 desktop + 4 companion tests), and `npm run build` passed using the actual Node.js `npm.cmd` executable. An earlier bare `npm` invocation resolved to an empty `System32` command and was discarded as invalid evidence.
 - Rust and Windows packaging remain blocked by missing MSVC `link.exe`; `cargo check` and `cargo test -p codex-runtime --lib` stop while compiling dependencies. No real account history was queried, and no EXE, installer, VSIX, or checksum manifest was produced.
 
+## V2 Codex history ownership notice — 2026-12-12
+
+- The global npm CLI reports `codex-cli 0.174.0`; the CLI bundled with the installed VS Code extension reports `codex-cli 0.176.0-alpha.10`. `codex app-server generate-json-schema` from both binaries produced `ThreadListParams` schemas containing `currentAccountOnly` and `includedThreadIds`.
+- The latest stable upstream release checked was Codex 0.177.3; its App Server README states that `currentAccountOnly` filters using recorded creator IDs, while threads created before that metadata existed or without creator IDs remain visible across account switches. API-key sessions can see all local history. Thus, list visibility plus `includedThreadIds` verifies that the App Server can find a thread, not which account created it. [Codex 0.177.3 App Server guide](https://github.com/openai/codex/blob/rust-v0.177.3/codex-rs/app-server/README.md#local-history-by-account)
+- Updated the Workspace warning and Persian/English history guides to explain this legacy-ownership limitation. Native Codex history remains read-only and Studio does not treat the filter as proof of account ownership.
+- `npm run typecheck`, `npm test` (4 tests), `npm run build`, and the Moli 1.1.30 `--lazy` UI suite (23 scenarios) passed. The UI checks assert the account-ownership warning in both Persian and English and switch between two native history tabs and a Studio conversation.
+- This change did not exercise a live account, resume native threads, run Rust tests, or package Windows artifacts. Those gates remain open.
+
 ## Local Windows update 0.1.8
 
 - The official Codex 0.174.0 CLI renewed a synthetic file-backed session and saved the replacement credentials against a loopback test service. Separate quota checks for two synthetic accounts used only access tokens and made no refresh requests. The same quota checks handled expired access without a network request and classified an explicit unsupported-region response. [Codex 0.174.0](https://github.com/openai/codex/releases/tag/rust-v0.174.0)
