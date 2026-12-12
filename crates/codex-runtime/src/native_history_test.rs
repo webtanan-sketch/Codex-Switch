@@ -10,6 +10,12 @@ use std::{
 const QUESTION: &str = "پیام آزمایشی";
 const ANSWER: &str = "پاسخ آزمایشی";
 const FOLLOW_UP: &str = "پرسش دوم";
+const FILE_TEXT: &str = "selected document fixture";
+const PNG: &[u8] = &[
+    137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 2, 0,
+    0, 0, 144, 119, 83, 222, 0, 0, 0, 15, 73, 68, 65, 84, 120, 1, 1, 4, 0, 251, 255, 0, 25, 149,
+    127, 1, 248, 1, 46, 23, 142, 11, 90, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
+];
 
 fn canned_response(mut stream: TcpStream, number: usize) -> io::Result<Option<Value>> {
     stream.set_read_timeout(Some(Duration::from_secs(3)))?;
@@ -80,7 +86,7 @@ fn run_fixture_turn(
     home: &Path,
     project: &Path,
     thread_id: Option<&str>,
-    text: &str,
+    input: TurnInput<'_>,
 ) -> String {
     let mut saved_thread = None;
     let (done, deadline) = mpsc::channel::<()>();
@@ -91,7 +97,7 @@ fn run_fixture_turn(
             watchdog.store(true, Ordering::Relaxed);
         }
     });
-    let result = run_text_turn(exe, home, project, thread_id, text, &stop, |event| {
+    let result = run_text_turn(exe, home, project, thread_id, input, &stop, |event| {
         if let TextEvent::Thread { id, .. } = event {
             saved_thread = Some(id);
         }
@@ -164,12 +170,33 @@ fn official_history_and_resume_against_a_local_responses_fixture() {
         Ok(())
     });
 
-    let id = run_fixture_turn(&exe, &home, &project, None, QUESTION);
+    let image = temp.path().join("تصویر پیوست.png");
+    fs::write(&image, PNG).unwrap();
+    let attachments = [
+        TurnAttachment::Text {
+            name: "notes.txt",
+            content: FILE_TEXT,
+        },
+        TurnAttachment::Image(&image),
+    ];
+    let id = run_fixture_turn(
+        &exe,
+        &home,
+        &project,
+        None,
+        TurnInput {
+            prompt: QUESTION,
+            attachments: &attachments,
+        },
+    );
+    fs::remove_file(&image).unwrap();
     let history = crate::read_project_history(&exe, &home, &project, &id, None).unwrap();
     let data = serde_json::to_value(history).unwrap();
     let messages = data["messages"].as_array().unwrap();
     assert!(
-        messages.iter().any(|message| message["text"] == QUESTION),
+        messages.iter().any(|message| message["text"]
+            .as_str()
+            .is_some_and(|text| text.contains(QUESTION))),
         "missing persisted user message"
     );
     assert!(
@@ -181,19 +208,39 @@ fn official_history_and_resume_against_a_local_responses_fixture() {
         ProbeError::Scope
     );
     assert_eq!(
-        run_fixture_turn(&exe, &home, &project, Some(&id), FOLLOW_UP),
+        run_fixture_turn(&exe, &home, &project, Some(&id), FOLLOW_UP.into()),
         id
     );
     finish.send(()).unwrap();
     server.join().unwrap().unwrap();
 
-    let request_text: Vec<String> = captured
-        .try_iter()
-        .map(|request| request.to_string())
-        .collect();
+    let requests: Vec<Value> = captured.try_iter().collect();
+    let request_text: Vec<String> = requests.iter().map(Value::to_string).collect();
     assert_eq!(request_text.len(), 2);
     assert!(request_text[0].contains(QUESTION));
-    for retained in [QUESTION, ANSWER, FOLLOW_UP] {
+    assert!(request_text[0].contains(FILE_TEXT));
+    for request in &requests {
+        assert!(
+            request["input"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|message| {
+                    message["content"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .any(|part| {
+                            part["type"] == "input_image"
+                                && part["image_url"]
+                                    .as_str()
+                                    .is_some_and(|url| url.starts_with("data:image/"))
+                        })
+                }),
+            "native context is missing the selected image"
+        );
+    }
+    for retained in [QUESTION, ANSWER, FOLLOW_UP, FILE_TEXT] {
         assert!(
             request_text[1].contains(retained),
             "resumed model context is missing fixture text"

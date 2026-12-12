@@ -9,6 +9,11 @@ pub(super) fn project_error(error: WorkspaceError) -> &'static str {
         WorkspaceError::Moved => "moved",
         WorkspaceError::UnknownProject => "unknown",
         WorkspaceError::InvalidProfile => "profile",
+        WorkspaceError::AttachmentFormat => "attachment-format",
+        WorkspaceError::AttachmentLimit => "attachment-limit",
+        WorkspaceError::AttachmentPath => "attachment-path",
+        WorkspaceError::AttachmentConsent => "attachment-consent",
+        WorkspaceError::DraftConflict => "draft-conflict",
         WorkspaceError::Storage => "storage",
         WorkspaceError::Schema => "schema",
     }

@@ -12,12 +12,27 @@ export interface StudioThreadHistory {
   messages: {id: string; turnId: string; role: "user" | "assistant"; text: string; truncated: boolean}[];
   nextCursor: string | null;
 }
+export interface StudioDraftTarget { projectId: string; profileId: string; threadId: string | null }
+export interface StudioDraftAttachment {
+  id: string;
+  name: string;
+  kind: "image" | "text";
+  external: boolean;
+  size: number;
+  preview: string;
+}
+export interface StudioDraft {
+  prompt: string;
+  revision: number;
+  attachments: StudioDraftAttachment[];
+}
 export interface StudioChatSnapshot {
   id: string;
   threadId: string | null;
   turnId: string | null;
   revision: number;
   prompt: string;
+  attachmentNames: string[];
   model: string | null;
   messages: {id: string; text: string}[];
   truncated: boolean;

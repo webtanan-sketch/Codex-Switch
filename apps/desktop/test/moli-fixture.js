@@ -18,8 +18,20 @@
   let projectPicks = 0;
   const projectScopes = new Set();
   const studioLogins = new Map();
+  const drafts = new Map();
+  let attachmentNumber = 0;
+  const getDraft = ({projectId,profileId,threadId}) => {
+    const key = `${projectId}/${profileId}/${threadId ?? ""}`;
+    if (!drafts.has(key)) drafts.set(key,{prompt:"",revision:0,attachments:[]});
+    return drafts.get(key);
+  };
   let studioChat;
   window.streamStudioChat = (text, state = 'running') => {
+    if (!studioChat.snapshot.turnId) {
+      studioChat.draft.prompt = "";
+      studioChat.draft.revision++;
+      studioChat.draft.attachments = studioChat.draft.attachments.filter(file => !studioChat.attachmentIds.includes(file.id));
+    }
     studioChat.snapshot.threadId ??= 'new-fixture-thread';
     studioChat.snapshot.turnId ??= `fixture-turn-${studioChat.snapshot.id}`;
     studioChat.snapshot.messages = [{id:'assistant-fixture',text}];
@@ -86,12 +98,36 @@
         return;
       }
       if (command === 'start_studio_chat') {
-        const {projectId,profileId,prompt,threadId} = args;
+        const {projectId,profileId,prompt,threadId,attachmentIds,shareExternal} = args;
         if (!projectScopes.has(`${projectId}/${profileId}`) || studioLogins.get(profileId) !== 'ready') throw 'account';
+        const draft = getDraft(args);
+        const selected = attachmentIds.map(id=>draft.attachments.find(file=>file.id===id));
+        if (selected.some(file=>!file)) throw 'attachment-path';
+        if (!shareExternal && selected.some(file=>file.external)) throw 'attachment-consent';
         const snapshot = {id:String((studioChat ? Number(studioChat.snapshot.id) : 0) + 1),revision:1,prompt,threadId,turnId:null,
-          model:null,messages:[],truncated:false,state:'starting',problem:null};
-        studioChat = {projectId,profileId,snapshot};
+          model:null,messages:[],attachmentNames:selected.map(file=>file.name),truncated:false,state:'starting',problem:null};
+        studioChat = {projectId,profileId,snapshot,draft,attachmentIds};
         return structuredClone(snapshot);
+      }
+      if (['read_studio_draft','save_studio_draft','choose_studio_attachments','add_studio_attachments','remove_studio_attachment'].includes(command)) {
+        const draft = getDraft(args.target);
+        if (command === 'save_studio_draft') {
+          if (draft.revision !== args.revision) throw 'draft-conflict';
+          draft.prompt = args.prompt;
+          return ++draft.revision;
+        }
+        if (command === 'choose_studio_attachments') {
+          draft.attachments.push({id:`attachment-${++attachmentNumber}`,name:'یادداشت.md',kind:'text',external:false,size:26,preview:'Note <b>safe</b>'});
+        }
+        if (command === 'add_studio_attachments') {
+          for (const file of args.files) {
+            const image = file.name.endsWith('.png');
+            draft.attachments.push({id:`attachment-${++attachmentNumber}`,name:file.name,kind:image?'image':'text',external:true,size:40,
+              preview:image?`data:image/png;base64,${file.data}`:'Dropped text'});
+          }
+        }
+        if (command === 'remove_studio_attachment') draft.attachments = draft.attachments.filter(file=>file.id!==args.attachmentId);
+        return structuredClone(draft);
       }
       if (command === 'read_studio_chat') {
         if (studioChat?.projectId !== args.projectId || studioChat?.profileId !== args.profileId) return null;

@@ -5,6 +5,8 @@ mod studio;
 #[cfg(feature = "studio-v2")]
 mod studio_chat;
 #[cfg(feature = "studio-v2")]
+mod studio_draft;
+#[cfg(feature = "studio-v2")]
 mod studio_scope;
 use account_core::{system, usage::UsageSnapshot, Manager, Profile, Settings};
 use std::{collections::HashMap, path::PathBuf, sync::Arc};
@@ -508,6 +510,16 @@ fn main() {
             studio_chat::read_studio_chat,
             #[cfg(feature = "studio-v2")]
             studio_chat::stop_studio_chat,
+            #[cfg(feature = "studio-v2")]
+            studio_draft::read_studio_draft,
+            #[cfg(feature = "studio-v2")]
+            studio_draft::save_studio_draft,
+            #[cfg(feature = "studio-v2")]
+            studio_draft::choose_studio_attachments,
+            #[cfg(feature = "studio-v2")]
+            studio_draft::add_studio_attachments,
+            #[cfg(feature = "studio-v2")]
+            studio_draft::remove_studio_attachment,
             #[cfg(feature = "studio-v2")]
             studio::open_studio_project,
             read_profile_usage,

@@ -7,10 +7,15 @@ use std::{
     time::Duration,
 };
 use uuid::Uuid;
+mod draft;
 mod scope;
+pub use draft::{
+    AttachmentInfo, AttachmentKind, Draft, DraftAttachment, DraftSubmission, MAX_ATTACHMENT_INPUT,
+    MAX_DRAFT_BYTES,
+};
 pub use scope::{AccountStatus, RuntimeScope};
 
-const SCHEMA_VERSION: i64 = 4;
+const SCHEMA_VERSION: i64 = 5;
 const RECENT_LIMIT: u8 = 32;
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -23,6 +28,16 @@ pub enum WorkspaceError {
     UnknownProject,
     #[error("The saved profile identifier is invalid.")]
     InvalidProfile,
+    #[error("The attachment type or file data is unsupported.")]
+    AttachmentFormat,
+    #[error("The attachment exceeds a size, dimension, or draft storage limit.")]
+    AttachmentLimit,
+    #[error("The attachment is invalid, unavailable, or contains protected file data.")]
+    AttachmentPath,
+    #[error("An attachment from outside the project requires consent.")]
+    AttachmentConsent,
+    #[error("The local draft changed since it was opened.")]
+    DraftConflict,
     #[error("The Workspace catalog could not be opened or saved.")]
     Storage,
     #[error("The Workspace catalog was created by a newer version.")]
@@ -124,6 +139,29 @@ impl Catalog {
                 migration.execute_batch(
                     "ALTER TABLE turn_intents ADD COLUMN native_turn_id TEXT;
                      CREATE INDEX turn_intents_thread ON turn_intents(scope_id, native_thread_id);",
+                )?;
+            }
+            if current < 5 {
+                migration.execute_batch(
+                    "CREATE TABLE studio_drafts (
+                        scope_id TEXT NOT NULL REFERENCES runtime_scopes(id),
+                        slot TEXT NOT NULL,
+                        revision INTEGER NOT NULL,
+                        prompt BLOB,
+                        PRIMARY KEY(scope_id, slot)
+                    ) STRICT;
+                    CREATE TABLE studio_draft_attachments (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        scope_id TEXT NOT NULL REFERENCES runtime_scopes(id),
+                        slot TEXT NOT NULL,
+                        name TEXT NOT NULL,
+                        kind TEXT NOT NULL,
+                        external INTEGER NOT NULL,
+                        size INTEGER NOT NULL,
+                        content BLOB NOT NULL,
+                        preview BLOB NOT NULL
+                    ) STRICT;
+                    CREATE INDEX studio_attachments_draft ON studio_draft_attachments(scope_id, slot);",
                 )?;
             }
             migration.pragma_update(None, "user_version", SCHEMA_VERSION)?;

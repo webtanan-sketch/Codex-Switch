@@ -3,7 +3,9 @@
 mod chat;
 mod history;
 mod transport;
-pub use chat::{run_text_turn, TextEvent, TextTurnOutcome, MAX_PROMPT_BYTES};
+pub use chat::{
+    run_text_turn, TextEvent, TextTurnOutcome, TurnAttachment, TurnInput, MAX_PROMPT_BYTES,
+};
 pub use history::{read_project_history, ThreadHistory};
 
 use serde::{de::IgnoredAny, Deserialize, Serialize};

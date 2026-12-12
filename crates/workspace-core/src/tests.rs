@@ -50,6 +50,8 @@ fn turn_intent_survives_reopen_and_never_automatically_replays() {
         .execute_batch(
             "DROP INDEX turn_intents_thread;
          ALTER TABLE turn_intents DROP COLUMN native_turn_id;
+         DROP TABLE studio_draft_attachments;
+         DROP TABLE studio_drafts;
          PRAGMA user_version = 3;",
         )
         .unwrap();
@@ -130,7 +132,8 @@ fn v1_catalog_keeps_recent_projects_and_requires_new_scope_consent() {
     let connection = catalog.connect().unwrap();
     connection
         .execute_batch(
-            "DROP TABLE turn_intents; DROP TABLE runtime_scopes; PRAGMA user_version = 1;",
+            "DROP TABLE studio_draft_attachments; DROP TABLE studio_drafts;
+             DROP TABLE turn_intents; DROP TABLE runtime_scopes; PRAGMA user_version = 1;",
         )
         .unwrap();
     drop(connection);

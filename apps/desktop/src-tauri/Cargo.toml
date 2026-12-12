@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 [features]
-studio-v2 = ["dep:codex-runtime", "dep:tauri-plugin-dialog", "dep:workspace-core"]
+studio-v2 = ["dep:codex-runtime", "dep:tauri-plugin-dialog", "dep:tempfile", "dep:workspace-core"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -21,4 +21,5 @@ vscode-ipc = { path = "../../../crates/vscode-ipc" }
 workspace-core = { path = "../../../crates/workspace-core", optional = true }
 serde.workspace = true
 serde_json.workspace = true
+tempfile = { workspace = true, optional = true }
 zeroize.workspace = true

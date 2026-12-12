@@ -19,6 +19,7 @@ use std::{
 mod native_history_test;
 
 pub const MAX_PROMPT_BYTES: usize = 16 * 1024;
+const MAX_INPUT_BYTES: usize = 320 * 1024;
 const MAX_TURN_TIME: Duration = Duration::from_secs(600);
 const STOP_CHECK: Duration = Duration::from_millis(100);
 
@@ -38,6 +39,62 @@ pub enum TextEvent {
     Turn { id: String },
     Delta { item: String, text: String },
     Message { item: String, text: String },
+}
+
+pub struct TurnInput<'a> {
+    pub prompt: &'a str,
+    pub attachments: &'a [TurnAttachment<'a>],
+}
+
+pub enum TurnAttachment<'a> {
+    Image(&'a Path),
+    Text { name: &'a str, content: &'a str },
+}
+
+impl<'a> From<&'a str> for TurnInput<'a> {
+    fn from(prompt: &'a str) -> Self {
+        Self {
+            prompt,
+            attachments: &[],
+        }
+    }
+}
+
+impl TurnInput<'_> {
+    fn encode(&self) -> Result<Value, ProbeError> {
+        if self.prompt.len() > MAX_PROMPT_BYTES
+            || (self.prompt.trim().is_empty() && self.attachments.is_empty())
+        {
+            return Err(ProbeError::Input);
+        }
+        let mut items = Vec::new();
+        if !self.prompt.trim().is_empty() {
+            items.push(text_item(self.prompt));
+        }
+        for attachment in self.attachments {
+            match attachment {
+                TurnAttachment::Image(path) if path.is_absolute() => {
+                    items.push(json!({"type": "localImage", "path": path}));
+                }
+                TurnAttachment::Image(_) => return Err(ProbeError::Scope),
+                TurnAttachment::Text { name, content } => {
+                    let file = format!("User-selected file {name}:\n\n{content}");
+                    items.push(text_item(&file));
+                }
+            }
+        }
+        let size = serde_json::to_vec(&items)
+            .map_err(|_| ProbeError::Protocol)?
+            .len();
+        if size > MAX_INPUT_BYTES {
+            return Err(ProbeError::Input);
+        }
+        Ok(Value::Array(items))
+    }
+}
+
+fn text_item(text: &str) -> Value {
+    json!({"type":"text", "text":text, "text_elements":[]})
 }
 
 #[derive(Deserialize)]
@@ -109,18 +166,16 @@ impl Turn {
 
 /// Run one explicit text message using the official read-only OpenAI policy.
 /// The caller checks local account ownership and provides a private, scoped home.
-pub fn run_text_turn(
+pub fn run_text_turn<'a>(
     executable: &Path,
     home: &Path,
     project: &Path,
     thread_id: Option<&str>,
-    prompt: &str,
+    input: impl Into<TurnInput<'a>>,
     stop: &AtomicBool,
     mut event: impl FnMut(TextEvent) -> Result<(), ProbeError>,
 ) -> Result<TextTurnOutcome, ProbeError> {
-    if prompt.trim().is_empty() || prompt.len() > MAX_PROMPT_BYTES {
-        return Err(ProbeError::Input);
-    }
+    let input = input.into().encode()?;
     if stop.load(Ordering::Relaxed) {
         return Ok(TextTurnOutcome::Interrupted);
     }
@@ -140,7 +195,7 @@ pub fn run_text_turn(
         if stop.load(Ordering::Relaxed) {
             return Ok(TextTurnOutcome::Interrupted);
         }
-        run_turn(transport, &thread.thread.id, prompt, stop, &mut event)
+        run_turn(transport, &thread.thread.id, input, stop, &mut event)
     })
 }
 
@@ -182,14 +237,14 @@ fn open_thread(
 fn run_turn(
     transport: &mut Transport<impl Write>,
     thread: &str,
-    prompt: &str,
+    input: Value,
     stop: &AtomicBool,
     event: &mut impl FnMut(TextEvent) -> Result<(), ProbeError>,
 ) -> Result<TextTurnOutcome, ProbeError> {
     let request = transport.dispatch(
         "turn/start",
         json!({
-            "threadId": thread, "input": [{"type": "text", "text": prompt, "text_elements": []}],
+            "threadId": thread, "input": input,
             "approvalPolicy": "never", "sandboxPolicy": {"type": "readOnly", "networkAccess": false}
         }),
     )?;
@@ -380,7 +435,7 @@ mod tests {
             run_turn(
                 &mut connection,
                 "fixture-thread",
-                "سلام",
+                json!([text_item("سلام")]),
                 &AtomicBool::new(false),
                 &mut |event| {
                     events.push(event);
@@ -432,7 +487,7 @@ mod tests {
             run_turn(
                 &mut connection,
                 "fixture-thread",
-                "Stop test",
+                json!([text_item("Stop test")]),
                 &AtomicBool::new(true),
                 &mut |_| Ok(())
             )
@@ -469,7 +524,7 @@ mod tests {
                 run_turn(
                     &mut connection,
                     "fixture-thread",
-                    "Test",
+                    json!([text_item("Test")]),
                     &AtomicBool::new(false),
                     &mut |_| Ok(())
                 )
@@ -489,7 +544,7 @@ mod tests {
             run_turn(
                 &mut connection,
                 "fixture-thread",
-                "Test",
+                json!([text_item("Test")]),
                 &AtomicBool::new(false),
                 &mut |event| {
                     assert!(

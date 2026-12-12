@@ -1,0 +1,200 @@
+import {useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type FormEvent} from "react";
+import {invoke} from "@tauri-apps/api/core";
+import type {StudioDraft, StudioDraftAttachment, StudioDraftTarget} from "@codex-manager/shared-types";
+
+const MAX_FILE_BATCH = 4;
+const MAX_BROWSER_BYTES = 8 * 1024 * 1024;
+const MAX_PROMPT_BYTES = 16 * 1024;
+
+const messages: Record<string, string> = {
+  "attachment-format": "قالب فایل پشتیبانی نمی‌شود. تصویر PNG، JPEG یا WebP یا فایل متنی UTF-8 انتخاب کنید.",
+  "attachment-limit": "اندازهٔ فایل، ابعاد تصویر یا تعداد پیوست‌ها از حد مجاز بیشتر است.",
+  "attachment-path": "فایل در دسترس نیست یا در مسیر محافظت‌شده قرار دارد.",
+  "attachment-consent": "پیش از ارسال، اشتراک‌گذاری پیوست‌های بیرون از پروژه را تأیید کنید.",
+  "draft-conflict": "پیش‌نویس از جای دیگری تغییر کرده است. پیش از ارسال آن را دوباره باز کنید.",
+  "draft-storage": "خواندن یا ذخیرهٔ پیش‌نویس انجام نشد.",
+};
+
+export function studioDraftError(error: unknown) {
+  const code = String(error);
+  return Object.hasOwn(messages, code) ? messages[code] : undefined;
+}
+
+function readFile(file: File): Promise<{name: string; data: string}> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result !== "string" || !reader.result.startsWith("data:") || !reader.result.includes(";base64,")) {
+        reject("attachment-format");
+        return;
+      }
+      resolve({name: file.name || "pasted-image.png", data: reader.result.slice(reader.result.indexOf(",") + 1)});
+    };
+    reader.onerror = reader.onabort = () => reject("attachment-path");
+    reader.readAsDataURL(file);
+  });
+}
+
+export function StudioDraftComposer({projectId, profileId, threadId, disabled, onSend, onBusyChange, t, renew}: {
+  projectId: string; profileId: string; threadId: string | null; disabled: boolean;
+  onSend: (prompt: string, attachments: string[], shareExternal: boolean) => Promise<void>;
+  onBusyChange: (busy: boolean) => void; t: (message: string) => string; renew?: () => void;
+}) {
+  const target: StudioDraftTarget = useMemo(() => ({projectId, profileId, threadId}), [profileId, projectId, threadId]);
+  const [prompt, setPrompt] = useState("");
+  const [files, setFiles] = useState<StudioDraftAttachment[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [consent, setConsent] = useState(false);
+  const [error, setError] = useState("");
+  const [dragging, setDragging] = useState(false);
+  const revision = useRef(0);
+  const savedPrompt = useRef("");
+  const writeQueue = useRef(Promise.resolve());
+  const tooLong = new TextEncoder().encode(prompt).length > MAX_PROMPT_BYTES;
+  const hasExternal = files.some(file => file.external);
+  const locked = !loaded || busy || disabled;
+
+  useEffect(() => {
+    let active = true;
+    void invoke<StudioDraft>("read_studio_draft", {target}).then(draft => {
+      if (!active) return;
+      revision.current = draft.revision;
+      savedPrompt.current = draft.prompt;
+      setPrompt(draft.prompt);
+      setFiles(draft.attachments);
+      setLoaded(true);
+    }).catch(problem => {
+      if (active) setError(studioDraftError(problem) ?? messages["draft-storage"]);
+    });
+    return () => { active = false; };
+  }, [target]);
+
+  useEffect(() => {
+    onBusyChange(busy);
+    return () => onBusyChange(false);
+  }, [busy, onBusyChange]);
+
+  function persist(text: string) {
+    const task = writeQueue.current.then(async () => {
+      if (savedPrompt.current === text) return;
+      revision.current = await invoke<number>("save_studio_draft", {target, revision: revision.current, prompt: text});
+      savedPrompt.current = text;
+    });
+    writeQueue.current = task.catch(() => {});
+    return task;
+  }
+
+  useEffect(() => {
+    if (!loaded || tooLong) return;
+    let active = true;
+    const timer = setTimeout(() => {
+      void persist(prompt).catch(problem => {
+        if (active) setError(studioDraftError(problem) ?? messages["draft-storage"]);
+      });
+    }, 350);
+    return () => { active = false; clearTimeout(timer); };
+  }, [loaded, prompt, target, tooLong]);
+
+  async function changeFiles(operation: () => Promise<StudioDraft | null>) {
+    if (locked) return;
+    setBusy(true);
+    setError("");
+    try {
+      const updated = await operation();
+      if (updated) {
+        setFiles(updated.attachments);
+        setConsent(false);
+      }
+    } catch (problem) {
+      setError(studioDraftError(problem) ?? messages["draft-storage"]);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function addBrowserFiles(items: FileList) {
+    const local = Array.from(items);
+    if (!local.length || locked) return;
+    if (files.length + local.length > MAX_FILE_BATCH
+      || local.reduce((total, file) => total + file.size, 0) > MAX_BROWSER_BYTES) {
+      setError(messages["attachment-limit"]);
+      return;
+    }
+    void changeFiles(async () => {
+      const data = await Promise.all(local.map(readFile));
+      return invoke<StudioDraft>("add_studio_attachments", {target, files: data});
+    });
+  }
+
+  function drop(event: DragEvent) {
+    event.preventDefault();
+    setDragging(false);
+    addBrowserFiles(event.dataTransfer.files);
+  }
+
+  function paste(event: ClipboardEvent) {
+    if (!event.clipboardData.files.length) return;
+    event.preventDefault();
+    addBrowserFiles(event.clipboardData.files);
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (locked || tooLong || (hasExternal && !consent) || (!prompt.trim() && !files.length)) return;
+    setBusy(true);
+    setError("");
+    try {
+      await persist(prompt);
+      await onSend(prompt, files.map(file => file.id), consent);
+    } catch (problem) {
+      setError(studioDraftError(problem) ?? messages["draft-storage"]);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <form className={dragging ? "studio-composer is-dragging" : "studio-composer"} onSubmit={submit}
+    onDragOver={event => {
+      if (!event.dataTransfer.types.includes("Files")) return;
+      event.preventDefault();
+      if (!locked) setDragging(true);
+    }}
+    onDragLeave={event => {
+      if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setDragging(false);
+    }}
+    onDrop={drop} onPaste={paste}>
+    {renew && <button type="button" disabled={locked} onClick={renew}>{t("تمدید ورود Studio")}</button>}
+    <label htmlFor="studio-prompt">{t("پیام شما")}</label>
+    <textarea id="studio-prompt" rows={3} dir="auto" value={prompt} maxLength={8192}
+      disabled={!loaded || disabled || busy} onChange={event => setPrompt(event.target.value)}
+      onBlur={() => {
+        if (loaded && !tooLong) {
+          void persist(prompt).catch(problem => setError(studioDraftError(problem) ?? messages["draft-storage"]));
+        }
+      }}/>
+    <button type="button" disabled={locked || files.length >= MAX_FILE_BATCH}
+      onClick={() => void changeFiles(() => invoke<StudioDraft | null>("choose_studio_attachments",
+        {target, language: document.documentElement.lang === "fa" ? "fa" : "en"}))}>{t("افزودن پیوست")}</button>
+    <p className="hint">{t("فایل را اینجا رها کنید یا تصویر را از کلیپ‌بورد بچسبانید.")}</p>
+    {files.length > 0 && <ul className="studio-attachments" aria-label={t("پیوست‌های پیش‌نویس")}>
+      {files.map(file => <li key={file.id}>
+        <div><bdi>{file.name}</bdi> <small>{new Intl.NumberFormat(document.documentElement.lang, {style: "unit", unit: "kilobyte", maximumFractionDigits: 1}).format(file.size / 1024)}</small></div>
+        {file.kind === "image" && file.preview.startsWith("data:image/png;base64,")
+          ? <img src={file.preview} alt={t("پیش‌نمایش تصویر پیوست")} />
+          : <pre dir="auto">{file.preview}</pre>}
+        <button type="button" disabled={locked} aria-label={`${t("حذف پیوست")} ${file.name}`}
+          onClick={() => void changeFiles(() => invoke<StudioDraft>("remove_studio_attachment", {target, attachmentId: file.id}))}>{t("حذف پیوست")}</button>
+      </li>)}
+    </ul>}
+    {hasExternal && <label className="studio-attachment-consent">
+      <input type="checkbox" checked={consent} disabled={locked} onChange={event => setConsent(event.target.checked)}/>
+      {t("محتوای پیوست‌های بیرون از پروژه همراه پیام برای Codex ارسال شود.")}
+    </label>}
+    {(error || tooLong) && <p className="usage-error" role="status">{t(tooLong ? "یک پیام کوتاه‌تر وارد کنید." : error)}</p>}
+    <button className="primary" type="submit"
+      disabled={locked || tooLong || (hasExternal && !consent) || (!prompt.trim() && !files.length)}>
+      {threadId ? t("ارسال پیام در همین نشست") : t("شروع گفت‌وگوی تازه")}
+    </button>
+  </form>;
+}

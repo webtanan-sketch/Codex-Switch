@@ -9,6 +9,17 @@ import {AutomationSettings} from "./AutomationSettings";
 import {StudioWorkspace} from "./StudioWorkspace";
 import {version} from "../package.json";
 export default function App() {
+ useEffect(() => {
+    function preventNavigation(event: DragEvent) {
+      if (event.dataTransfer?.types?.some(type => type === "Files" || type === "text/uri-list")) event.preventDefault();
+    }
+    window.addEventListener("dragover", preventNavigation);
+    window.addEventListener("drop", preventNavigation);
+    return () => {
+      window.removeEventListener("dragover", preventNavigation);
+      window.removeEventListener("drop", preventNavigation);
+    };
+ }, []);
  const [language,setLanguage] = useState<Language>(() => localStorage.getItem("ui-language") === "en" ? "en" : "fa");
  const t = useCallback((text: string) => language === "en" ? (english[text] ?? text) : text,[language]);
  const date = (seconds: number) => new Intl.DateTimeFormat(language === "fa" ? "fa-IR" : "en-US",{dateStyle:"medium",timeStyle:"short"}).format(seconds*1000);

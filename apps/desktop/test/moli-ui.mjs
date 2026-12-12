@@ -200,10 +200,36 @@ try {
   const prompt = 'این فایل را توضیح بده';
   await waitFor("document.querySelector('#studio-prompt')?.disabled===false");
   await evaluate(`(()=>{const input=document.querySelector('#studio-prompt');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,${JSON.stringify(prompt)});input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+  const draftScope = "document.querySelector('.studio-composer')";
+  await click('Add attachments', draftScope);
+  await waitFor("document.querySelector('.studio-attachments')?.textContent.includes('Note <b>safe</b>')");
+  assert.equal(await evaluate("document.querySelector('.studio-attachments b')===null"),true);
+  await evaluate(`(()=>{
+    const event=new Event('paste',{bubbles:true,cancelable:true});
+    const bytes=Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAAD0lEQVR4AQEEAPv/ABmVfwH4AS4XjgtWAAAAAElFTkSuQmCC'),ch=>ch.charCodeAt(0));
+    Object.defineProperty(event,'clipboardData',{value:{files:[new File([bytes],'screenshot.png',{type:'image/png'})]}});
+    document.querySelector('#studio-prompt').dispatchEvent(event);
+  })()`);
+  await waitFor("document.querySelector('.studio-attachments img')?.alt==='Attachment image preview'");
+  await evaluate(`(()=>{
+    const event=new Event('drop',{bubbles:true,cancelable:true});
+    Object.defineProperty(event,'dataTransfer',{value:{files:[new File(['test'],'drop.txt',{type:'text/plain'})]}});
+    document.querySelector('.studio-composer').dispatchEvent(event);
+  })()`);
+  await waitFor("document.querySelector('.studio-attachments')?.textContent.includes('drop.txt')");
+  await evaluate("document.querySelector('button[aria-label=\"Remove attachment drop.txt\"]').click()");
+  await waitFor("document.querySelectorAll('.studio-attachments li').length===2");
+  await waitFor("window.testCalls.some(call=>call.command==='save_studio_draft') && Array.from(document.querySelectorAll('.studio-session-scope button')).some(button=>button.textContent==='New conversation'&&!button.disabled)");
+  await click('New conversation', studioScope);
+  await waitFor("document.querySelector('#studio-prompt')?.value==='این فایل را توضیح بده' && document.querySelectorAll('.studio-attachments li').length===2");
+  assert.equal(await evaluate("document.querySelector('.studio-chat button[type=submit]').disabled"),true);
+  await evaluate("document.querySelector('.studio-attachment-consent input').click()");
   await waitFor("document.querySelector('.studio-chat button[type=submit]')?.disabled===false");
   await click('Start a new conversation', "document.querySelector('.studio-chat')");
   await waitFor("document.querySelector('.studio-chat-transcript')?.textContent.includes('این فایل را توضیح بده')");
-  assert.deepEqual(await evaluate("window.testCalls.find(call=>call.command==='start_studio_chat').args"), {projectId:'project-a',profileId:'b',threadId:null,prompt});
+  assert.deepEqual(await evaluate("window.testCalls.find(call=>call.command==='start_studio_chat').args"),
+    {projectId:'project-a',profileId:'b',threadId:null,prompt,attachmentIds:['attachment-1','attachment-2'],shareExternal:true});
+  console.log('PASS: picker, clipboard, file drop, preview, removal, draft restoration and explicit attachment consent');
   await evaluate("window.streamStudioChat('پاسخ Codex <b>safe</b>')");
   await waitFor("document.querySelector('.studio-chat-transcript')?.textContent.includes('پاسخ Codex <b>safe</b>')");
   assert.equal(await evaluate("document.querySelector('.studio-chat-transcript b')===null"),true);
@@ -223,11 +249,13 @@ try {
   await click('Newest messages', chatScope);
   await waitFor("document.querySelector('.studio-chat-transcript')?.textContent.includes('پرسش ذخیره‌شده')");
   const followup = 'این دلیل را بیشتر توضیح بده';
+  await waitFor("document.querySelector('#studio-prompt')?.disabled===false");
   await evaluate(`(()=>{const input=document.querySelector('#studio-prompt');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,${JSON.stringify(followup)});input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
   await waitFor("document.querySelector('.studio-chat button[type=submit]')?.disabled===false");
   await click('Send in this session', chatScope);
   await waitFor("document.querySelector('.studio-chat-transcript')?.textContent.includes('این دلیل را بیشتر توضیح بده')");
-  assert.deepEqual(await evaluate("window.testCalls.filter(call=>call.command==='start_studio_chat').at(-1).args"), {projectId:'project-a',profileId:'b',threadId:'fixture-thread',prompt:followup});
+  assert.deepEqual(await evaluate("window.testCalls.filter(call=>call.command==='start_studio_chat').at(-1).args"),
+    {projectId:'project-a',profileId:'b',threadId:'fixture-thread',prompt:followup,attachmentIds:[],shareExternal:false});
   await evaluate("window.streamStudioChat('پاسخ پیگیری', 'completed')");
   await waitFor("document.querySelector('.studio-chat [role=status]')?.textContent.includes('Response complete.') || [...document.querySelectorAll('.studio-chat [role=status]')].some(item=>item.textContent.includes('Response complete.'))");
   await waitFor("Array.from(document.querySelectorAll('.studio-session-scope button')).some(button=>button.textContent==='New conversation'&&!button.disabled)");

@@ -1,6 +1,7 @@
-import {useEffect, useRef, useState, type FormEvent} from "react";
+import {useEffect, useRef, useState} from "react";
 import {invoke} from "@tauri-apps/api/core";
 import type {StudioChatSnapshot, StudioThreadHistory} from "@codex-manager/shared-types";
+import {StudioDraftComposer, studioDraftError} from "./StudioDraftComposer";
 
 const states: Record<StudioChatSnapshot["state"], string> = {
   starting: "در حال شروع گفت‌وگو…",
@@ -32,32 +33,32 @@ const problems: Record<string, string> = {
 
 function problemText(error: unknown) {
   const code = String(error);
-  return Object.hasOwn(problems, code) ? problems[code] : problems.connection;
+  return studioDraftError(error) ?? (Object.hasOwn(problems, code) ? problems[code] : problems.connection);
 }
 
 export function StudioChat({projectId, profileId, selectedThread, onBusyChange, onRenew, t}: {
   projectId: string; profileId: string; selectedThread: string | null | undefined;
   onBusyChange: (busy: boolean) => void; onRenew: () => void; t: (message: string) => string;
 }) {
-  const [draft, setDraft] = useState("");
   const [snapshot, setSnapshot] = useState<StudioChatSnapshot>();
   const [initializing, setInitializing] = useState(selectedThread !== null);
   const [busy, setBusy] = useState(false);
+  const [composerBusy, setComposerBusy] = useState(false);
   const [error, setError] = useState("");
   const [history, setHistory] = useState<StudioThreadHistory>();
   const [historyError, setHistoryError] = useState("");
   const [historyBusy, setHistoryBusy] = useState(false);
   const [pageCursor, setPageCursor] = useState<string | null>(null);
+  const [acceptedThread, setAcceptedThread] = useState<string>();
   const cursor = useRef<StudioChatSnapshot | undefined>(undefined);
   const running = snapshot?.state === "starting" || snapshot?.state === "running" || snapshot?.state === "stopping";
-  const tooLong = new TextEncoder().encode(draft).length > 16 * 1024;
-  const threadId = snapshot?.threadId ?? selectedThread ?? null;
+  const threadId = acceptedThread ?? selectedThread ?? null;
   const finishedTurn = !running ? snapshot?.id : undefined;
 
   useEffect(() => {
-    onBusyChange(running || busy || historyBusy);
+    onBusyChange(running || busy || historyBusy || composerBusy);
     return () => onBusyChange(false);
-  }, [busy, historyBusy, onBusyChange, running]);
+  }, [busy, composerBusy, historyBusy, onBusyChange, running]);
 
   useEffect(() => {
     if (initializing || !threadId || running) return;
@@ -74,6 +75,7 @@ export function StudioChat({projectId, profileId, selectedThread, onBusyChange, 
   function apply(value: StudioChatSnapshot) {
     if (cursor.current?.id === value.id && cursor.current.revision >= value.revision) return;
     cursor.current = value;
+    if (value.turnId && value.threadId) setAcceptedThread(value.threadId);
     setSnapshot(value);
   }
 
@@ -100,15 +102,13 @@ export function StudioChat({projectId, profileId, selectedThread, onBusyChange, 
     return () => { disposed = true; clearTimeout(timer); };
   }, [initializing, running, projectId, profileId, selectedThread]);
 
-  async function send(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (busy || historyBusy || running || tooLong || !draft.trim()) return;
+  async function send(prompt: string, attachmentIds: string[], shareExternal: boolean) {
+    if (busy || historyBusy || running) return;
     setBusy(true);
     setError("");
     try {
-      apply(await invoke<StudioChatSnapshot>("start_studio_chat", {projectId, profileId, threadId, prompt: draft}));
+      apply(await invoke<StudioChatSnapshot>("start_studio_chat", {projectId, profileId, threadId, prompt, attachmentIds, shareExternal}));
       setPageCursor(null);
-      setDraft("");
     } catch (problem) {
       setError(problemText(problem));
     } finally {
@@ -152,7 +152,12 @@ export function StudioChat({projectId, profileId, selectedThread, onBusyChange, 
         {message.truncated && <p className="hint">{t("بخشی از پیام به دلیل طول زیاد نمایش داده نشده است.")}</p>}
       </article>)}
       {snapshot && !pageCursor && <>
-      <article aria-label={t("پیام شما")}><strong>{t("شما")}</strong><pre dir="auto">{snapshot.prompt}</pre></article>
+      <article aria-label={t("پیام شما")}><strong>{t("شما")}</strong>
+        {snapshot.prompt && <pre dir="auto">{snapshot.prompt}</pre>}
+        {snapshot.attachmentNames.length > 0 && <ul aria-label={t("پیوست‌های پیام")}>
+          {snapshot.attachmentNames.map((name, index) => <li key={index}><bdi>{name}</bdi></li>)}
+        </ul>}
+      </article>
       {snapshot.messages.length > 0 && <article aria-label={t("پاسخ Codex")}>
         <strong>Codex</strong>
         {snapshot.messages.map(message => <pre key={message.id} dir="auto">{message.text}</pre>)}
@@ -166,17 +171,8 @@ export function StudioChat({projectId, profileId, selectedThread, onBusyChange, 
     </div>
     {running ? <button type="button" disabled={busy || snapshot.state === "stopping"} onClick={() => void stop()}>
       {t("توقف پاسخ")}
-    </button> : <form onSubmit={send}>
-      {snapshot?.state === "sign-in-required" && <button type="button" disabled={busy} onClick={onRenew}>
-        {t("تمدید ورود Studio")}
-      </button>}
-      <label htmlFor="studio-prompt">{t("پیام شما")}</label>
-      <textarea id="studio-prompt" rows={3} dir="auto" value={draft} maxLength={8192}
-        disabled={initializing || busy} onChange={event => setDraft(event.target.value)}/>
-      {tooLong && <p className="usage-error" role="status">{t(problems.input)}</p>}
-      <button className="primary" type="submit" disabled={initializing || busy || historyBusy || tooLong || !draft.trim()}>
-        {threadId ? t("ارسال پیام در همین نشست") : t("شروع گفت‌وگوی تازه")}
-      </button>
-    </form>}
+    </button> : !initializing && <StudioDraftComposer key={threadId ?? "new"}
+      projectId={projectId} profileId={profileId} threadId={threadId} disabled={busy || historyBusy}
+      onBusyChange={setComposerBusy} onSend={send} renew={snapshot?.state === "sign-in-required" ? onRenew : undefined} t={t}/>}
   </section>;
 }

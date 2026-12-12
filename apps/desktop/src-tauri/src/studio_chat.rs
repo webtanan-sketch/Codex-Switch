@@ -6,13 +6,17 @@ use crate::{
     },
     App,
 };
-use codex_runtime::{run_text_turn, ProbeError, TextEvent, TextTurnOutcome, MAX_PROMPT_BYTES};
+use codex_runtime::{
+    run_text_turn, ProbeError, TextEvent, TextTurnOutcome, TurnAttachment, TurnInput,
+    MAX_PROMPT_BYTES,
+};
 use serde::Serialize;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc, Mutex, MutexGuard,
 };
 use tauri::Manager as _;
+use workspace_core::{AttachmentKind, Catalog, DraftSubmission};
 
 const MAX_MESSAGES: usize = 16;
 const MAX_MESSAGE_BYTES: usize = 24 * 1024;
@@ -32,6 +36,7 @@ pub(super) struct ChatSnapshot {
     turn_id: Option<String>,
     revision: u32,
     prompt: String,
+    attachment_names: Vec<String>,
     model: Option<String>,
     messages: Vec<Message>,
     truncated: bool,
@@ -129,9 +134,14 @@ pub(super) async fn start_studio_chat(
     profile_id: String,
     thread_id: Option<String>,
     prompt: String,
+    attachment_ids: Option<Vec<String>>,
+    share_external: Option<bool>,
 ) -> Result<ChatSnapshot, &'static str> {
     tauri::async_runtime::spawn_blocking(move || {
-        if prompt.trim().is_empty() || prompt.len() > MAX_PROMPT_BYTES {
+        let attachment_ids = attachment_ids.unwrap_or_default();
+        if (prompt.trim().is_empty() && attachment_ids.is_empty())
+            || prompt.len() > MAX_PROMPT_BYTES
+        {
             return Err("input");
         }
         let app = handle.state::<App>();
@@ -152,6 +162,15 @@ pub(super) async fn start_studio_chat(
         if let Some(thread) = &thread_id {
             require_owned_thread(&catalog, &scope, thread)?;
         }
+        let submission = catalog
+            .draft_submission(
+                &scope,
+                thread_id.as_deref().unwrap_or(""),
+                &attachment_ids,
+                share_external.unwrap_or(false),
+            )
+            .map_err(project_error)?;
+        let files = TurnFiles::new(&catalog, &submission)?;
         let intent = catalog.record_turn_intent(&scope).map_err(project_error)?;
         let snapshot = ChatSnapshot {
             id: intent.to_string(),
@@ -159,6 +178,11 @@ pub(super) async fn start_studio_chat(
             turn_id: None,
             revision: 1,
             prompt: prompt.clone(),
+            attachment_names: submission
+                .attachments
+                .iter()
+                .map(|file| file.info.name.clone())
+                .collect(),
             model: None,
             messages: Vec::new(),
             truncated: false,
@@ -176,48 +200,64 @@ pub(super) async fn start_studio_chat(
         drop(login);
         let worker_handle = handle.clone();
         tauri::async_runtime::spawn_blocking(move || {
-            let result = run_text_turn(
-                &executable,
-                &scope.home,
-                &scope.project_folder,
-                thread_id.as_deref(),
-                &prompt,
-                &job.stop,
-                |event| {
-                    if let TextEvent::Thread { id, .. } = &event {
-                        let app = worker_handle.state::<App>();
-                        ensure_unchanged(&app, &job.project, &profile, &scope)
-                            .map_err(|_| ProbeError::Scope)?;
-                        catalog
-                            .bind_turn_thread(intent, id)
-                            .map_err(|_| ProbeError::Checkpoint)?;
-                    }
-                    if let TextEvent::Turn { id } = &event {
-                        catalog
-                            .bind_native_turn(intent, id)
-                            .map_err(|_| ProbeError::Checkpoint)?;
-                    }
-                    let mut snapshot = job.snapshot().map_err(|_| ProbeError::Checkpoint)?;
-                    match event {
-                        TextEvent::Thread { id, model } => {
-                            snapshot.thread_id = Some(id);
-                            snapshot.model = Some(model);
-                            if snapshot.state != "stopping" {
-                                snapshot.state = "running";
+            let mut draft_problem = None;
+            let result = files.inputs(&submission).and_then(|attachments| {
+                run_text_turn(
+                    &executable,
+                    &scope.home,
+                    &scope.project_folder,
+                    thread_id.as_deref(),
+                    TurnInput {
+                        prompt: &prompt,
+                        attachments: &attachments,
+                    },
+                    &job.stop,
+                    |event| {
+                        if let TextEvent::Thread { id, .. } = &event {
+                            let app = worker_handle.state::<App>();
+                            ensure_unchanged(&app, &job.project, &profile, &scope)
+                                .map_err(|_| ProbeError::Scope)?;
+                            catalog
+                                .bind_turn_thread(intent, id)
+                                .map_err(|_| ProbeError::Checkpoint)?;
+                        }
+                        if let TextEvent::Turn { id } = &event {
+                            catalog
+                                .bind_native_turn(intent, id)
+                                .map_err(|_| ProbeError::Checkpoint)?;
+                            if catalog
+                                .acknowledge_submission(
+                                    &scope,
+                                    thread_id.as_deref().unwrap_or(""),
+                                    &submission,
+                                )
+                                .is_err()
+                            {
+                                draft_problem = Some("draft-storage");
                             }
                         }
-                        TextEvent::Turn { id } => snapshot.turn_id = Some(id),
-                        TextEvent::Delta { item, text } => {
-                            add_text(&mut snapshot, item, &text, false)
+                        let mut snapshot = job.snapshot().map_err(|_| ProbeError::Checkpoint)?;
+                        match event {
+                            TextEvent::Thread { id, model } => {
+                                snapshot.thread_id = Some(id);
+                                snapshot.model = Some(model);
+                                if snapshot.state != "stopping" {
+                                    snapshot.state = "running";
+                                }
+                            }
+                            TextEvent::Turn { id } => snapshot.turn_id = Some(id),
+                            TextEvent::Delta { item, text } => {
+                                add_text(&mut snapshot, item, &text, false)
+                            }
+                            TextEvent::Message { item, text } => {
+                                add_text(&mut snapshot, item, &text, true)
+                            }
                         }
-                        TextEvent::Message { item, text } => {
-                            add_text(&mut snapshot, item, &text, true)
-                        }
-                    }
-                    snapshot.revision = snapshot.revision.saturating_add(1);
-                    Ok(())
-                },
-            );
+                        snapshot.revision = snapshot.revision.saturating_add(1);
+                        Ok(())
+                    },
+                )
+            });
             let started = job
                 .snapshot()
                 .is_ok_and(|snapshot| snapshot.model.is_some());
@@ -235,7 +275,7 @@ pub(super) async fn start_studio_chat(
             }
             if let Ok(mut snapshot) = job.snapshot() {
                 snapshot.state = state;
-                snapshot.problem = problem;
+                snapshot.problem = problem.or(draft_problem);
                 snapshot.revision = snapshot.revision.saturating_add(1);
             }
         });
@@ -271,6 +311,66 @@ pub(super) fn read_studio_chat(
         return Ok(None);
     }
     Ok(Some(snapshot.clone()))
+}
+
+struct TurnFiles {
+    paths: Vec<Option<std::path::PathBuf>>,
+    _directory: Option<tempfile::TempDir>,
+}
+
+impl TurnFiles {
+    fn new(catalog: &Catalog, submission: &DraftSubmission) -> Result<Self, &'static str> {
+        let has_image = submission
+            .attachments
+            .iter()
+            .any(|file| file.info.kind == AttachmentKind::Image);
+        let directory = if has_image {
+            let root = catalog.attachment_temp_root().map_err(project_error)?;
+            let directory = tempfile::Builder::new()
+                .prefix("image-")
+                .tempdir_in(root)
+                .map_err(|_| "draft-storage")?;
+            profile_vault::private_dir(directory.path()).map_err(|_| "draft-storage")?;
+            Some(directory)
+        } else {
+            None
+        };
+        let mut paths = Vec::new();
+        for (index, file) in submission.attachments.iter().enumerate() {
+            if file.info.kind == AttachmentKind::Image {
+                let path = directory
+                    .as_ref()
+                    .ok_or("draft-storage")?
+                    .path()
+                    .join(format!("{index}.png"));
+                std::fs::write(&path, file.payload()).map_err(|_| "draft-storage")?;
+                paths.push(Some(path));
+            } else {
+                paths.push(None);
+            }
+        }
+        Ok(Self {
+            paths,
+            _directory: directory,
+        })
+    }
+
+    fn inputs<'a>(
+        &'a self,
+        submission: &'a DraftSubmission,
+    ) -> Result<Vec<TurnAttachment<'a>>, ProbeError> {
+        self.paths
+            .iter()
+            .zip(&submission.attachments)
+            .map(|(path, file)| match path {
+                Some(path) => Ok(TurnAttachment::Image(path)),
+                None => Ok(TurnAttachment::Text {
+                    name: &file.info.name,
+                    content: std::str::from_utf8(file.payload()).map_err(|_| ProbeError::Input)?,
+                }),
+            })
+            .collect()
+    }
 }
 
 #[tauri::command]
