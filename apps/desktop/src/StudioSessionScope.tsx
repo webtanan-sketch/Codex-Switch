@@ -1,6 +1,7 @@
 import {useEffect, useState} from "react";
 import {invoke} from "@tauri-apps/api/core";
 import type {Profile, StudioProjectThreads, StudioScopeStatus} from "@codex-manager/shared-types";
+import {StudioChat} from "./StudioChat";
 
 type Translate = (message: string) => string;
 
@@ -27,6 +28,7 @@ const errors: Record<string, string> = {
   settings: "تنظیمات Codex خوانده نشد. بخش بازیابی را بررسی کنید.",
   storage: "خواندن یا ذخیرهٔ فهرست پروژه‌ها انجام نشد.",
   timeout: "Codex در زمان تعیین‌شده پاسخ نداد. دوباره امتحان کنید.",
+  "turn-busy": "گفت‌وگوی این حساب در جریان است. ابتدا آن را کامل یا متوقف کنید.",
   unsupported: "این نسخهٔ Codex از بررسی فهرست نشست‌ها پشتیبانی نمی‌کند.",
 };
 
@@ -77,7 +79,7 @@ function StudioProjectSessions({projectId, profileId, t}: {
     return () => { active = false; };
   }, [projectId, profileId]);
 
-  async function load(command: "studio_scope_status" | "authorize_studio_scope" | "begin_studio_login" | "list_studio_threads") {
+  async function load(command: "studio_scope_status" | "authorize_studio_scope" | "begin_studio_login" | "list_studio_threads", renew = false) {
     setBusy(true);
     setError("");
     setCatalog(undefined);
@@ -86,7 +88,7 @@ function StudioProjectSessions({projectId, profileId, t}: {
       if (command === "list_studio_threads") {
         setCatalog(await invoke<StudioProjectThreads>(command, args));
       } else {
-        setStatus(await invoke<StudioScopeStatus>(command, args));
+        setStatus(await invoke<StudioScopeStatus>(command, command === "begin_studio_login" ? {...args, renew} : args));
       }
     } catch (problem) {
       setError(scopeError(problem));
@@ -120,5 +122,7 @@ function StudioProjectSessions({projectId, profileId, t}: {
         : <p>{t("نشستی برای این حساب و پروژه پیدا نشد.")}</p>}
       {catalog.hasMore && <p className="hint">{t("فقط ۲۰ نشست اول نمایش داده شده‌اند.")}</p>}
     </div>}
+    {status === "ready" && <StudioChat projectId={projectId} profileId={profileId} t={t}
+      onRenew={() => { if (!busy) void load("begin_studio_login", true); }}/>}
   </>;
 }

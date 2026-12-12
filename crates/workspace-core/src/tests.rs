@@ -33,6 +33,44 @@ fn opening_a_folder_twice_keeps_the_same_project_identity() {
 }
 
 #[test]
+fn turn_intent_survives_reopen_and_never_automatically_replays() {
+    let temp = tempfile::tempdir().unwrap();
+    let catalog = Catalog::new(temp.path());
+    let project = catalog
+        .add_folder(&folder(&temp, "project"))
+        .unwrap()
+        .project;
+    let scope = catalog
+        .authorize_scope(&project.id, &Uuid::new_v4().to_string())
+        .unwrap();
+    let intent = catalog.record_turn_intent(&scope).unwrap();
+    let reopened = Catalog::new(temp.path());
+    let read = || {
+        reopened.connect().unwrap().query_row(
+        "SELECT scope_id, native_thread_id, finished_status FROM turn_intents WHERE id = ?1",
+        [intent], |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?, row.get::<_, Option<String>>(2)?)),
+    ).unwrap()
+    };
+    assert_eq!(read(), (scope.id.clone(), None, None));
+    reopened.bind_turn_thread(intent, "thread-fixture").unwrap();
+    assert!(reopened.bind_turn_thread(intent, "other-thread").is_err());
+    assert_eq!(
+        read(),
+        (scope.id.clone(), Some("thread-fixture".into()), None)
+    );
+    reopened.finish_turn_intent(intent, "interrupted").unwrap();
+    assert!(reopened.finish_turn_intent(intent, "completed").is_err());
+    assert_eq!(
+        read(),
+        (
+            scope.id,
+            Some("thread-fixture".into()),
+            Some("interrupted".into())
+        )
+    );
+}
+
+#[test]
 fn v1_catalog_keeps_recent_projects_and_requires_new_scope_consent() {
     let temp = tempfile::tempdir().unwrap();
     let catalog = Catalog::new(temp.path());
@@ -43,7 +81,9 @@ fn v1_catalog_keeps_recent_projects_and_requires_new_scope_consent() {
         .project;
     let connection = catalog.connect().unwrap();
     connection
-        .execute_batch("DROP TABLE runtime_scopes; PRAGMA user_version = 1;")
+        .execute_batch(
+            "DROP TABLE turn_intents; DROP TABLE runtime_scopes; PRAGMA user_version = 1;",
+        )
         .unwrap();
     drop(connection);
 

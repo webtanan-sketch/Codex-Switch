@@ -18,6 +18,12 @@
   let projectPicks = 0;
   const projectScopes = new Set();
   const studioLogins = new Map();
+  let studioChat;
+  window.streamStudioChat = (text, state = 'running') => {
+    studioChat.snapshot.messages = [{id:'assistant-fixture',text}];
+    studioChat.snapshot.state = state;
+    studioChat.snapshot.revision++;
+  };
   window.completeStudioLogin = (profileId, matches) =>
     studioLogins.set(profileId, matches ? 'ready' : 'identity-mismatch');
   const fixtureProject = project => ({
@@ -76,6 +82,25 @@
         if (scenario === 'studio-error') throw 'unsupported';
         await new Promise(resolve => { window.completeStudioCheck = resolve; });
         return;
+      }
+      if (command === 'start_studio_chat') {
+        const {projectId,profileId,prompt} = args;
+        if (!projectScopes.has(`${projectId}/${profileId}`) || studioLogins.get(profileId) !== 'ready') throw 'account';
+        const snapshot = {id:String((studioChat ? Number(studioChat.snapshot.id) : 0) + 1),revision:1,prompt,
+          model:null,messages:[],truncated:false,state:'starting',problem:null};
+        studioChat = {projectId,profileId,snapshot};
+        return structuredClone(snapshot);
+      }
+      if (command === 'read_studio_chat') {
+        if (studioChat?.projectId !== args.projectId || studioChat?.profileId !== args.profileId) return null;
+        const snapshot = studioChat.snapshot;
+        return args.knownId === snapshot.id && args.knownRevision === snapshot.revision ? null : structuredClone(snapshot);
+      }
+      if (command === 'stop_studio_chat') {
+        if (studioChat?.projectId !== args.projectId || studioChat?.profileId !== args.profileId || studioChat.snapshot.id !== args.id) throw 'scope';
+        studioChat.snapshot.state = 'stopping';
+        studioChat.snapshot.revision++;
+        return structuredClone(studioChat.snapshot);
       }
       if (command === 'read_all_profile_usage') return dashboard();
       if (command === 'read_profile_usage' || command === 'read_usage') {

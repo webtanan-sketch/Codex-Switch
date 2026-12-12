@@ -1,6 +1,8 @@
 //! Compatibility checks for the official Codex App Server over local stdio.
 
+mod chat;
 mod transport;
+pub use chat::{run_text_turn, TextEvent, TextTurnOutcome, MAX_PROMPT_BYTES};
 
 use serde::{de::IgnoredAny, Deserialize, Serialize};
 use serde_json::json;
@@ -11,9 +13,9 @@ use std::{
     process::{Child, ChildStdin, Command, Stdio},
     sync::mpsc,
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
-use transport::{read_frame, Transport, QUEUE_DEPTH};
+use transport::{read_frame, Frame, Transport, QUEUE_DEPTH};
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -39,6 +41,12 @@ pub enum ProbeError {
     ServerRequest,
     #[error("The Codex App Server response did not match the isolated probe scope.")]
     Scope,
+    #[error("Codex did not select the expected read-only policy and provider.")]
+    Policy,
+    #[error("The message is empty or exceeds the UTF-8 input limit.")]
+    Input,
+    #[error("The caller could not safely record the turn before sending it.")]
+    Checkpoint,
 }
 
 #[derive(Deserialize)]
@@ -79,6 +87,24 @@ pub struct ProjectThread {
 }
 
 struct AppServer(Child);
+
+impl AppServer {
+    fn allow_graceful_exit(&mut self, output: &mpsc::Receiver<Result<Frame, ProbeError>>) {
+        let deadline = Instant::now() + Duration::from_millis(500);
+        let interval = Duration::from_millis(20);
+        while Instant::now() < deadline {
+            if !matches!(self.0.try_wait(), Ok(None)) {
+                return;
+            }
+            if matches!(
+                output.recv_timeout(interval),
+                Err(mpsc::RecvTimeoutError::Disconnected)
+            ) {
+                thread::sleep(interval);
+            }
+        }
+    }
+}
 
 impl Drop for AppServer {
     fn drop(&mut self) {
@@ -121,14 +147,18 @@ pub fn list_project_threads(
     home: &Path,
     project: &Path,
 ) -> Result<ProjectThreads, ProbeError> {
-    if !home.is_absolute() || !project.is_absolute() || !home.is_dir() {
-        return Err(ProbeError::Scope);
-    }
-    let home = fs::canonicalize(home).map_err(|_| ProbeError::Home)?;
+    let home = scoped_home(home, project)?;
     let command = app_server_command(executable, &home, "cli_auth_credentials_store=\"file\"")?;
     run_server(command, |transport| {
         read_project_threads(transport, &home, project)
     })
+}
+
+fn scoped_home(home: &Path, project: &Path) -> Result<PathBuf, ProbeError> {
+    if !home.is_absolute() || !project.is_absolute() || !home.is_dir() || !project.is_dir() {
+        return Err(ProbeError::Scope);
+    }
+    fs::canonicalize(home).map_err(|_| ProbeError::Home)
 }
 
 fn app_server_command(
@@ -224,7 +254,11 @@ fn run_server<T>(
         .map_err(|_| ProbeError::Launch)?;
     let mut transport = Transport::new(input, receiver);
     let result = operation(&mut transport);
-    drop(transport);
+    let remaining_output = transport.close_input();
+    if result.is_ok() {
+        server.allow_graceful_exit(&remaining_output);
+    }
+    drop(remaining_output);
     drop(server);
     // On a timeout an unexpected child descendant could still hold stdout open.
     // Only join after the worker finishes rather than extending the deadline.

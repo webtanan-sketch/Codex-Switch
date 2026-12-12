@@ -59,6 +59,38 @@ impl RuntimeScope {
 }
 
 impl Catalog {
+    pub fn record_turn_intent(&self, scope: &RuntimeScope) -> Result<i64, WorkspaceError> {
+        let connection = self.connect()?;
+        Ok(connection.query_row(
+            "INSERT INTO turn_intents (scope_id) VALUES (?1) RETURNING id",
+            [&scope.id],
+            |row| row.get(0),
+        )?)
+    }
+
+    pub fn bind_turn_thread(&self, intent: i64, thread: &str) -> Result<(), WorkspaceError> {
+        let updated = self.connect()?.execute(
+            "UPDATE turn_intents SET native_thread_id = ?1
+             WHERE id = ?2 AND native_thread_id IS NULL AND finished_status IS NULL",
+            params![thread, intent],
+        )?;
+        if updated != 1 {
+            return Err(WorkspaceError::Storage);
+        }
+        Ok(())
+    }
+
+    pub fn finish_turn_intent(&self, intent: i64, status: &str) -> Result<(), WorkspaceError> {
+        let updated = self.connect()?.execute(
+            "UPDATE turn_intents SET finished_status = ?1 WHERE id = ?2 AND finished_status IS NULL",
+            params![status, intent],
+        )?;
+        if updated != 1 {
+            return Err(WorkspaceError::Storage);
+        }
+        Ok(())
+    }
+
     pub fn authorize_scope(
         &self,
         project: &str,

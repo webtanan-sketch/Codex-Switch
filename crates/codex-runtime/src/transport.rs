@@ -13,7 +13,7 @@ pub(super) const QUEUE_DEPTH: usize = 4;
 pub(super) enum Frame {
     Result(u64, Value),
     Rejected(u64, i64),
-    Notification,
+    Notification { method: String, params: Value },
     ServerRequest,
 }
 
@@ -27,6 +27,8 @@ struct Envelope {
     result: Option<Value>,
     #[serde(default, deserialize_with = "present")]
     error: Option<Value>,
+    #[serde(default)]
+    params: Value,
 }
 
 fn present<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Value>, D::Error> {
@@ -54,22 +56,13 @@ impl<W: Write> Transport<W> {
         params: Value,
         timeout: Duration,
     ) -> Result<T, ProbeError> {
-        let id = self.next_id;
-        self.next_id = id.checked_add(1).ok_or(ProbeError::Protocol)?;
+        let id = self.dispatch(method, params)?;
         let deadline = Instant::now() + timeout;
-        self.send(&json!({"id":id, "method":method, "params":params}))?;
         loop {
             let remaining = deadline
                 .checked_duration_since(Instant::now())
                 .ok_or(ProbeError::Timeout)?;
-            let frame = self
-                .output
-                .recv_timeout(remaining)
-                .map_err(|error| match error {
-                    mpsc::RecvTimeoutError::Timeout => ProbeError::Timeout,
-                    mpsc::RecvTimeoutError::Disconnected => ProbeError::Disconnected,
-                })??;
-            match frame {
+            match self.receive(remaining)?.ok_or(ProbeError::Timeout)? {
                 Frame::Result(reply_id, value) if reply_id == id => {
                     return serde_json::from_value(value).map_err(|_| ProbeError::Protocol);
                 }
@@ -80,10 +73,25 @@ impl<W: Write> Transport<W> {
                         ProbeError::Rejected
                     });
                 }
-                Frame::Notification => (),
+                Frame::Notification { .. } => (),
                 Frame::ServerRequest => return Err(ProbeError::ServerRequest),
                 _ => return Err(ProbeError::Protocol),
             }
+        }
+    }
+
+    pub(super) fn dispatch(&mut self, method: &str, params: Value) -> Result<u64, ProbeError> {
+        let id = self.next_id;
+        self.next_id = id.checked_add(1).ok_or(ProbeError::Protocol)?;
+        self.send(&json!({"id":id, "method":method, "params":params}))?;
+        Ok(id)
+    }
+
+    pub(super) fn receive(&self, timeout: Duration) -> Result<Option<Frame>, ProbeError> {
+        match self.output.recv_timeout(timeout) {
+            Ok(frame) => frame.map(Some),
+            Err(mpsc::RecvTimeoutError::Timeout) => Ok(None),
+            Err(mpsc::RecvTimeoutError::Disconnected) => Err(ProbeError::Disconnected),
         }
     }
 
@@ -91,8 +99,11 @@ impl<W: Write> Transport<W> {
         self.send(&json!({"method": "initialized"}))
     }
 
+    pub(super) fn close_input(self) -> mpsc::Receiver<Result<Frame, ProbeError>> {
+        self.output
+    }
+
     fn send(&mut self, frame: &Value) -> Result<(), ProbeError> {
-        // This client sends only fixed-size requests with no user input.
         serde_json::to_writer(&mut self.input, frame).map_err(|_| ProbeError::Disconnected)?;
         self.input
             .write_all(b"\n")
@@ -119,7 +130,10 @@ pub(super) fn read_frame(
     let frame: Envelope = serde_json::from_slice(line).map_err(|_| ProbeError::Protocol)?;
     match (frame.method, frame.id, frame.result, frame.error) {
         (Some(Value::String(method)), id, None, None) if !method.is_empty() => match id {
-            None => Ok(Frame::Notification),
+            None => Ok(Frame::Notification {
+                method,
+                params: frame.params,
+            }),
             Some(id) if id.is_string() || id.as_i64().is_some() || id.as_u64().is_some() => {
                 Ok(Frame::ServerRequest)
             }

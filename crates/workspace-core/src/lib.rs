@@ -10,7 +10,7 @@ use uuid::Uuid;
 mod scope;
 pub use scope::{AccountStatus, RuntimeScope};
 
-const SCHEMA_VERSION: i64 = 2;
+const SCHEMA_VERSION: i64 = 3;
 const RECENT_LIMIT: u8 = 32;
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -95,7 +95,7 @@ impl Catalog {
                     ) STRICT;
                     CREATE INDEX projects_recent ON projects(recent_order);",
                 )?,
-                1 | SCHEMA_VERSION => (),
+                1..=SCHEMA_VERSION => (),
                 _ => return Err(WorkspaceError::Schema),
             }
             if current < 2 {
@@ -105,10 +105,22 @@ impl Catalog {
                         project_id TEXT NOT NULL REFERENCES projects(id),
                         profile_id TEXT NOT NULL,
                         UNIQUE(project_id, profile_id)
-                    ) STRICT;
-                    PRAGMA user_version = 2;",
+                    ) STRICT;",
                 )?;
             }
+            if current < 3 {
+                migration.execute_batch(
+                    "CREATE TABLE turn_intents (
+                        id INTEGER PRIMARY KEY,
+                        scope_id TEXT NOT NULL REFERENCES runtime_scopes(id),
+                        native_thread_id TEXT,
+                        created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+                        finished_status TEXT
+                    ) STRICT;
+                    CREATE INDEX turn_intents_scope ON turn_intents(scope_id, id);",
+                )?;
+            }
+            migration.pragma_update(None, "user_version", SCHEMA_VERSION)?;
             migration.commit()?;
         }
         connection.pragma_update(None, "foreign_keys", true)?;

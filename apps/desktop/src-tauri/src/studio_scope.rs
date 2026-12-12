@@ -15,7 +15,7 @@ struct RunningLogin {
 pub(super) struct LoginProcess(Option<RunningLogin>);
 
 impl LoginProcess {
-    fn pending(&mut self) -> Result<Option<&str>, &'static str> {
+    pub(super) fn pending(&mut self) -> Result<Option<&str>, &'static str> {
         if let Some(login) = &mut self.0 {
             if login.child.try_wait().map_err(|_| "login")?.is_some() {
                 self.0 = None;
@@ -43,7 +43,7 @@ pub(super) enum ScopeStatus {
     Account(AccountStatus),
 }
 
-fn enabled_profile(app: &App, id: &str) -> Result<Profile, &'static str> {
+pub(super) fn enabled_profile(app: &App, id: &str) -> Result<Profile, &'static str> {
     app.manager
         .state()
         .map_err(|_| "storage")?
@@ -53,7 +53,7 @@ fn enabled_profile(app: &App, id: &str) -> Result<Profile, &'static str> {
         .ok_or("profile")
 }
 
-fn catalog(app: &App) -> Catalog {
+pub(super) fn catalog(app: &App) -> Catalog {
     Catalog::new(&app.manager.root)
 }
 
@@ -63,9 +63,37 @@ fn status(scope: &RuntimeScope, profile: &Profile) -> Result<AccountStatus, &'st
         .map_err(project_error)
 }
 
-fn executable(app: &App) -> Result<PathBuf, &'static str> {
+pub(super) fn executable(app: &App) -> Result<PathBuf, &'static str> {
     let settings = app.manager.settings().map_err(|_| "settings")?;
     system::resolve_codex(settings.codex_path.as_deref()).ok_or("missing")
+}
+
+pub(super) fn ready_scope(
+    app: &App,
+    project: &str,
+    profile: &Profile,
+) -> Result<RuntimeScope, &'static str> {
+    let scope = catalog(app)
+        .authorized_scope(project, &profile.id)
+        .map_err(project_error)?
+        .ok_or("scope")?;
+    if status(&scope, profile)? != AccountStatus::Ready {
+        return Err("account");
+    }
+    Ok(scope)
+}
+
+pub(super) fn runtime_error(error: ProbeError) -> &'static str {
+    match error {
+        ProbeError::Executable => "missing",
+        ProbeError::Unsupported => "unsupported",
+        ProbeError::Timeout => "timeout",
+        ProbeError::Scope => "scope",
+        ProbeError::Policy | ProbeError::ServerRequest => "policy",
+        ProbeError::Input => "input",
+        ProbeError::Checkpoint => "checkpoint",
+        _ => "connection",
+    }
 }
 
 #[tauri::command]
@@ -120,11 +148,20 @@ pub(super) async fn begin_studio_login(
     handle: tauri::AppHandle,
     project_id: String,
     profile_id: String,
+    renew: Option<bool>,
 ) -> Result<ScopeStatus, &'static str> {
     tauri::async_runtime::spawn_blocking(move || {
         let app = handle.state::<App>();
         let mut login = app.studio_login.try_lock().map_err(|_| "busy")?;
         let profile = enabled_profile(&app, &profile_id)?;
+        if app
+            .studio_chat
+            .lock()
+            .map_err(|_| "storage")?
+            .running_for(&profile.id)?
+        {
+            return Err("turn-busy");
+        }
         let scope = catalog(&app)
             .authorized_scope(&project_id, &profile.id)
             .map_err(project_error)?
@@ -136,7 +173,7 @@ pub(super) async fn begin_studio_login(
                 Err("login-busy")
             };
         }
-        if status(&scope, &profile)? == AccountStatus::Ready {
+        if status(&scope, &profile)? == AccountStatus::Ready && !renew.unwrap_or(false) {
             return Ok(ScopeStatus::Account(AccountStatus::Ready));
         }
         let child =
@@ -160,15 +197,17 @@ pub(super) async fn list_studio_threads(
     tauri::async_runtime::spawn_blocking(move || {
         let app = handle.state::<App>();
         let mut login = app.studio_login.try_lock().map_err(|_| "busy")?;
-        let read_scope = || {
+        if app
+            .studio_chat
+            .lock()
+            .map_err(|_| "storage")?
+            .running_for(&profile_id)?
+        {
+            return Err("turn-busy");
+        }
+        let read_scope = || -> Result<_, &'static str> {
             let profile = enabled_profile(&app, &profile_id)?;
-            let scope = catalog(&app)
-                .authorized_scope(&project_id, &profile.id)
-                .map_err(project_error)?
-                .ok_or("scope")?;
-            if status(&scope, &profile)? != AccountStatus::Ready {
-                return Err("account");
-            }
+            let scope = ready_scope(&app, &project_id, &profile)?;
             Ok((scope, profile.identity.fingerprint))
         };
         if login.pending()? == Some(profile_id.as_str()) {
@@ -180,13 +219,7 @@ pub(super) async fn list_studio_threads(
             &scope.home,
             &scope.project_folder,
         )
-        .map_err(|error| match error {
-            ProbeError::Executable => "missing",
-            ProbeError::Unsupported => "unsupported",
-            ProbeError::Timeout => "timeout",
-            ProbeError::Scope => "scope",
-            _ => "connection",
-        })?;
+        .map_err(runtime_error)?;
         let (current, current_fingerprint) = read_scope()?;
         if current.id != scope.id
             || current.project_folder != scope.project_folder

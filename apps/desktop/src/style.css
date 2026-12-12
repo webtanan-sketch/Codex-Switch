@@ -202,6 +202,12 @@ footer > span:last-child { margin-inline-start: auto; }
 .studio-account-select { display: grid; gap: 6px; max-inline-size: 24rem; }
 .studio-account-select select { inline-size: 100%; }
 .studio-session-list { padding-inline-start: 1.4rem; overflow-wrap: anywhere; }
+.studio-chat { margin-block-start: 18px; border-block-start: 1px solid var(--line); padding-block-start: 14px; }
+.studio-chat form { display: grid; gap: 8px; justify-items: start; }
+.studio-chat textarea { inline-size: 100%; resize: vertical; font: inherit; color: inherit; background: #111b1b; border: 1px solid var(--line); border-radius: 7px; padding: 8px 10px; }
+.studio-chat-transcript { display: grid; gap: 8px; }
+.studio-chat-transcript article { border: 1px solid var(--line); border-radius: 7px; padding: 9px 12px; }
+.studio-chat-transcript pre { font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; margin-block: 4px; }
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 @media (max-width: 860px) {

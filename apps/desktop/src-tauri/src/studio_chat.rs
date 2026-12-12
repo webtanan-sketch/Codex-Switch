@@ -1,0 +1,280 @@
+use crate::{
+    studio::project_error,
+    studio_scope::{catalog, enabled_profile, executable, ready_scope, runtime_error},
+    App,
+};
+use codex_runtime::{run_text_turn, ProbeError, TextEvent, TextTurnOutcome, MAX_PROMPT_BYTES};
+use serde::Serialize;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc, Mutex, MutexGuard,
+};
+use tauri::Manager as _;
+
+const MAX_MESSAGES: usize = 16;
+const MAX_MESSAGE_BYTES: usize = 24 * 1024;
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Message {
+    id: String,
+    text: String,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct ChatSnapshot {
+    id: String,
+    revision: u32,
+    prompt: String,
+    model: Option<String>,
+    messages: Vec<Message>,
+    truncated: bool,
+    state: &'static str,
+    problem: Option<&'static str>,
+}
+
+struct ChatJob {
+    project: String,
+    profile: String,
+    stop: AtomicBool,
+    snapshot: Mutex<ChatSnapshot>,
+}
+
+impl ChatJob {
+    fn snapshot(&self) -> Result<MutexGuard<'_, ChatSnapshot>, &'static str> {
+        self.snapshot.lock().map_err(|_| "storage")
+    }
+
+    fn is_running(&self) -> Result<bool, &'static str> {
+        Ok(matches!(
+            self.snapshot()?.state,
+            "starting" | "running" | "stopping"
+        ))
+    }
+
+    fn request_stop(&self, snapshot: &mut ChatSnapshot) {
+        if matches!(snapshot.state, "starting" | "running") {
+            self.stop.store(true, Ordering::Relaxed);
+            snapshot.state = "stopping";
+            snapshot.revision = snapshot.revision.saturating_add(1);
+        }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct ChatJobs(Option<Arc<ChatJob>>);
+
+impl ChatJobs {
+    pub(super) fn running_for(&self, profile: &str) -> Result<bool, &'static str> {
+        match self.0.as_ref() {
+            Some(job) if job.profile == profile => job.is_running(),
+            _ => Ok(false),
+        }
+    }
+
+    pub(super) fn stop_for(&self, profile: &str) {
+        if let Some(job) = self.0.as_ref().filter(|job| job.profile == profile) {
+            if let Ok(mut snapshot) = job.snapshot() {
+                job.request_stop(&mut snapshot);
+            }
+        }
+    }
+}
+
+fn display_text(target: &mut String, text: &str, replace: bool) -> bool {
+    if replace {
+        target.clear();
+    }
+    let max = MAX_MESSAGE_BYTES.saturating_sub(target.len());
+    let mut end = text.len().min(max);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    target.push_str(&text[..end]);
+    end < text.len()
+}
+
+fn add_text(snapshot: &mut ChatSnapshot, id: String, text: &str, replace: bool) {
+    let position = snapshot
+        .messages
+        .iter()
+        .position(|message| message.id == id);
+    let position = match position {
+        Some(index) => index,
+        None if snapshot.messages.len() < MAX_MESSAGES => {
+            snapshot.messages.push(Message {
+                id,
+                text: String::new(),
+            });
+            snapshot.messages.len() - 1
+        }
+        None => {
+            snapshot.truncated = true;
+            return;
+        }
+    };
+    snapshot.truncated |= display_text(&mut snapshot.messages[position].text, text, replace);
+}
+
+#[tauri::command]
+pub(super) async fn start_studio_chat(
+    handle: tauri::AppHandle,
+    project_id: String,
+    profile_id: String,
+    prompt: String,
+) -> Result<ChatSnapshot, &'static str> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if prompt.trim().is_empty() || prompt.len() > MAX_PROMPT_BYTES {
+            return Err("input");
+        }
+        let app = handle.state::<App>();
+        let mut login = app.studio_login.try_lock().map_err(|_| "busy")?;
+        if login.pending()? == Some(profile_id.as_str()) {
+            return Err("login-busy");
+        }
+        let mut jobs = app.studio_chat.lock().map_err(|_| "storage")?;
+        if let Some(job) = jobs.0.as_ref() {
+            if job.is_running()? {
+                return Err("turn-busy");
+            }
+        }
+        let profile = enabled_profile(&app, &profile_id)?;
+        let scope = ready_scope(&app, &project_id, &profile)?;
+        let executable = executable(&app)?;
+        let catalog = catalog(&app);
+        let intent = catalog.record_turn_intent(&scope).map_err(project_error)?;
+        let snapshot = ChatSnapshot {
+            id: intent.to_string(),
+            revision: 1,
+            prompt: prompt.clone(),
+            model: None,
+            messages: Vec::new(),
+            truncated: false,
+            state: "starting",
+            problem: None,
+        };
+        let job = Arc::new(ChatJob {
+            project: project_id,
+            profile: profile_id,
+            stop: AtomicBool::new(false),
+            snapshot: Mutex::new(snapshot.clone()),
+        });
+        jobs.0 = Some(job.clone());
+        drop(jobs);
+        drop(login);
+        let worker_handle = handle.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            let result = run_text_turn(
+                &executable,
+                &scope.home,
+                &scope.project_folder,
+                &prompt,
+                &job.stop,
+                |event| {
+                    if let TextEvent::Thread { id, .. } = &event {
+                        let app = worker_handle.state::<App>();
+                        let current_profile =
+                            enabled_profile(&app, &job.profile).map_err(|_| ProbeError::Scope)?;
+                        let current = ready_scope(&app, &job.project, &current_profile)
+                            .map_err(|_| ProbeError::Scope)?;
+                        if current.id != scope.id
+                            || current.home != scope.home
+                            || current.project_folder != scope.project_folder
+                            || current_profile.identity.fingerprint != profile.identity.fingerprint
+                        {
+                            return Err(ProbeError::Scope);
+                        }
+                        catalog
+                            .bind_turn_thread(intent, id)
+                            .map_err(|_| ProbeError::Checkpoint)?;
+                    }
+                    let mut snapshot = job.snapshot().map_err(|_| ProbeError::Checkpoint)?;
+                    match event {
+                        TextEvent::Thread { model, .. } => {
+                            snapshot.model = Some(model);
+                            if snapshot.state != "stopping" {
+                                snapshot.state = "running";
+                            }
+                        }
+                        TextEvent::Delta { item, text } => {
+                            add_text(&mut snapshot, item, &text, false)
+                        }
+                        TextEvent::Message { item, text } => {
+                            add_text(&mut snapshot, item, &text, true)
+                        }
+                    }
+                    snapshot.revision = snapshot.revision.saturating_add(1);
+                    Ok(())
+                },
+            );
+            let started = job
+                .snapshot()
+                .is_ok_and(|snapshot| snapshot.model.is_some());
+            let (state, mut problem) = match result {
+                Ok(TextTurnOutcome::Completed) => ("completed", None),
+                Ok(TextTurnOutcome::Interrupted) => ("interrupted", None),
+                Ok(TextTurnOutcome::Quota) => ("quota", None),
+                Ok(TextTurnOutcome::SignInRequired) => ("sign-in-required", None),
+                Ok(TextTurnOutcome::Failed) => ("failed", None),
+                Err(error) if started => ("review-required", Some(runtime_error(error))),
+                Err(error) => ("failed", Some(runtime_error(error))),
+            };
+            if catalog.finish_turn_intent(intent, state).is_err() {
+                problem = Some("checkpoint");
+            }
+            if let Ok(mut snapshot) = job.snapshot() {
+                snapshot.state = state;
+                snapshot.problem = problem;
+                snapshot.revision = snapshot.revision.saturating_add(1);
+            }
+        });
+        Ok(snapshot)
+    })
+    .await
+    .map_err(|_| "connection")?
+}
+
+#[tauri::command]
+pub(super) fn read_studio_chat(
+    app: tauri::State<App>,
+    project_id: String,
+    profile_id: String,
+    known_id: Option<String>,
+    known_revision: Option<u32>,
+) -> Result<Option<ChatSnapshot>, &'static str> {
+    let jobs = app.studio_chat.lock().map_err(|_| "storage")?;
+    let Some(job) = jobs
+        .0
+        .as_ref()
+        .filter(|job| job.project == project_id && job.profile == profile_id)
+    else {
+        return Ok(None);
+    };
+    let snapshot = job.snapshot()?;
+    if known_id.as_deref() == Some(&snapshot.id) && known_revision == Some(snapshot.revision) {
+        return Ok(None);
+    }
+    Ok(Some(snapshot.clone()))
+}
+
+#[tauri::command]
+pub(super) fn stop_studio_chat(
+    app: tauri::State<App>,
+    project_id: String,
+    profile_id: String,
+    id: String,
+) -> Result<ChatSnapshot, &'static str> {
+    let jobs = app.studio_chat.lock().map_err(|_| "storage")?;
+    let job = jobs
+        .0
+        .as_ref()
+        .filter(|job| job.project == project_id && job.profile == profile_id)
+        .ok_or("scope")?;
+    let mut snapshot = job.snapshot()?;
+    if snapshot.id != id {
+        return Err("scope");
+    }
+    job.request_stop(&mut snapshot);
+    Ok(snapshot.clone())
+}

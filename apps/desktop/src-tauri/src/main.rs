@@ -3,6 +3,8 @@ mod monitor;
 #[cfg(feature = "studio-v2")]
 mod studio;
 #[cfg(feature = "studio-v2")]
+mod studio_chat;
+#[cfg(feature = "studio-v2")]
 mod studio_scope;
 use account_core::{system, usage::UsageSnapshot, Manager, Profile, Settings};
 use std::{collections::HashMap, path::PathBuf, sync::Arc};
@@ -20,6 +22,8 @@ struct App {
     studio_folder_picker: std::sync::Mutex<()>,
     #[cfg(feature = "studio-v2")]
     studio_login: std::sync::Mutex<studio_scope::LoginProcess>,
+    #[cfg(feature = "studio-v2")]
+    studio_chat: std::sync::Mutex<studio_chat::ChatJobs>,
 }
 fn err(e: account_core::Error) -> String {
     e.to_string()
@@ -266,6 +270,12 @@ fn set_profile_disabled(
         &result,
     );
     result.map_err(err)?;
+    #[cfg(feature = "studio-v2")]
+    if disabled {
+        if let Ok(jobs) = app.studio_chat.lock() {
+            jobs.stop_for(&id);
+        }
+    }
     app.monitor.invalidate(&id);
     let _ = refresh_tray(&handle);
     let _ = handle.emit("profiles-updated", ());
@@ -391,6 +401,8 @@ fn main() {
                 studio_folder_picker: std::sync::Mutex::new(()),
                 #[cfg(feature = "studio-v2")]
                 studio_login: std::sync::Mutex::default(),
+                #[cfg(feature = "studio-v2")]
+                studio_chat: std::sync::Mutex::default(),
             };
             let state = manager.state()?;
             let p = state
@@ -488,6 +500,12 @@ fn main() {
             studio_scope::begin_studio_login,
             #[cfg(feature = "studio-v2")]
             studio_scope::list_studio_threads,
+            #[cfg(feature = "studio-v2")]
+            studio_chat::start_studio_chat,
+            #[cfg(feature = "studio-v2")]
+            studio_chat::read_studio_chat,
+            #[cfg(feature = "studio-v2")]
+            studio_chat::stop_studio_chat,
             #[cfg(feature = "studio-v2")]
             studio::open_studio_project,
             read_profile_usage,
