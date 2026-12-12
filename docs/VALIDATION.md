@@ -1,5 +1,15 @@
 # Validation record
 
+## V2 interrupted-turn recovery — 2026-12-12
+
+Recorded on `feat/v2-codex-runtime`, code commit `cc43417` (`feat(studio): add scoped interrupted-turn recovery`). This development increment adds a scope-bound review path; it does not complete release acceptance.
+
+- The new Workspace test covers unfinished, active, and completed intents, another profile, another project, and the reviewed marker. The Rust test could not reach compilation: `link.exe` is missing for the installed MSVC target, and the C: drive had no free space. Rust formatting passed, but the new Rust code is not type-checked on this machine yet.
+- Desktop, VS Code extension, and shared-types TypeScript checks passed. The desktop JavaScript suite passed all 4 tests. Vite 6.4.5 production build passed.
+- Moli 1.1.30 `--lazy` UI verification passed all 23 scenarios, including scoped recovery listing, opening the recorded Studio thread for inspection, explicitly dismissing both notices, and confirming no turn was automatically resent. The recovery scenario used synthetic fixtures.
+- `git diff --check` and `cargo fmt --all -- --check` passed. Bilingual recovery guidance was added in `STUDIO_RECOVERY.md` and `STUDIO_RECOVERY.fa.md`.
+- Not run: Rust unit tests, Tauri native compilation, real-account or power-loss recovery, migration/uninstall, Windows 10/11 installer acceptance, VSIX/standalone packaging, signing, or performance benchmarks. These release gates remain open.
+
 ## V2 development verification — local synthetic checks — 2026-12-12
 
 Recorded on `feat/v2-codex-runtime`, commit `048f9ca` (`feat(studio): browse local Codex conversation history`). This is a development check, not a release or completion of Windows 10/11 acceptance.

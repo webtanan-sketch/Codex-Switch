@@ -1,5 +1,7 @@
 # Codex conversation history in Studio
 
+If a Studio turn has no recorded outcome after an interruption, Studio shows a scoped recovery notice and never retries the request automatically. See [Review an unfinished Studio run](STUDIO_RECOVERY.md).
+
 Studio has two distinct conversation lists:
 
 - **Studio conversations** use the profile's isolated Codex home. Matching threads can be reopened and continued in Studio under that profile.
