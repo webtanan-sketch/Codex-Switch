@@ -102,6 +102,7 @@ struct ListedThread {
 pub struct ProjectThreads {
     pub threads: Vec<ProjectThread>,
     pub has_more: bool,
+    pub next_cursor: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -171,10 +172,29 @@ pub fn list_project_threads(
     home: &Path,
     project: &Path,
 ) -> Result<ProjectThreads, ProbeError> {
+    list_project_threads_page(executable, home, project, None, None)
+}
+
+/// Read a bounded page of conversations for a single project from an authorized Codex home.
+/// The opaque cursor and optional title filter are passed through to the official App Server.
+pub fn list_project_threads_page(
+    executable: &Path,
+    home: &Path,
+    project: &Path,
+    cursor: Option<&str>,
+    search_term: Option<&str>,
+) -> Result<ProjectThreads, ProbeError> {
+    if cursor.is_some_and(|value| !history::valid_cursor(value))
+        || search_term.is_some_and(|value| {
+            value.len() > 800 || value.chars().count() > 200 || value.chars().any(char::is_control)
+        })
+    {
+        return Err(ProbeError::Input);
+    }
     let home = scoped_home(home, project)?;
     let command = app_server_command(executable, &home, "cli_auth_credentials_store=\"file\"")?;
     run_server(command, |transport| {
-        read_project_threads(transport, &home, project)
+        read_project_threads(transport, &home, project, cursor, search_term)
     })
 }
 
@@ -334,20 +354,43 @@ fn read_project_threads(
     transport: &mut Transport<impl Write>,
     home: &Path,
     project: &Path,
+    cursor: Option<&str>,
+    search_term: Option<&str>,
 ) -> Result<ProjectThreads, ProbeError> {
     initialize(transport, home)?;
-    let page: ThreadListResponse<ListedThread> =
-        transport.request("thread/list", json!({"cwd": project, "limit": 20}), TIMEOUT)?;
+    let page: ThreadListResponse<ListedThread> = transport.request(
+        "thread/list",
+        json!({
+            "cwd": project,
+            "limit": 20,
+            "cursor": cursor,
+            "searchTerm": search_term,
+            "sortKey": "updated_at",
+            "sourceKinds": ["cli", "vscode", "appServer", "unknown"],
+            "useStateDbOnly": true
+        }),
+        TIMEOUT,
+    )?;
     if page.data.len() > 20
+        || !page
+            .next_cursor
+            .as_deref()
+            .is_none_or(history::valid_cursor)
+        || page
+            .next_cursor
+            .as_deref()
+            .is_some_and(|next| Some(next) == cursor)
         || page
             .data
             .iter()
-            .any(|entry| !same_project(&entry.cwd, project))
+            .any(|entry| !history::valid_id(&entry.id) || !same_project(&entry.cwd, project))
     {
         return Err(ProbeError::Scope);
     }
+    let next_cursor = page.next_cursor;
     Ok(ProjectThreads {
-        has_more: page.next_cursor.is_some(),
+        has_more: next_cursor.is_some(),
+        next_cursor,
         threads: page
             .data
             .into_iter()

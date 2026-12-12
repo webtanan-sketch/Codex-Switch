@@ -84,6 +84,23 @@ pub(super) fn ready_scope(
     Ok(scope)
 }
 
+fn codex_home_scope(
+    app: &App,
+    project: &str,
+    profile: &Profile,
+) -> Result<RuntimeScope, &'static str> {
+    let scoped = ready_scope(app, project, profile)?;
+    let scope = RuntimeScope {
+        id: format!("{}:codex-home", scoped.id),
+        project_folder: scoped.project_folder,
+        home: app.manager.home.clone(),
+    };
+    if status(&scope, profile)? != AccountStatus::Ready {
+        return Err("native-account");
+    }
+    Ok(scope)
+}
+
 pub(super) fn ensure_unchanged(
     app: &App,
     project: &str,
@@ -229,18 +246,75 @@ pub(super) async fn list_studio_threads(
     handle: tauri::AppHandle,
     project_id: String,
     profile_id: String,
+    cursor: Option<String>,
+    search_term: Option<String>,
 ) -> Result<ProjectThreads, &'static str> {
     tauri::async_runtime::spawn_blocking(move || {
         let app = handle.state::<App>();
         read_scoped(&app, &project_id, &profile_id, |catalog, scope, exe| {
-            let mut page =
-                codex_runtime::list_project_threads(exe, &scope.home, &scope.project_folder)
-                    .map_err(runtime_error)?;
+            let mut page = codex_runtime::list_project_threads_page(
+                exe,
+                &scope.home,
+                &scope.project_folder,
+                cursor.as_deref(),
+                search_term.as_deref(),
+            )
+            .map_err(runtime_error)?;
             let owned = catalog
                 .owned_threads(scope, page.threads.iter().map(|thread| thread.id.as_str()))
                 .map_err(project_error)?;
             page.threads.retain(|thread| owned.contains(&thread.id));
             Ok(page)
+        })
+    })
+    .await
+    .map_err(|_| "connection")?
+}
+
+#[tauri::command]
+pub(super) async fn list_codex_threads(
+    handle: tauri::AppHandle,
+    project_id: String,
+    profile_id: String,
+    cursor: Option<String>,
+    search_term: Option<String>,
+) -> Result<ProjectThreads, &'static str> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let app = handle.state::<App>();
+        read_native_scoped(&app, &project_id, &profile_id, |scope, exe| {
+            codex_runtime::list_project_threads_page(
+                exe,
+                &scope.home,
+                &scope.project_folder,
+                cursor.as_deref(),
+                search_term.as_deref(),
+            )
+            .map_err(runtime_error)
+        })
+    })
+    .await
+    .map_err(|_| "connection")?
+}
+
+#[tauri::command]
+pub(super) async fn read_codex_thread_history(
+    handle: tauri::AppHandle,
+    project_id: String,
+    profile_id: String,
+    thread_id: String,
+    cursor: Option<String>,
+) -> Result<ThreadHistory, &'static str> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let app = handle.state::<App>();
+        read_native_scoped(&app, &project_id, &profile_id, |scope, exe| {
+            codex_runtime::read_project_history(
+                exe,
+                &scope.home,
+                &scope.project_folder,
+                &thread_id,
+                cursor.as_deref(),
+            )
+            .map_err(runtime_error)
         })
     })
     .await
@@ -354,5 +428,36 @@ fn read_scoped<T>(
     let scope = ready_scope(app, project_id, &profile)?;
     let result = read(&catalog(app), &scope, &executable(app)?)?;
     ensure_unchanged(app, project_id, &profile, &scope)?;
+    Ok(result)
+}
+
+fn read_native_scoped<T>(
+    app: &App,
+    project_id: &str,
+    profile_id: &str,
+    read: impl FnOnce(&RuntimeScope, &Path) -> Result<T, &'static str>,
+) -> Result<T, &'static str> {
+    let mut login = app.studio_login.try_lock().map_err(|_| "busy")?;
+    if app
+        .studio_chat
+        .lock()
+        .map_err(|_| "storage")?
+        .running_for(profile_id)?
+    {
+        return Err("turn-busy");
+    }
+    if login.pending()? == Some(profile_id) {
+        return Err("login-busy");
+    }
+    let profile = enabled_profile(app, profile_id)?;
+    let scope = codex_home_scope(app, project_id, &profile)?;
+    let result = read(&scope, &executable(app)?)?;
+    let current = codex_home_scope(app, project_id, &enabled_profile(app, profile_id)?)?;
+    if current.id != scope.id
+        || current.project_folder != scope.project_folder
+        || current.home != scope.home
+    {
+        return Err("scope");
+    }
     Ok(result)
 }

@@ -136,7 +136,7 @@
         if (args.changeId === 'fixture-staged') return {kind:'text',patch:'@@ -1 +1 @@\n-Previous\n+Staged <script>\n',truncated:false};
         return {kind:'text',patch:'@@ -1 +1 @@\n-Staged\n+Working tree\n',truncated:false};
       }
-      if (['studio_scope_status', 'authorize_studio_scope', 'begin_studio_login', 'list_studio_threads'].includes(command)) {
+      if (['studio_scope_status', 'authorize_studio_scope', 'begin_studio_login', 'list_studio_threads', 'list_codex_threads'].includes(command)) {
         const {projectId, profileId} = args;
         const key = `${projectId}/${profileId}`;
         if (!snapshot.state.profiles.some(profile => profile.id === profileId && !profile.disabled)) throw 'profile';
@@ -149,7 +149,14 @@
         }
         if (command === 'list_studio_threads') {
           if (status !== 'ready') throw 'account';
-          return {threads:[{id:'fixture-thread',name:'Saved project discussion'}],hasMore:false};
+          if (args.cursor === 'fixture-next') {
+            return {threads:[{id:'fixture-thread-2',name:'Another saved discussion'}],hasMore:false,nextCursor:null};
+          }
+          return {threads:[{id:'fixture-thread',name:'Saved project discussion'}],hasMore:true,nextCursor:'fixture-next'};
+        }
+        if (command === 'list_codex_threads') {
+          if (status !== 'ready') throw 'account';
+          return {threads:[{id:'native-fixture-thread',name:'Codex app discussion'}],hasMore:false,nextCursor:null};
         }
         return status;
       }
@@ -260,6 +267,14 @@
           {id:'saved-question',turnId:'stored-turn',role:'user',text:'پرسش ذخیره‌شده',truncated:false},
           {id:'saved-reply',turnId:'stored-turn',role:'assistant',text:'پاسخ ذخیره‌شده <b>safe</b>',truncated:false},
         ],nextCursor:'fixture-older'};
+      }
+      if (command === 'read_codex_thread_history') {
+        if (!projectScopes.has(`${args.projectId}/${args.profileId}`) || studioLogins.get(args.profileId) !== 'ready') throw 'account';
+        if (args.threadId !== 'native-fixture-thread') throw 'scope';
+        return {messages:[
+          {id:'native-user',turnId:'native-turn',role:'user',text:'Question from Codex',truncated:false},
+          {id:'native-assistant',turnId:'native-turn',role:'assistant',text:'Saved Codex answer',truncated:false},
+        ],nextCursor:null};
       }
       if (command === 'read_all_profile_usage') return dashboard();
       if (command === 'read_profile_usage' || command === 'read_usage') {

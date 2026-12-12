@@ -195,7 +195,7 @@ fn append_text(target: &mut String, text: &str) -> bool {
     end < text.len()
 }
 
-fn valid_cursor(cursor: &str) -> bool {
+pub(super) fn valid_cursor(cursor: &str) -> bool {
     !cursor.is_empty() && cursor.len() <= MAX_CURSOR_BYTES && !cursor.chars().any(char::is_control)
 }
 

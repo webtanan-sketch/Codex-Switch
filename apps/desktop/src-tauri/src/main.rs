@@ -519,7 +519,11 @@ fn main() {
             #[cfg(feature = "studio-v2")]
             studio_scope::list_studio_threads,
             #[cfg(feature = "studio-v2")]
+            studio_scope::list_codex_threads,
+            #[cfg(feature = "studio-v2")]
             studio_scope::studio_thread_history,
+            #[cfg(feature = "studio-v2")]
+            studio_scope::read_codex_thread_history,
             #[cfg(feature = "studio-v2")]
             studio_scope::list_studio_skills,
             #[cfg(feature = "studio-v2")]

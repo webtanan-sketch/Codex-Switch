@@ -58,13 +58,14 @@ function problemText(error: unknown) {
   return studioDraftError(error) ?? (Object.hasOwn(problems, code) ? problems[code] : problems.connection);
 }
 
-export function StudioChat({projectId, profileId, selectedThread, disabled, onBusyChange, onRenew, t}: {
+export function StudioChat({projectId, profileId, selectedThread, disabled, onBusyChange, onRenew, t, restoreActiveRun}: {
   projectId: string; profileId: string; selectedThread: string | null | undefined;
-  disabled: boolean;
-  onBusyChange: (busy: boolean) => void; onRenew: () => void; t: (message: string) => string;
+  disabled: boolean; restoreActiveRun?: boolean;
+  onBusyChange: (busy: boolean, running: boolean, id: string | null, thread: string | null) => void;
+  onRenew: () => void; t: (message: string) => string;
 }) {
   const [snapshot, setSnapshot] = useState<StudioChatSnapshot>();
-  const [initializing, setInitializing] = useState(selectedThread !== null);
+  const [initializing, setInitializing] = useState(selectedThread !== null || restoreActiveRun === true);
   const [busy, setBusy] = useState(false);
   const [composerBusy, setComposerBusy] = useState(false);
   const [error, setError] = useState("");
@@ -80,9 +81,8 @@ export function StudioChat({projectId, profileId, selectedThread, disabled, onBu
   const finishedTurn = !running ? snapshot?.id : undefined;
 
   useEffect(() => {
-    onBusyChange(running || busy || historyBusy || composerBusy);
-    return () => onBusyChange(false);
-  }, [busy, composerBusy, historyBusy, onBusyChange, running]);
+    onBusyChange(Boolean(running || busy || historyBusy || composerBusy), Boolean(running), snapshot?.id ?? null, snapshot?.threadId ?? threadId);
+  }, [busy, composerBusy, historyBusy, onBusyChange, running, snapshot?.id, snapshot?.threadId, threadId]);
 
   useEffect(() => {
     if (initializing || !threadId || running) return;

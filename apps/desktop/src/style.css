@@ -211,6 +211,9 @@ footer > span:last-child { margin-inline-start: auto; }
 .studio-search-metadata { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 8px; }
 .studio-search-metadata dd { margin: 0; overflow-wrap: anywhere; }
 .studio-session-scope { margin-block: 20px; border-block-start: 1px solid var(--line); padding-block-start: 14px; }
+.studio-native-history { margin-block: 12px; border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px; }
+.studio-native-history > summary { cursor: pointer; font-weight: 650; }
+.studio-native-history .studio-chat-transcript { margin-block-start: 12px; }
 .studio-git-review { margin-block: 20px; border-block-start: 1px solid var(--line); padding-block-start: 14px; }
 .studio-git-review .studio-project-list button { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; }
 .studio-git-review button[aria-pressed="true"] { border-color: var(--accent); }

@@ -17,7 +17,7 @@ export type StudioReviewPatch =
   | {kind: "text"; patch: string; truncated: boolean}
   | {kind: "no-text-change" | "protected" | "unavailable" | "too-large"};
 export type StudioScopeStatus = "unbound" | "signed-out" | "signing-in" | "identity-mismatch" | "invalid-credentials" | "ready";
-export interface StudioProjectThreads { threads: {id: string; name: string | null}[]; hasMore: boolean }
+export interface StudioProjectThreads { threads: {id: string; name: string | null}[]; hasMore: boolean; nextCursor: string | null }
 export interface StudioThreadHistory {
   messages: {id: string; turnId: string; role: "user" | "assistant"; text: string; truncated: boolean}[];
   nextCursor: string | null;

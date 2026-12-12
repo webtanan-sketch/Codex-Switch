@@ -39,13 +39,18 @@ fn project_catalog_passes_cwd_and_discards_responses_from_other_projects() {
                 .unwrap();
         }
         let mut input = Vec::new();
-        let result =
-            read_project_threads(&mut Transport::new(&mut input, receiver), &home, &project);
+        let result = read_project_threads(
+            &mut Transport::new(&mut input, receiver),
+            &home,
+            &project,
+            None,
+            None,
+        );
         if accepted {
             assert_eq!(
                 serde_json::to_value(result.unwrap()).unwrap(),
                 json!({
-                    "threads":[{"id":"fixture","name":"یادداشت"}],"hasMore":true
+                    "threads":[{"id":"fixture","name":"یادداشت"}],"hasMore":true,"nextCursor":"page-two"
                 })
             );
         } else {
@@ -55,7 +60,70 @@ fn project_catalog_passes_cwd_and_discards_responses_from_other_projects() {
             serde_json::from_slice(input.split(|byte| *byte == b'\n').nth(2).unwrap()).unwrap();
         assert_eq!(
             request,
-            json!({"id":2,"method":"thread/list","params":{"cwd":project,"limit":20}})
+            json!({"id":2,"method":"thread/list","params":{
+                "cwd":project,"limit":20,"cursor":null,"searchTerm":null,"sortKey":"updated_at",
+                "sourceKinds":["cli","vscode","appServer","unknown"],"useStateDbOnly":true
+            }})
+        );
+    }
+}
+
+#[test]
+fn project_catalog_forwards_title_search_and_opaque_page_cursor() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = fs::canonicalize(temp.path()).unwrap();
+    let project = home.join("Project A");
+    let frames = format!(
+        "{}\n{}\n",
+        initialize_reply(&home),
+        json!({"id":2,"result":{"data":[{"id":"thread-1","name":"Build task","cwd":project,
+            "preview":"SENSITIVE_FIXTURE"}],"nextCursor":"cursor-2"}})
+    );
+    let (sender, receiver) = mpsc::sync_channel(QUEUE_DEPTH);
+    for frame in frames.lines() {
+        sender
+            .send(read_frame(
+                &mut Cursor::new(format!("{frame}\n")),
+                &mut Vec::new(),
+            ))
+            .unwrap();
+    }
+    let mut input = Vec::new();
+    let page = read_project_threads(
+        &mut Transport::new(&mut input, receiver),
+        &home,
+        &project,
+        Some("cursor-1"),
+        Some("Build"),
+    )
+    .unwrap();
+    assert_eq!(
+        serde_json::to_value(page).unwrap(),
+        json!({"threads":[{"id":"thread-1","name":"Build task"}],"hasMore":true,"nextCursor":"cursor-2"})
+    );
+    let request: Value =
+        serde_json::from_slice(input.split(|byte| *byte == b'\n').nth(2).unwrap()).unwrap();
+    assert_eq!(request["params"]["cursor"], "cursor-1");
+    assert_eq!(request["params"]["searchTerm"], "Build");
+    assert_eq!(request["params"]["sortKey"], "updated_at");
+    assert_eq!(request["params"]["useStateDbOnly"], true);
+    assert_eq!(request["params"]["sourceKinds"][0], "cli");
+}
+
+#[test]
+fn project_catalog_rejects_unbounded_or_control_character_cursors_before_launch() {
+    let long_cursor = "x".repeat(4097);
+    for cursor in ["\n", long_cursor.as_str()] {
+        assert_eq!(
+            list_project_threads_page(
+                Path::new("missing-codex.exe"),
+                Path::new("missing-home"),
+                Path::new("missing-project"),
+                Some(cursor),
+                None,
+            )
+            .unwrap_err(),
+            ProbeError::Input
         );
     }
 }
