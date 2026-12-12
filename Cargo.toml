@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
 members = ["crates/*", "apps/desktop/src-tauri"]
-default-members = ["crates/account-core", "crates/codex-auth", "crates/profile-vault", "crates/vscode-ipc"]
+default-members = ["crates/account-core", "crates/codex-auth", "crates/codex-runtime", "crates/profile-vault", "crates/vscode-ipc"]
 
 [workspace.package]
 version = "0.1.8"

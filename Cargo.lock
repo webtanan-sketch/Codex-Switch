@@ -524,6 +524,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "codex-runtime"
+version = "0.1.8"
+dependencies = [
+ "profile-vault",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "windows-sys 0.59.0",
+]
+
+[[package]]
 name = "combine"
 version = "4.6.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
