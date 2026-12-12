@@ -6,6 +6,7 @@ mod command_output;
 mod compatibility;
 mod history;
 mod skills;
+mod test_output;
 mod transport;
 mod usage;
 pub use approval::{ApprovalFile, ApprovalPrompt, ReviewDecision};

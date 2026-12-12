@@ -45,6 +45,16 @@ export interface StudioCommandActivity {
   output: string;
   redacted: boolean;
   truncated: boolean;
+  testOutput: StudioTestOutput | null;
+}
+
+export type StudioTestRunner = "rust" | "nodeSpec" | "nodeTap" | "pytest";
+export type StudioTestOutcome = "passed" | "failed" | "skipped" | "errors" | "cancelled" | "todo" |
+  "expectedFailures" | "unexpectedPasses" | "measured" | "filtered" | "warnings";
+export interface StudioTestOutput {
+  summaries: Partial<Record<StudioTestRunner, {reports: number; counts: Partial<Record<StudioTestOutcome, number>>}>>;
+  details: string[];
+  detailsLimited: boolean;
 }
 
 export interface StudioMcpStartup {

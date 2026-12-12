@@ -3,6 +3,7 @@ import {invoke} from "@tauri-apps/api/core";
 import type {StudioChatSnapshot, StudioCommandActivity, StudioMcpStartup, StudioSubmissionOptions, StudioThreadHistory} from "@codex-manager/shared-types";
 import {StudioDraftComposer, studioDraftError} from "./StudioDraftComposer";
 import {StudioTokenHistory, StudioTokenUsage} from "./StudioTokenUsage";
+import {StudioTestResults} from "./StudioTestResults";
 
 const operations = {add: "افزودن", update: "ویرایش", delete: "حذف"};
 const commandStates: Record<StudioCommandActivity["state"], string> = {
@@ -225,6 +226,7 @@ export function StudioChat({projectId, profileId, selectedThread, disabled, onBu
             {command.exitCode !== null && command.durationMs !== null && " · "}
             {command.durationMs !== null && <span><bdi>{command.durationMs}</bdi> {t("میلی‌ثانیه")}</span>}
           </p>}
+          {command.testOutput && <StudioTestResults output={command.testOutput} t={t}/>}
           {command.output && <pre dir="auto" tabIndex={0} aria-label={t("خروجی فرمان")}>{command.output}</pre>}
           {command.redacted && <p className="hint">{t("بخش‌هایی از خروجی به دلیل احتمال وجود اطلاعات حساس پنهان شدند.")}</p>}
           {command.truncated && <p className="hint">{t("خروجی از سقف نمایش بیشتر است.")}</p>}

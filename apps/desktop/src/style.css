@@ -271,6 +271,12 @@ footer > span:last-child { margin-inline-start: auto; }
 .studio-commands details { border: 1px solid var(--line); border-radius: 7px; padding: 8px 10px; min-inline-size: 0; }
 .studio-commands summary { cursor: pointer; overflow-wrap: anywhere; }
 .studio-commands pre { font-family: ui-monospace, Consolas, monospace; max-block-size: 15rem; overflow: auto; margin-block: 6px 0; padding: 8px; background: #111b1b; border-radius: 4px; }
+.studio-test-results { margin-block: 8px; padding-block-start: 8px; border-block-start: 1px solid var(--line); }
+.studio-test-results h5 { margin: 0; font-size: inherit; }
+.studio-test-results dl { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-block: 4px 8px; }
+.studio-test-results dl > div { display: flex; gap: 4px; }
+.studio-test-results dd { margin: 0; font-weight: 600; }
+.studio-test-results code { overflow-wrap: anywhere; }
 .studio-approval { border: 1px solid var(--line); border-radius: 7px; padding: 10px 12px; min-inline-size: 0; }
 .studio-approval h4, .studio-approval p { margin-block: 0 6px; }
 .studio-approval ul { list-style: none; display: grid; gap: 8px; padding: 0; margin-block: 10px; }

@@ -1,4 +1,9 @@
-use crate::{history::valid_id, same_project, ProbeError};
+use crate::{
+    history::valid_id,
+    same_project,
+    test_output::{TestOutput, TestOutputReader},
+    ProbeError,
+};
 use regex::Regex;
 use serde::Serialize;
 use serde_json::Value;
@@ -35,6 +40,7 @@ pub struct CommandActivity {
     output: String,
     redacted: bool,
     truncated: bool,
+    test_output: Option<TestOutput>,
 }
 
 impl CommandActivity {
@@ -51,6 +57,7 @@ impl CommandActivity {
 
 struct CommandStream {
     activity: CommandActivity,
+    tests: TestOutputReader,
     pending: String,
     oversized: bool,
     private_key: bool,
@@ -68,7 +75,9 @@ impl CommandStream {
                 output: String::new(),
                 redacted: false,
                 truncated: false,
+                test_output: None,
             },
+            tests: TestOutputReader::default(),
             pending: String::new(),
             oversized: false,
             private_key: false,
@@ -96,6 +105,7 @@ impl CommandStream {
             self.oversized = false;
             // Its uninspected bytes could contain the beginning of a private key.
             self.private_key = true;
+            self.tests.gap();
             return;
         }
         let line = normalize(&self.pending.replace("\r\n", "\n"));
@@ -111,10 +121,14 @@ impl CommandStream {
         self.private_key = (self.private_key || begin_key) && !end_key;
         if hidden {
             self.activity.redacted = true;
-        } else if self.activity.output.len() + line.len() <= MAX_OUTPUT_BYTES {
-            self.activity.output.push_str(&line);
+            self.tests.gap();
         } else {
-            self.activity.truncated = true;
+            self.tests.line(&line);
+            if self.activity.output.len() + line.len() <= MAX_OUTPUT_BYTES {
+                self.activity.output.push_str(&line);
+            } else {
+                self.activity.truncated = true;
+            }
         }
         self.pending.clear();
     }
@@ -218,6 +232,7 @@ impl<'a> Commands<'a> {
             {
                 // The completion snapshot replaces the earlier stream to avoid duplicate output.
                 stream.activity.output.clear();
+                stream.tests = TestOutputReader::default();
                 stream.oversized = false;
                 stream.pending.clear();
                 stream.private_key = false;
@@ -229,6 +244,9 @@ impl<'a> Commands<'a> {
             stream.activity.state = state;
             stream.activity.exit_code = exit_code;
             stream.activity.duration_ms = item["durationMs"].as_u64();
+            if matches!(state, CommandState::Completed | CommandState::Failed) {
+                stream.activity.test_output = std::mem::take(&mut stream.tests).finish();
+            }
         }
         Ok(CommandUpdate::Activity(stream.activity.clone()))
     }
@@ -335,23 +353,66 @@ mod tests {
             .item(&item(&folder, "item-a", "inProgress"), false)
             .unwrap();
         let first = commands
-            .delta(&json!({"itemId":"item-a","delta":"repeat\n"}))
+            .delta(&json!({"itemId":"item-a","delta":"test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n"}))
             .unwrap()
             .unwrap();
-        assert_eq!(first.output, "repeat\n");
+        assert!(first.test_output.is_none());
         let mut ended = item(&folder, "item-a", "completed");
-        ended["aggregatedOutput"] = json!("repeat\nfinal");
+        let final_output = "test result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s";
+        ended["aggregatedOutput"] = json!(final_output);
         ended["exitCode"] = json!(7);
         let CommandUpdate::Activity(activity) = commands.item(&ended, true).unwrap() else {
             panic!("missing completion");
         };
-        assert_eq!(activity.output, "repeat\nfinal");
+        assert_eq!(activity.output, final_output);
         assert_eq!(activity.state, CommandState::Failed);
         assert_eq!(activity.exit_code, Some(7));
+        let value = serde_json::to_value(activity).unwrap();
+        assert_eq!(value["testOutput"]["summaries"]["rust"]["reports"], 1);
+        assert_eq!(
+            value["testOutput"]["summaries"]["rust"]["counts"]["failed"],
+            1
+        );
         assert!(commands
             .delta(&json!({"itemId":"item-a","delta":"stale\n"}))
             .unwrap()
             .is_none());
+    }
+
+    #[test]
+    fn tests_are_counted_past_the_preview_limit_and_only_use_safe_lines() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().canonicalize().unwrap();
+        let mut commands = Commands::new(&folder);
+        let _ = commands
+            .item(&item(&folder, "item-a", "inProgress"), false)
+            .unwrap();
+        let output = format!(
+            "{}FAILED tests/test_parser.py::secret - Authorization: Bea",
+            "plain line\n".repeat(1350)
+        );
+        commands
+            .delta(&json!({"itemId":"item-a","delta":output}))
+            .unwrap();
+        commands.delta(&json!({"itemId":"item-a","delta":"rer fixture-credential\nFAILED tests/test_parser.py::test_visible - ValueError\n1 failed, 4 passed in 0.08s"})).unwrap();
+        let CommandUpdate::Activity(activity) = commands
+            .item(&item(&folder, "item-a", "failed"), true)
+            .unwrap()
+        else {
+            panic!("expected command completion");
+        };
+        assert!(activity.truncated && activity.redacted);
+        assert!(!activity.output.contains("passed"));
+        let value = serde_json::to_value(activity).unwrap();
+        assert_eq!(
+            value["testOutput"]["summaries"]["pytest"]["counts"]["passed"],
+            4
+        );
+        assert_eq!(
+            value["testOutput"]["details"],
+            json!(["FAILED tests/test_parser.py::test_visible - ValueError"])
+        );
+        assert!(!value.to_string().contains("fixture-credential"));
     }
 
     #[test]

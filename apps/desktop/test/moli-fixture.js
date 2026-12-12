@@ -42,9 +42,9 @@
     {id:'c'.repeat(64),name:'disabled-fixture',description:'Disabled by configuration',source:'repo',
       external:false,enabled:false,available:true,dependencies:0},
   ];
-  window.streamStudioCommand = (state, output, exitCode = null) => {
+  window.streamStudioCommand = (state, output, exitCode = null, testOutput = null) => {
     studioChat.snapshot.commands = [{id:'command-1',command:'read-only fixture',state,output,exitCode,
-      durationMs:exitCode === null ? null : 1250,redacted:exitCode !== null,truncated:false}];
+      durationMs:exitCode === null ? null : 1250,redacted:exitCode !== null,truncated:false,testOutput}];
     studioChat.snapshot.revision++;
   };
   window.streamStudioMcp = (state, reauthenticationRequired = false) => {

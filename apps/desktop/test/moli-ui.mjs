@@ -291,11 +291,20 @@ try {
   await waitFor("document.querySelector('.studio-commands details')?.open");
   assert.equal(await evaluate("document.querySelector('.studio-commands pre').textContent"), 'live <b>safe</b>');
   assert.equal(await evaluate("document.querySelector('.studio-commands pre b') !== null"), false);
-  await evaluate("window.streamStudioCommand('failed','one merged stream',7)");
+  assert.equal(await evaluate("document.querySelector('.studio-test-results')===null"),true);
+  await evaluate("window.streamStudioCommand('failed','one merged stream',7,{summaries:{rust:{reports:2,counts:{passed:4,failed:1,skipped:2}}},details:['test parser::<b>invalid</b> ... FAILED'],detailsLimited:true})");
   await waitFor("document.querySelector('.studio-commands details[open]')?.textContent.includes('Exit code 7')");
   assert.equal(await evaluate("document.querySelector('.studio-commands summary').textContent.includes('Failed')"), true);
   assert.equal(await evaluate("document.querySelector('.studio-commands details').textContent.includes('sensitive information')"), true);
-  console.log('PASS: live command output, plain-text rendering, retained expansion and native exit status');
+  await waitFor("document.querySelector('.studio-test-results')?.textContent.includes('Reported test results')");
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('.studio-test-results dl > div')].map(row=>[row.querySelector('dt').textContent,row.querySelector('dd').textContent])"),
+    [['Passed','4'],['Failed','1'],['Skipped','2']]);
+  await evaluate("document.querySelector('.studio-test-results summary').click()");
+  await waitFor("document.querySelector('.studio-test-results details')?.open");
+  assert.equal(await evaluate("document.querySelector('.studio-test-results code').textContent"),'test parser::<b>invalid</b> ... FAILED');
+  assert.equal(await evaluate("document.querySelector('.studio-test-results code b')===null"),true);
+  assert.equal(await evaluate("document.querySelector('.studio-test-results .hint').textContent.includes('only some failure details')"),true);
+  console.log('PASS: live command output, native exit status, structured test counts and safe failure details');
   assert.equal(await evaluate("document.querySelector('.studio-chat-transcript b')===null"),true);
   await click('Stop response', "document.querySelector('.studio-chat')");
   await waitFor("document.querySelector('.studio-chat')?.textContent.includes('Stopping Codex')");
