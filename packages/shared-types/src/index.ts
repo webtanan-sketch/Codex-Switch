@@ -3,7 +3,7 @@ export interface Profile { id: string; name: string; identity: { email: string |
 export interface ManagerState { profiles: Profile[]; activeProfileId: string | null; previousProfileId: string | null }
 export interface Settings { vscodePath: string | null; codexPath: string | null; notificationsEnabled: boolean; quotaAlertsEnabled: boolean; smsEnabled: boolean; smsRecipient: string | null; smsFrom: string | null; smsConfigured: boolean }
 export interface Diagnostics { windows: boolean; home: string; authPresent: boolean; configPresent: boolean; storage: "file" | "auto" | "keyring" | "ephemeral" | "unspecified"; vscodePath: string | null; codexPath: string | null; legacyMaintenancePresent: boolean; legacyProfilesPresent: boolean; recoveryPending: boolean }
-export interface Snapshot { state: ManagerState; settings: Settings; diagnostics: Diagnostics; ipcReady: boolean }
+export interface Snapshot { state: ManagerState; settings: Settings; diagnostics: Diagnostics; ipcReady: boolean; studioV2Enabled: boolean }
 export interface UsageWindow { kind: "primary" | "secondary"; usedPercent: number; durationMins: number | null; resetsAt: number | null }
 export interface UsageBucket { id: string; name: string; windows: UsageWindow[] }
 export interface UsageResetCredit { title: string | null; status: "available" | "redeeming" | "redeemed" | "unknown"; expiresAt: number | null }

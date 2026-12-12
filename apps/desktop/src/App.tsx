@@ -6,6 +6,7 @@ import type {Settings, Snapshot, UsageAlert} from "@codex-manager/shared-types";
 import {UsagePanel} from "./UsagePanel";
 import {UsageTable} from "./UsageTable";
 import {AutomationSettings} from "./AutomationSettings";
+import {StudioWorkspace} from "./StudioWorkspace";
 import {version} from "../package.json";
 export default function App() {
  const [language,setLanguage] = useState<Language>(() => localStorage.getItem("ui-language") === "en" ? "en" : "fa");
@@ -96,12 +97,18 @@ export default function App() {
   const state = data?.state;
   const active = state?.profiles.find(p => p.id === state.activeProfileId);
   const previous = state?.profiles.find(p => p.id === state.previousProfileId);
+  const navigation = [
+    ["accounts", "◈", t("حساب‌ها")],
+    ["settings", "⚙", t("تنظیمات")],
+    ["recovery", "↺", t("بازیابی")],
+  ];
+  if (data?.studioV2Enabled) navigation.push(["studio", "▣", t("فضای کاری")]);
   return <div className="shell">
     <aside><div className="brand"><span className="brand-icon" aria-hidden="true">⇄</span><div dir="ltr">Codex Switch</div></div>
-      <nav aria-label={t("منوی اصلی")}>{[["accounts","◈",t("حساب‌ها")],["settings","⚙",t("تنظیمات")],["recovery","↺",t("بازیابی")]].map(([id,icon,label]) => <button key={id} aria-current={page === id || (id === "accounts" && page === "add") ? "page" : undefined} onClick={() => setPage(id)}><b aria-hidden="true">{icon}</b>{label}</button>)}</nav>
+      <nav aria-label={t("منوی اصلی")}>{navigation.map(([id,icon,label]) => <button key={id} aria-current={page === id || (id === "accounts" && page === "add") ? "page" : undefined} onClick={() => setPage(id)}><b aria-hidden="true">{icon}</b>{label}</button>)}</nav>
       <div className="privacy"><span className="dot"/>{t("ذخیره‌سازی محلی")}<small>{t("رمزگذاری با حساب ویندوز · DPAPI")}</small></div>
     </aside>
-    <main aria-busy={busy}><header><h1>{page === "accounts" || page === "add" ? t("مدیریت حساب‌های Codex") : page === "settings" ? t("تنظیمات و بررسی سیستم") : t("بازیابی حساب‌ها")}</h1><div className="header-controls"><select aria-label="Language / زبان" value={language} onChange={e => setLanguage(e.target.value as Language)}><option value="fa">فارسی</option><option value="en">English</option></select><span className="version" dir="ltr">v{version}</span></div></header>
+    <main aria-busy={busy}><header><h1>{page === "accounts" || page === "add" ? t("مدیریت حساب‌های Codex") : page === "settings" ? t("تنظیمات و بررسی سیستم") : page === "studio" ? t("فضای کاری") : t("بازیابی حساب‌ها")}</h1><div className="header-controls"><select aria-label="Language / زبان" value={language} onChange={e => setLanguage(e.target.value as Language)}><option value="fa">فارسی</option><option value="en">English</option></select><span className="version" dir="ltr">v{version}</span></div></header>
       {error && <div className="alert error" role="alert"><b>{t("عملیات تکمیل نشد")}</b><span dir="auto">{t(error)}</span></div>}
       {notice && <div className="alert success" role="status">{notice}</div>}
       {usageAlert && <div className="alert error" role="status"><p>{t("سهمیهٔ حساب «{account}» تمام شد. زمان بازنشانی را در جدول مصرف ببینید.").replace("{account}", () => usageAlert.profileName)}</p>{usageAlert.smsStatus !== "disabled" && <p>{t(usageAlert.smsStatus === "sent" ? "پیامک در IPPanel پذیرفته شد." : "ارسال پیامک انجام نشد؛ تنظیمات پیامک را بررسی کنید.")}</p>}{usageAlert.notificationStatus === "failed" && <p>{t("نمایش اعلان ویندوز انجام نشد؛ تنظیمات اعلان ویندوز را بررسی کنید.")}</p>}<button onClick={() => setUsageAlert(undefined)}>{t("بستن اعلان")}</button></div>}
@@ -143,6 +150,7 @@ export default function App() {
       {page === "settings" && <section className="panel"><h2>{t("بررسی سیستم · System check")}</h2><div className="checks">{[["Windows 10/11",data?.diagnostics.windows],["VS Code",Boolean(data?.diagnostics.vscodePath)],["Codex CLI",Boolean(data?.diagnostics.codexPath)],["auth.json",data?.diagnostics.authPresent],["File authentication",data?.diagnostics.storage === "file"],["Local IPC",data?.ipcReady]].map(([label,ok]) => <div key={String(label)}><span className={ok ? "ok" : "warn"}>{ok ? "✓" : "○"}</span><span dir="ltr">{label}</span></div>)}</div><label>{t("مسیر اصلی Codex")}<input dir="ltr" readOnly value={data?.diagnostics.home ?? ""}/></label>{data?.diagnostics.storage !== "file" && <div className="alert"><p>{t("روش ذخیرهٔ اعتبارنامه:")} <b>{data?.diagnostics.storage}</b>{t(". تعویض حساب به حالت فایل نیاز دارد. یک نسخهٔ پشتیبان از تنظیمات ساخته می‌شود؛ سیاست مدیر سازمان ممکن است این تغییر را نپذیرد.")}</p><button disabled={busy} onClick={() => { if(window.confirm(t("ذخیرهٔ فایل‌محور فعال شود؟ سایر تنظیمات Codex حفظ می‌شوند."))) void run("configure_file_storage"); }}>{t("فعال‌سازی ذخیرهٔ فایل‌محور")}</button></div>}<label>{t("مسیر Code.exe")}<input dir="ltr" value={codePath} onChange={e => setCodePath(e.target.value)} placeholder="C:\...\Code.exe"/></label><label>{t("مسیر codex.exe (باینری اصلی)")}<input dir="ltr" value={codexPath} onChange={e => setCodexPath(e.target.value)} placeholder="C:\...\codex.exe"/></label><button className="primary" disabled={busy} onClick={() => void run("save_settings",{settings:{...data?.settings,vscodePath:codePath || null,codexPath:codexPath || null}})}>{t("ذخیرهٔ تنظیمات")}</button>{data?.diagnostics.legacyMaintenancePresent && <p className="hint">{t("پوشهٔ maintenance/v1 مربوط به نگهداری است و برای یافتن حساب‌ها جستجو نمی‌شود.")}</p>}{data?.diagnostics.legacyProfilesPresent && <p className="hint">{t("پروفایل‌های قدیمی پیدا شدند. قالب آن‌ها هنوز تأیید نشده است؛ هر حساب را در ابزار قبلی فعال و سپس حساب فعلی را وارد کنید.")}</p>}</section>}
       {page === "settings" && data && <AutomationSettings key={JSON.stringify(data.settings)} settings={data.settings} busy={busy} t={t} onSave={saveAutomation} onTestSms={() => void run("send_test_sms",undefined,t("پیامک آزمایشی در IPPanel پذیرفته شد."))} onTestNotification={() => void run("test_notification",undefined,t("اعلان آزمایشی ارسال شد."))}/>}
       {page === "recovery" && <section className="panel"><h2>{t("بازیابی امن · Recovery")}</h2><p>{t("فایل احراز هویت Codex با بازنشانی وضعیت برنامه حذف نمی‌شود.")}</p><div className="recovery-actions"><button disabled={busy} onClick={() => void run("open_logs")}>{t("باز کردن پوشهٔ گزارش‌ها")}</button><button disabled={busy || !previous || previous.disabled} onClick={() => void run("restore_previous")}>{t("بازگشت به حساب قبلی")}</button><button disabled={busy} onClick={() => void run("recover")}>{t("بازیابی تراکنش ناتمام")}</button><button disabled={busy} onClick={() => void run("repair")}>{t("ترمیم فایل احراز هویت فعال")}</button><button disabled={busy} onClick={() => setPage("add")}>{t("وارد کردن دوبارهٔ حساب فعلی")}</button><button disabled={busy} onClick={() => { if(window.confirm(t("وضعیت انتخاب حساب بازنشانی شود؟ حساب‌های ذخیره‌شده و ورود Codex حفظ می‌شوند."))) void run("reset_state"); }}>{t("بازنشانی وضعیت برنامه")}</button></div></section>}
+      {page === "studio" && data?.studioV2Enabled && <StudioWorkspace t={t}/>}
       <footer><span className={`dot ${data?.ipcReady ? "" : "offline"}`}/>{data?.ipcReady ? t("ارتباط محلی آماده است") : t("در انتظار ارتباط محلی")}<span dir="ltr">Built by Webtanan · Local by design</span></footer>
     </main>
   </div>;

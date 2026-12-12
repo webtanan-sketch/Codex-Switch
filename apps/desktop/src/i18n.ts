@@ -165,5 +165,17 @@ export const english: Record<string,string> = {
   "وضعیت انتخاب حساب بازنشانی شود؟ حساب‌های ذخیره‌شده و ورود Codex حفظ می‌شوند.": "Reset account selection? Saved accounts and Codex authentication will be preserved.",
   "بازنشانی وضعیت برنامه": "Reset manager state",
   "ارتباط محلی آماده است": "Local connection ready",
-  "در انتظار ارتباط محلی": "Waiting for local connection"
+  "در انتظار ارتباط محلی": "Waiting for local connection",
+  "فضای کاری": "Workspace",
+  "سازگاری Codex": "Codex compatibility",
+  "این بررسی App Server را در یک پوشهٔ موقت باز می‌کند و فهرست نشست‌های همان پوشه را می‌خواند.": "This check starts App Server in a temporary folder and reads that folder’s session list.",
+  "بررسی اتصال Codex": "Check Codex connection",
+  "در حال بررسی اتصال…": "Checking connection…",
+  "اتصال به Codex و خواندن فهرست نشست‌های آزمایشی تأیید شد.": "Codex connected and returned the test session list.",
+  "یک بررسی اتصال در جریان است. کمی بعد دوباره امتحان کنید.": "A connection check is already running. Try again shortly.",
+  "فایل اجرایی Codex پیدا نشد. مسیر آن را در تنظیمات بررسی کنید.": "The Codex executable was not found. Check its path in Settings.",
+  "تنظیمات Codex خوانده نشد. بخش بازیابی را بررسی کنید.": "Could not read the Codex settings. Check the Recovery page.",
+  "این نسخهٔ Codex از بررسی فهرست نشست‌ها پشتیبانی نمی‌کند.": "This Codex version does not support the session list check.",
+  "Codex در زمان تعیین‌شده پاسخ نداد. دوباره امتحان کنید.": "Codex did not respond in time. Try again.",
+  "ارتباط با App Server برقرار نشد. مسیر و نسخهٔ Codex را بررسی کنید.": "Could not connect to App Server. Check the Codex path and version.",
 };

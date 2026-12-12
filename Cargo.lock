@@ -498,6 +498,7 @@ version = "0.1.8"
 dependencies = [
  "account-core",
  "codex-auth",
+ "codex-runtime",
  "profile-vault",
  "serde",
  "serde_json",

@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod monitor;
+#[cfg(feature = "studio-v2")]
+mod studio;
 use account_core::{system, usage::UsageSnapshot, Manager, Profile, Settings};
 use std::{collections::HashMap, path::PathBuf, sync::Arc};
 use tauri::{Emitter, Manager as _};
@@ -10,6 +12,8 @@ struct App {
     user: PathBuf,
     ipc_ready: bool,
     monitor: monitor::Monitor,
+    #[cfg(feature = "studio-v2")]
+    studio_probe: std::sync::Mutex<()>,
 }
 fn err(e: account_core::Error) -> String {
     e.to_string()
@@ -31,6 +35,7 @@ struct Snapshot {
     diagnostics: system::Diagnostics,
     settings: Settings,
     ipc_ready: bool,
+    studio_v2_enabled: bool,
 }
 #[tauri::command]
 fn snapshot(app: tauri::State<App>) -> Result<Snapshot, String> {
@@ -44,6 +49,7 @@ fn snapshot(app: tauri::State<App>) -> Result<Snapshot, String> {
         diagnostics: system::diagnostics(&app.manager, &app.user).map_err(err)?,
         settings: app.manager.settings().map_err(err)?,
         ipc_ready: app.ipc_ready,
+        studio_v2_enabled: cfg!(feature = "studio-v2"),
     })
 }
 fn refresh_tray(handle: &tauri::AppHandle) -> tauri::Result<()> {
@@ -370,6 +376,8 @@ fn main() {
                 user,
                 ipc_ready,
                 monitor: monitor::Monitor::new(&manager.root),
+                #[cfg(feature = "studio-v2")]
+                studio_probe: std::sync::Mutex::new(()),
             };
             let state = manager.state()?;
             let p = state
@@ -453,6 +461,8 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             snapshot,
+            #[cfg(feature = "studio-v2")]
+            studio::check_studio_runtime,
             read_profile_usage,
             read_all_profile_usage,
             switch_profile,

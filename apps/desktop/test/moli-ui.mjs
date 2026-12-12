@@ -152,4 +152,24 @@ try {
   assert.match(await evaluate("document.querySelector('.usage-table').textContent"),/remaining/);
   await noErrors();
   console.log('PASS: English labels and LTR dashboard');
+  assert.equal(await evaluate("document.querySelectorAll('nav button').length"),3);
+  await navigate('studio');
+  await waitFor("document.querySelectorAll('nav button').length===4");
+  await evaluate("document.querySelector('nav button:last-child').click()");
+  await waitFor("document.querySelector('h1')?.textContent==='Workspace'");
+  assert.equal(await evaluate("window.testCalls.some(call=>call.command==='check_studio_runtime')"),false);
+  await click('Check Codex connection');
+  await waitFor("document.querySelector('[aria-labelledby=studio-runtime-title] button').disabled");
+  await evaluate("window.completeStudioCheck()");
+  await waitFor("document.querySelector('[aria-labelledby=studio-runtime-title] [role=status]')?.textContent.includes('Codex connected')");
+  assert.equal(await evaluate("Object.keys(window.testCalls.find(call=>call.command==='check_studio_runtime').args).length"),0);
+  await noErrors();
+  await navigate('studio-error');
+  await waitFor("document.querySelectorAll('nav button').length===4");
+  await evaluate(`(()=>{const select=document.querySelector('select');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,'fa');select.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('nav button:last-child').click();})()`);
+  await waitFor("document.documentElement.dir==='rtl'&&document.querySelector('h1')?.textContent==='فضای کاری'");
+  await click('بررسی اتصال Codex');
+  await waitFor("document.querySelector('[aria-labelledby=studio-runtime-title] [role=status]')?.textContent.includes('پشتیبانی نمی‌کند')");
+  await noErrors();
+  console.log('PASS: experimental workspace gating, explicit probe, loading, success and localized capability error');
 } finally { socket.close(); }

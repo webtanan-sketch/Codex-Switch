@@ -4,6 +4,7 @@
   const profile = (id, name) => ({id,name,disabled:false,identity:{email:null,plan:'TEST'},createdAt:1700000000,lastUsedAt:null,lastSyncedAt:1700000000});
   const snapshot = {state:{profiles:[profile('a','Test A'),profile('b','Test B')],activeProfileId:'a',previousProfileId:null},
     settings:{vscodePath:null,codexPath:null,notificationsEnabled:true,quotaAlertsEnabled:false,smsEnabled:false,smsFrom:null,smsRecipient:null,smsConfigured:false},ipcReady:true,
+    studioV2Enabled:scenario==='studio' || scenario==='studio-error',
     diagnostics:{windows:true,home:'TEST_HOME',authPresent:true,configPresent:true,storage:'unspecified',vscodePath:'TEST_Code.exe',codexPath:'TEST_codex.exe',recoveryPending:false}};
   window.testCalls = [];
   window.testErrors = [];
@@ -37,6 +38,11 @@
       if (command === 'plugin:event|listen') { const id=++nextCallback; listeners.set(id,args); return id; }
       if (command === 'plugin:event|unlisten') { listeners.delete(args.eventId); return; }
       window.testCalls.push({command,args});
+      if (command === 'check_studio_runtime') {
+        if (scenario === 'studio-error') throw 'unsupported';
+        await new Promise(resolve => { window.completeStudioCheck = resolve; });
+        return;
+      }
       if (command === 'read_all_profile_usage') return dashboard();
       if (command === 'read_profile_usage' || command === 'read_usage') {
         const id = args.profileId ?? snapshot.state.activeProfileId;

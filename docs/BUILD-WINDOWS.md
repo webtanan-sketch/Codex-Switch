@@ -20,6 +20,12 @@ npm run desktop:build -- --no-bundle
 
 The application is `target\release\codex-account-manager.exe`. Copy it to a trusted Windows x64 machine with WebView2 installed. This is the application executable, without an installer. It is unsigned unless you sign it yourself. The command does not require the Codex CLI or account credentials to compile; those are runtime requirements for signing in.
 
+## Try the experimental Workspace
+
+From the V2 development branch, run `npm run desktop:dev -- --features studio-v2`. Open **Workspace** and select **Check Codex connection**. It starts the configured Codex CLI in a temporary private folder and checks the empty session catalog through its local App Server. The account manager remains available in the same build.
+
+در شاخهٔ توسعهٔ V2، دستور `npm run desktop:dev -- --features studio-v2` را اجرا کنید. در **فضای کاری**، دکمهٔ **بررسی اتصال Codex** را بزنید. نتیجهٔ بررسی فهرست نشست‌ها در همان صفحه نمایش داده می‌شود.
+
 ## Build an installer and VS Code companion
 
 ```powershell
