@@ -1,5 +1,16 @@
 # Validation record
 
+## V2 development verification — local synthetic checks — 2026-12-12
+
+Recorded on `feat/v2-codex-runtime`, commit `048f9ca` (`feat(studio): browse local Codex conversation history`). This is a development check, not a release or completion of Windows 10/11 acceptance.
+
+- `cargo test -p codex-runtime -p workspace-core --quiet -- --test-threads=1` passed: 37 `codex-runtime` tests and 23 `workspace-core` tests; 9 runtime tests are ignored.
+- `cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml --features studio-v2` and `cargo clippy --manifest-path apps/desktop/src-tauri/Cargo.toml --features studio-v2 -- -D warnings` passed.
+- `npm run typecheck`, `npm run test` (4 desktop and 4 companion tests), and `npm run build` passed.
+- The Moli `--layout` suite passed all 23 scenarios. It verified same-project Codex history listing and reading, paging, switching between saved Studio conversations, and returning to a conversation while its response remained active. Tests used synthetic fixtures and a local preview.
+- Native Codex history is displayed read-only. App Server history does not identify which account originally created each saved conversation, so Studio cannot safely resume an archived native thread under an asserted account. The list is limited to the selected project and is available only when the current Codex home matches the selected profile; no history or credentials are copied.
+- Not run in this check: a live authorized Codex or VS Code session, real-account migration, crash/power-loss recovery acceptance, Windows 10/11 installation/upgrade/uninstall, final NSIS/standalone/VSIX packaging, signing, or performance benchmark. These remain release gates.
+
 ## Local Windows update 0.1.8
 
 - The official Codex 0.174.0 CLI renewed a synthetic file-backed session and saved the replacement credentials against a loopback test service. Separate quota checks for two synthetic accounts used only access tokens and made no refresh requests. The same quota checks handled expired access without a network request and classified an explicit unsupported-region response. [Codex 0.174.0](https://github.com/openai/codex/releases/tag/rust-v0.174.0)
