@@ -1,5 +1,14 @@
 # Validation record
 
+## V2 conversation keyboard switching — 2026-12-12
+
+Recorded on `feat/v2-codex-runtime`, code commit `f787b64` (`feat(studio): add conversation keyboard switching`). Conversation tabs now support `Ctrl+PageUp` and `Ctrl+PageDown`, with a visible hint and tab focus movement. The shortcuts do not fire while typing in form fields or during configuration/account work, and they skip native Codex tabs while a Studio turn is active.
+
+- The Moli 1.1.30 `--lazy` UI suite passed all 24 functional scenarios. It verifies normal tab switching, no switching from the composer, and—during an active Studio turn—navigation from a Studio tab adjacent to a native Codex tab directly to the next Studio tab. Native Codex tabs are disabled during that turn. Synthetic fixtures only.
+- Desktop, VS Code extension, and shared-types TypeScript checks passed. The desktop JavaScript suite passed all 4 tests. The Vite 6.4.5 production build and `git diff --check` passed.
+- The rendered conversation tabs and shortcut hint were visually reviewed in the Moli layout screenshot.
+- This UI increment did not run Rust tests, native Tauri compilation, Windows 10/11 installation or upgrade, real-account acceptance, VSIX/standalone packaging, signing, or performance benchmarks. Those release gates remain open.
+
 ## V2 interrupted-turn recovery — 2026-12-12
 
 Recorded on `feat/v2-codex-runtime`, code commit `cc43417` (`feat(studio): add scoped interrupted-turn recovery`). This development increment adds a scope-bound review path; it does not complete release acceptance.
