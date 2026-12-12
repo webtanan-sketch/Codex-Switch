@@ -17,6 +17,15 @@ pub struct RuntimeScope {
     pub home: PathBuf,
 }
 
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct RecoveryIntent {
+    pub intent_id: String,
+    pub created_at: i64,
+    pub native_thread_id: Option<String>,
+    pub native_turn_id: Option<String>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum AccountStatus {
@@ -76,6 +85,49 @@ impl Catalog {
             }
         }
         Ok(owned)
+    }
+
+    pub fn pending_turn_recoveries(
+        &self,
+        scope: &RuntimeScope,
+        excluded_intent: Option<i64>,
+    ) -> Result<Vec<RecoveryIntent>, WorkspaceError> {
+        let connection = self.connect()?;
+        let mut query = connection.prepare(
+            "SELECT id, created_at, native_thread_id, native_turn_id
+             FROM turn_intents
+             WHERE scope_id = ?1 AND finished_status IS NULL
+               AND (?2 IS NULL OR id <> ?2)
+             ORDER BY id DESC LIMIT 32",
+        )?;
+        let rows = query.query_map(params![scope.id, excluded_intent], |row| {
+            Ok(RecoveryIntent {
+                intent_id: row.get::<_, i64>(0)?.to_string(),
+                created_at: row.get(1)?,
+                native_thread_id: row.get(2)?,
+                native_turn_id: row.get(3)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn mark_turn_recovery_reviewed(
+        &self,
+        scope: &RuntimeScope,
+        intent: i64,
+    ) -> Result<(), WorkspaceError> {
+        if intent <= 0 {
+            return Err(WorkspaceError::TurnIntent);
+        }
+        let updated = self.connect()?.execute(
+            "UPDATE turn_intents SET finished_status = 'recovery-reviewed'
+             WHERE id = ?1 AND scope_id = ?2 AND finished_status IS NULL",
+            params![intent, scope.id],
+        )?;
+        if updated != 1 {
+            return Err(WorkspaceError::TurnIntent);
+        }
+        Ok(())
     }
 
     pub fn record_turn_intent(&self, scope: &RuntimeScope) -> Result<i64, WorkspaceError> {

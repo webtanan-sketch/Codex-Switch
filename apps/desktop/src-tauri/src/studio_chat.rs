@@ -18,8 +18,8 @@ use std::sync::{
 };
 use tauri::Manager as _;
 use workspace_core::{
-    AttachmentKind, Catalog, CommandLogPage, DraftSubmission, RetainedCommandLog, RuntimeScope,
-    StoredCommandLog, TokenTally, TurnTokenRecord,
+    AttachmentKind, Catalog, CommandLogPage, DraftSubmission, RecoveryIntent, RetainedCommandLog,
+    RuntimeScope, StoredCommandLog, TokenTally, TurnTokenRecord,
 };
 
 const MAX_MESSAGES: usize = 16;
@@ -108,6 +108,28 @@ impl ChatJobs {
             }
         }
     }
+}
+
+fn active_turn_intent(
+    jobs: &ChatJobs,
+    project: &str,
+    profile: &str,
+) -> Result<Option<i64>, &'static str> {
+    let Some(job) = jobs
+        .0
+        .as_ref()
+        .filter(|job| job.project == project && job.profile == profile)
+    else {
+        return Ok(None);
+    };
+    if !job.is_running()? {
+        return Ok(None);
+    }
+    job.snapshot()?
+        .id
+        .parse::<i64>()
+        .map(Some)
+        .map_err(|_| "storage")
 }
 
 fn display_text(target: &mut String, text: &str, replace: bool) -> bool {
@@ -410,6 +432,54 @@ pub(super) async fn start_studio_chat(
     })
     .await
     .map_err(|_| "connection")?
+}
+
+#[tauri::command]
+pub(super) async fn list_studio_recoveries(
+    handle: tauri::AppHandle,
+    project_id: String,
+    profile_id: String,
+) -> Result<Vec<RecoveryIntent>, &'static str> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let app = handle.state::<App>();
+        let profile = enabled_profile(&app, &profile_id)?;
+        let scope = ready_scope(&app, &project_id, &profile)?;
+        let jobs = app.studio_chat.lock().map_err(|_| "storage")?;
+        let active = active_turn_intent(&jobs, &project_id, &profile_id)?;
+        let pending = catalog(&app)
+            .pending_turn_recoveries(&scope, active)
+            .map_err(project_error);
+        drop(jobs);
+        pending
+    })
+    .await
+    .map_err(|_| "storage")?
+}
+
+#[tauri::command]
+pub(super) async fn mark_studio_recovery_reviewed(
+    handle: tauri::AppHandle,
+    project_id: String,
+    profile_id: String,
+    intent_id: String,
+) -> Result<(), &'static str> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let intent = intent_id.parse::<i64>().map_err(|_| "turn-intent")?;
+        let app = handle.state::<App>();
+        let profile = enabled_profile(&app, &profile_id)?;
+        let scope = ready_scope(&app, &project_id, &profile)?;
+        let jobs = app.studio_chat.lock().map_err(|_| "storage")?;
+        if active_turn_intent(&jobs, &project_id, &profile_id)? == Some(intent) {
+            return Err("turn-busy");
+        }
+        let result = catalog(&app)
+            .mark_turn_recovery_reviewed(&scope, intent)
+            .map_err(project_error);
+        drop(jobs);
+        result
+    })
+    .await
+    .map_err(|_| "storage")?
 }
 
 fn usage_record<'a>(model: &'a str, usage: &TurnUsage) -> TurnTokenRecord<'a> {

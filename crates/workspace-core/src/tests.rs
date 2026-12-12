@@ -205,6 +205,91 @@ fn turn_intent_survives_reopen_and_never_automatically_replays() {
 }
 
 #[test]
+fn pending_turn_recovery_is_scope_bound_and_review_does_not_claim_success() {
+    let temp = tempfile::tempdir().unwrap();
+    let catalog = Catalog::new(temp.path());
+    let project = catalog
+        .add_folder(&folder(&temp, "project"))
+        .unwrap()
+        .project;
+    let owner_profile = Uuid::new_v4().to_string();
+    let owner = catalog
+        .authorize_scope(&project.id, &owner_profile)
+        .unwrap();
+    let other_profile = catalog
+        .authorize_scope(&project.id, &Uuid::new_v4().to_string())
+        .unwrap();
+    let other_project = catalog
+        .add_folder(&folder(&temp, "other project"))
+        .unwrap()
+        .project;
+    let other_project_scope = catalog
+        .authorize_scope(&other_project.id, &owner_profile)
+        .unwrap();
+
+    let interrupted = catalog.record_turn_intent(&owner).unwrap();
+    catalog
+        .bind_turn_thread(interrupted, "thread-interrupted")
+        .unwrap();
+    catalog
+        .bind_native_turn(interrupted, "turn-interrupted")
+        .unwrap();
+    let active = catalog.record_turn_intent(&owner).unwrap();
+    let completed = catalog.record_turn_intent(&owner).unwrap();
+    catalog.finish_turn_intent(completed, "completed").unwrap();
+    let another_profile = catalog.record_turn_intent(&other_profile).unwrap();
+    let another_project = catalog.record_turn_intent(&other_project_scope).unwrap();
+
+    let pending = catalog
+        .pending_turn_recoveries(&owner, Some(active))
+        .unwrap();
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].intent_id, interrupted.to_string());
+    assert_eq!(
+        pending[0].native_thread_id.as_deref(),
+        Some("thread-interrupted")
+    );
+    assert_eq!(
+        pending[0].native_turn_id.as_deref(),
+        Some("turn-interrupted")
+    );
+    assert!(catalog
+        .pending_turn_recoveries(&other_profile, None)
+        .unwrap()
+        .iter()
+        .any(|turn| turn.intent_id == another_profile.to_string()));
+    assert!(catalog
+        .pending_turn_recoveries(&other_project_scope, None)
+        .unwrap()
+        .iter()
+        .any(|turn| turn.intent_id == another_project.to_string()));
+
+    catalog
+        .mark_turn_recovery_reviewed(&owner, interrupted)
+        .unwrap();
+    assert!(catalog
+        .pending_turn_recoveries(&owner, Some(active))
+        .unwrap()
+        .is_empty());
+    assert!(catalog
+        .mark_turn_recovery_reviewed(&owner, interrupted)
+        .is_err());
+    assert!(catalog
+        .mark_turn_recovery_reviewed(&other_profile, active)
+        .is_err());
+    let status: String = catalog
+        .connect()
+        .unwrap()
+        .query_row(
+            "SELECT finished_status FROM turn_intents WHERE id = ?1",
+            [interrupted],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(status, "recovery-reviewed");
+}
+
+#[test]
 fn v1_catalog_keeps_recent_projects_and_requires_new_scope_consent() {
     let temp = tempfile::tempdir().unwrap();
     let catalog = Catalog::new(temp.path());

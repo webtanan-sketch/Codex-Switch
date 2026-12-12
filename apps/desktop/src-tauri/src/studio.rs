@@ -19,6 +19,7 @@ pub(super) fn project_error(error: WorkspaceError) -> &'static str {
         WorkspaceError::DraftConflict => "draft-conflict",
         WorkspaceError::Storage => "storage",
         WorkspaceError::Schema => "schema",
+        WorkspaceError::TurnIntent => "turn-intent",
     }
 }
 

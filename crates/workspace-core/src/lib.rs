@@ -19,7 +19,7 @@ pub use draft::{
     MAX_DRAFT_BYTES,
 };
 pub use git_review::{GitReview, GitReviewError, ProjectChanges, ReviewPatch};
-pub use scope::{AccountStatus, RuntimeScope};
+pub use scope::{AccountStatus, RecoveryIntent, RuntimeScope};
 pub use search::{ProjectSearchResults, SearchError, SearchMode, SearchQuery};
 pub use token_ledger::{TokenLedger, TokenTally, TurnTokenRecord};
 
@@ -50,6 +50,8 @@ pub enum WorkspaceError {
     Storage,
     #[error("The Workspace catalog was created by a newer version.")]
     Schema,
+    #[error("The pending turn could not be found in this account and project.")]
+    TurnIntent,
 }
 
 impl From<rusqlite::Error> for WorkspaceError {

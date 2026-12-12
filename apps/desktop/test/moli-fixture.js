@@ -20,6 +20,10 @@
   const studioLogins = new Map();
   const drafts = new Map();
   const commandArchives = new Map();
+  let recoveries = [
+    {intentId:'interrupted-1',createdAt:1700000000,nativeThreadId:'interrupted-thread-1',nativeTurnId:'interrupted-turn-1'},
+    {intentId:'interrupted-2',createdAt:1700000001,nativeThreadId:null,nativeTurnId:null},
+  ];
   let attachmentNumber = 0;
   const getDraft = ({projectId,profileId,threadId}) => {
     const key = `${projectId}/${profileId}/${threadId ?? ""}`;
@@ -166,6 +170,17 @@
       if (command === 'check_studio_runtime') {
         if (scenario === 'studio-error') throw 'unsupported';
         await new Promise(resolve => { window.completeStudioCheck = resolve; });
+        return;
+      }
+      if (command === 'list_studio_recoveries') {
+        const {projectId,profileId} = args;
+        if (!projectScopes.has(`${projectId}/${profileId}`) || studioLogins.get(profileId) !== 'ready') throw 'account';
+        return structuredClone(recoveries);
+      }
+      if (command === 'mark_studio_recovery_reviewed') {
+        const {projectId,profileId,intentId} = args;
+        if (!projectScopes.has(`${projectId}/${profileId}`) || studioLogins.get(profileId) !== 'ready') throw 'account';
+        recoveries = recoveries.filter(item => item.intentId !== intentId);
         return;
       }
       if (command === 'list_studio_skills') {

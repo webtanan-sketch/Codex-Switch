@@ -1,6 +1,6 @@
 import {useCallback, useEffect, useRef, useState} from "react";
 import {invoke} from "@tauri-apps/api/core";
-import type {Profile, StudioProjectThreads, StudioScopeStatus} from "@codex-manager/shared-types";
+import type {Profile, StudioProjectThreads, StudioRecoveryIntent, StudioScopeStatus} from "@codex-manager/shared-types";
 import {StudioChat} from "./StudioChat";
 import {StudioCompatibility} from "./StudioCompatibility";
 import {StudioCodexHistory} from "./StudioCodexHistory";
@@ -33,11 +33,17 @@ const errors: Record<string, string> = {
   timeout: "Codex در زمان تعیین‌شده پاسخ نداد. دوباره امتحان کنید.",
   "turn-busy": "گفت‌وگوی این حساب در جریان است. ابتدا آن را کامل یا متوقف کنید.",
   unsupported: "این نسخهٔ Codex از بررسی فهرست نشست‌ها پشتیبانی نمی‌کند.",
+  "turn-intent": "اجرای ناتمام برای این حساب و پروژه پیدا نشد.",
 };
 
 function scopeError(error: unknown) {
   const code = String(error);
   return Object.hasOwn(errors, code) ? errors[code] : errors.connection;
+}
+
+function recoveryDate(createdAt: number) {
+  const date = new Date(createdAt * 1000);
+  return Number.isFinite(date.getTime()) ? date : null;
 }
 
 export function StudioSessionScope({projectId, profiles, t}: {
@@ -70,6 +76,11 @@ function StudioProjectSessions({projectId, profileId, t}: {
   const [error, setError] = useState("");
   const [catalog, setCatalog] = useState<StudioProjectThreads>();
   const [threadQuery, setThreadQuery] = useState("");
+  const [recoveries, setRecoveries] = useState<StudioRecoveryIntent[]>([]);
+  const [recoveryLoading, setRecoveryLoading] = useState(false);
+  const [recoveryError, setRecoveryError] = useState("");
+  const [reviewingRecovery, setReviewingRecovery] = useState<string | null>(null);
+  const [recoveryRefresh, setRecoveryRefresh] = useState(0);
   const viewCounter = useRef(0);
   const [views, setViews] = useState<ConversationView[]>([{key:"studio:new:0",thread:null,native:false}]);
   const [selectedViewKey, setSelectedViewKey] = useState("studio:new:0");
@@ -137,6 +148,23 @@ function StudioProjectSessions({projectId, profileId, t}: {
     return () => { active = false; };
   }, [projectId, profileId]);
 
+  useEffect(() => {
+    if (status !== "ready") {
+      setRecoveries([]);
+      setRecoveryError("");
+      setRecoveryLoading(false);
+      return;
+    }
+    let active = true;
+    setRecoveryLoading(true);
+    setRecoveryError("");
+    void invoke<StudioRecoveryIntent[]>("list_studio_recoveries", {projectId, profileId})
+      .then(items => { if (active) setRecoveries(items); })
+      .catch(problem => { if (active) setRecoveryError(scopeError(problem)); })
+      .finally(() => { if (active) setRecoveryLoading(false); });
+    return () => { active = false; };
+  }, [projectId, profileId, status, recoveryRefresh]);
+
   async function load(command: "studio_scope_status" | "authorize_studio_scope" | "begin_studio_login", renew = false) {
     setBusy(true);
     setError("");
@@ -168,6 +196,19 @@ function StudioProjectSessions({projectId, profileId, t}: {
     }
   }
 
+  async function markRecoveryReviewed(intentId: string) {
+    setReviewingRecovery(intentId);
+    setRecoveryError("");
+    try {
+      await invoke("mark_studio_recovery_reviewed", {projectId, profileId, intentId});
+      setRecoveryRefresh(value => value + 1);
+    } catch (problem) {
+      setRecoveryError(scopeError(problem));
+    } finally {
+      setReviewingRecovery(null);
+    }
+  }
+
   const mayLogin = status === "signed-out" || status === "identity-mismatch" || status === "invalid-credentials";
   return <>
     <div role="status">
@@ -175,6 +216,35 @@ function StudioProjectSessions({projectId, profileId, t}: {
         ? <p className="usage-error">{t(error)}</p>
         : status && <p>{t(notices[status])}</p>}
     </div>
+    {status === "ready" && (recoveryLoading || recoveryError || recoveries.length > 0) && <section className="studio-recovery-alert" aria-labelledby="studio-recovery-title">
+      <div className="studio-recovery-heading">
+        <h4 id="studio-recovery-title">{t("بررسی اجرای ناتمام")}</h4>
+        <button type="button" disabled={recoveryLoading || reviewingRecovery !== null}
+          onClick={() => setRecoveryRefresh(value => value + 1)}>{t("به‌روزرسانی")}</button>
+      </div>
+      <p>{t("نتیجهٔ اجرای قبلی ثبت نشده و ممکن است درخواست به Codex رسیده باشد. پیش از ارسال دوباره، گفت‌وگو و تغییرات فایل‌ها را بررسی کنید؛ Studio هیچ کاری را خودکار تکرار نمی‌کند.")}</p>
+      {recoveryError && <p className="usage-error" role="status">{t(recoveryError)}</p>}
+      {recoveryLoading ? <p role="status">{t("در حال بررسی اجراهای ناتمام…")}</p> : recoveries.length > 0 && <ul className="studio-recovery-list">
+        {recoveries.map(item => <li key={item.intentId}>
+          <div className="studio-recovery-details">
+            <time dateTime={recoveryDate(item.createdAt)?.toISOString()}>
+              {recoveryDate(item.createdAt)?.toLocaleString() ?? t("زمان ثبت نامعتبر است.")}
+            </time>
+            <span>{item.nativeThreadId
+              ? t("شناسهٔ گفت‌وگو ثبت شده است.")
+              : t("شناسهٔ گفت‌وگو ثبت نشده؛ فهرست نشست‌های Codex و تغییرات فایل‌ها را بررسی کنید.")}</span>
+          </div>
+          <div className="studio-project-tabs">
+            {item.nativeThreadId && <button type="button" disabled={reviewingRecovery !== null}
+              onClick={() => showConversation(item.nativeThreadId!, false, t("اجرای ناتمام"))}>{t("باز کردن گفت‌وگو برای بررسی")}</button>}
+            <button type="button" disabled={reviewingRecovery !== null}
+              onClick={() => void markRecoveryReviewed(item.intentId)}>
+              {reviewingRecovery === item.intentId ? t("در حال ثبت بررسی…") : t("بررسی شد؛ پاک‌کردن هشدار")}
+            </button>
+          </div>
+        </li>)}
+      </ul>}
+    </section>}
     <div className="studio-project-tabs">
       {status === "unbound" && <button type="button" disabled={busy}
         onClick={() => void load("authorize_studio_scope")}>{t("تأیید حساب برای پروژه")}</button>}

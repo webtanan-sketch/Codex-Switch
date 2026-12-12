@@ -533,6 +533,10 @@ fn main() {
             #[cfg(feature = "studio-v2")]
             studio_chat::start_studio_chat,
             #[cfg(feature = "studio-v2")]
+            studio_chat::list_studio_recoveries,
+            #[cfg(feature = "studio-v2")]
+            studio_chat::mark_studio_recovery_reviewed,
+            #[cfg(feature = "studio-v2")]
             studio_chat::read_studio_chat,
             #[cfg(feature = "studio-v2")]
             studio_chat::list_studio_command_logs,

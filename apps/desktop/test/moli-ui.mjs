@@ -229,6 +229,21 @@ try {
   await evaluate("window.completeStudioLogin('b',true)");
   await click('Check sign-in status', studioScope);
   await waitFor(`${studioScope}.textContent.includes('ready to read')`);
+  await waitFor(`${studioScope}.querySelector('.studio-recovery-list')?.querySelectorAll('li').length===2`);
+  assert.equal(await evaluate(`${studioScope}.textContent.includes('Studio never retries automatically.')`),true);
+  assert.deepEqual(await evaluate("window.testCalls.find(call=>call.command==='list_studio_recoveries').args"),
+    {projectId:'project-a',profileId:'b'});
+  await click('Open conversation for review', studioScope);
+  await waitFor("window.testCalls.some(call=>call.command==='read_studio_chat' && call.args.threadId==='interrupted-thread-1')");
+  assert.equal(await evaluate(`${studioScope}.querySelectorAll('.studio-conversation-nav button').length>0`),true);
+  await click('Reviewed; dismiss warning', studioScope);
+  await waitFor(`${studioScope}.querySelector('.studio-recovery-list')?.querySelectorAll('li').length===1`);
+  assert.deepEqual(await evaluate("window.testCalls.find(call=>call.command==='mark_studio_recovery_reviewed').args"),
+    {projectId:'project-a',profileId:'b',intentId:'interrupted-1'});
+  await click('Reviewed; dismiss warning', studioScope);
+  await waitFor(`${studioScope}.querySelector('.studio-recovery-alert')===null`);
+  assert.equal(await evaluate("window.testCalls.some(call=>call.command==='start_studio_chat')"),false);
+  console.log('PASS: scoped unfinished-turn recovery, transcript review, explicit dismissal, and no automatic retry');
   assert.equal(await evaluate("window.testCalls.some(call=>call.command==='inspect_studio_configuration')"),false);
   await click('Codex compatibility', studioScope);
   await waitFor("document.querySelector('.studio-compat-summary')?.textContent.includes('Update required')");
