@@ -192,6 +192,11 @@ footer > span:last-child { margin-inline-start: auto; }
 .studio-project-tabs { margin-block-start: 14px; }
 .studio-project-tabs button { max-inline-size: 100%; overflow-wrap: anywhere; }
 .studio-project-tabs button[aria-pressed="true"] { border-color: var(--accent); }
+.studio-conversation-nav { display: flex; gap: 6px; margin-block: 14px; padding-block-end: 5px; overflow-x: auto; }
+.studio-conversation-nav button { display: grid; flex: 0 0 auto; gap: 2px; max-inline-size: min(18rem, 75vw); text-align: start; }
+.studio-conversation-nav button[aria-current="page"] { border-color: var(--accent); }
+.studio-conversation-nav button > span { color: var(--muted); font-size: .78rem; }
+.studio-conversation-nav button > bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .studio-project-detail { display: grid; grid-template-columns: minmax(0, 10rem) minmax(0, 1fr); gap: 6px 12px; }
 .studio-project-detail dd { margin: 0; overflow-wrap: anywhere; }
 .studio-project-detail dt, .studio-project-list small { color: var(--muted); }

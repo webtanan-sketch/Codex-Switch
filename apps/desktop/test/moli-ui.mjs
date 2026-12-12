@@ -256,7 +256,28 @@ try {
   await waitFor(`${studioScope}.querySelector('.studio-native-history .studio-chat-transcript')?.textContent.includes('Saved Codex answer')`);
   assert.deepEqual(await evaluate("window.testCalls.find(call=>call.command==='read_codex_thread_history').args"),
     {projectId:'project-a',profileId:'b',threadId:'native-fixture-thread',cursor:null});
-  console.log('PASS: list and read same-project Codex application chat history');
+  const nativeChatShot=await call('Page.captureScreenshot',{format:'png'});
+  await writeFile('target/moli-studio-native-chat-en.png',Buffer.from(nativeChatShot.data,'base64'));
+  await click('Codex app follow-up', `${studioScope}.querySelector('.studio-native-history')`);
+  await waitFor(`${studioScope}.querySelector('.studio-native-history .studio-chat-transcript')?.textContent.includes('Second Codex answer')`);
+  assert.deepEqual(await evaluate("window.testCalls.filter(call=>call.command==='read_codex_thread_history')[1].args"),
+    {projectId:'project-a',profileId:'b',threadId:'native-fixture-thread-2',cursor:null});
+  await evaluate(`(()=>{const button=[...document.querySelectorAll('.studio-conversation-nav button')].find(item=>item.getAttribute('aria-label')?.endsWith('Codex app discussion'));if(!button)throw new Error('First Codex conversation tab not found');button.click();})()`);
+  await waitFor(`${studioScope}.querySelector('.studio-native-history .studio-chat-transcript')?.textContent.includes('Saved Codex answer')`);
+  assert.equal(await evaluate(`${studioScope}.querySelector('.studio-native-history').open`),true);
+  await evaluate(`(()=>{const button=[...document.querySelectorAll('.studio-conversation-nav button')].find(item=>{
+    const label=item.getAttribute('aria-label')||'';
+    return label.startsWith('Studio conversation: ') || label.startsWith('گفت‌وگوی Studio: ');
+  });if(!button)throw new Error('New Studio conversation tab not found');button.click();})()`);
+  await waitFor(`${studioScope}.querySelector('.studio-chat #studio-prompt')!==null`);
+  assert.equal(await evaluate(`${studioScope}.querySelector('.studio-native-history').open`),false);
+  await evaluate(`(()=>{const select=[...document.querySelectorAll('select')].find(item=>[...item.options].some(option=>option.value==='fa')&&[...item.options].some(option=>option.value==='en'));if(!select)throw new Error('Language selector not found');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,'fa');select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+  await waitFor("document.documentElement.lang==='fa'&&document.documentElement.dir==='rtl'");
+  assert.equal(await evaluate("document.querySelector('.studio-conversation-nav button[aria-current=page]')?.getAttribute('aria-label')?.startsWith('گفت‌وگوی Studio: ')"),true);
+  await evaluate(`(()=>{const select=[...document.querySelectorAll('select')].find(item=>[...item.options].some(option=>option.value==='fa')&&[...item.options].some(option=>option.value==='en'));Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,'en');select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+  await waitFor("document.documentElement.lang==='en'&&document.documentElement.dir==='ltr'");
+  assert.equal(await evaluate("document.querySelector('.studio-conversation-nav button[aria-current=page]')?.getAttribute('aria-label')?.startsWith('Studio conversation: ')"),true);
+  console.log('PASS: list Codex chats and switch between native and Studio conversation tabs');
   const prompt = 'این فایل را توضیح بده';
   await waitFor("document.querySelector('#studio-prompt')?.disabled===false");
   await click('Studio token report', "document.querySelector('.studio-chat')");

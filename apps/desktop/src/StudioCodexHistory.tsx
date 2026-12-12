@@ -1,4 +1,4 @@
-import {useState} from "react";
+import {useEffect, useRef, useState} from "react";
 import {invoke} from "@tauri-apps/api/core";
 import type {StudioProjectThreads, StudioThreadHistory} from "@codex-manager/shared-types";
 
@@ -17,20 +17,44 @@ function message(error: unknown, t: Translate) {
   return t(errors[code] ?? "خواندن تاریخچهٔ Codex انجام نشد. وضعیت ورود و نسخهٔ Codex را بررسی کنید.");
 }
 
-export function StudioCodexHistory({projectId, profileId, t, disabled = false}: {
-  projectId: string; profileId: string; t: Translate; disabled?: boolean;
+export function StudioCodexHistory({projectId, profileId, activeThread, onOpenThread, t, disabled = false}: {
+  projectId: string; profileId: string; activeThread: string | null;
+  onOpenThread: (threadId: string, title: string) => void; t: Translate; disabled?: boolean;
 }) {
   const [catalog, setCatalog] = useState<StudioProjectThreads>();
   const [query, setQuery] = useState("");
   const [listBusy, setListBusy] = useState(false);
   const [historyBusy, setHistoryBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [selected, setSelected] = useState<string>();
-  const [history, setHistory] = useState<StudioThreadHistory>();
+  const [listError, setListError] = useState("");
+  const [historyError, setHistoryError] = useState("");
+  const [history, setHistory] = useState<{threadId: string; page: StudioThreadHistory}>();
+  const historyRequest = useRef(0);
+  const activeHistory = history?.threadId === activeThread ? history.page : undefined;
+
+  useEffect(() => {
+    const request = ++historyRequest.current;
+    if (!activeThread) {
+      setHistoryBusy(false);
+      return;
+    }
+    let active = true;
+    setHistoryBusy(true);
+    setHistoryError("");
+    void invoke<StudioThreadHistory>("read_codex_thread_history", {
+      projectId, profileId, threadId:activeThread, cursor:null,
+    }).then(page => {
+      if (active && historyRequest.current === request) setHistory({threadId:activeThread,page});
+    }).catch(problem => {
+      if (active && historyRequest.current === request) setHistoryError(message(problem, t));
+    }).finally(() => {
+      if (active && historyRequest.current === request) setHistoryBusy(false);
+    });
+    return () => { active = false; };
+  }, [activeThread, profileId, projectId, t]);
 
   async function load(cursor: string | null = null) {
     setListBusy(true);
-    setError("");
+    setListError("");
     try {
       const page = await invoke<StudioProjectThreads>("list_codex_threads", {
         projectId, profileId, cursor, searchTerm: query.trim() || null,
@@ -39,45 +63,35 @@ export function StudioCodexHistory({projectId, profileId, t, disabled = false}: 
         ? {...page, threads:[...current.threads, ...page.threads.filter(item => !current.threads.some(old => old.id === item.id))]}
         : page);
     } catch (problem) {
-      setError(message(problem, t));
+      setListError(message(problem, t));
     } finally {
       setListBusy(false);
     }
   }
 
-  async function open(threadId: string) {
-    setSelected(threadId);
-    setHistory(undefined);
-    setHistoryBusy(true);
-    setError("");
-    try {
-      setHistory(await invoke<StudioThreadHistory>("read_codex_thread_history", {
-        projectId, profileId, threadId, cursor:null,
-      }));
-    } catch (problem) {
-      setError(message(problem, t));
-    } finally {
-      setHistoryBusy(false);
-    }
-  }
-
   async function loadOlder() {
-    if (!selected || !history?.nextCursor || historyBusy) return;
+    if (!activeThread || !activeHistory?.nextCursor || historyBusy) return;
+    const threadId = activeThread;
+    const request = ++historyRequest.current;
     setHistoryBusy(true);
-    setError("");
+    setHistoryError("");
     try {
       const page = await invoke<StudioThreadHistory>("read_codex_thread_history", {
-        projectId, profileId, threadId:selected, cursor:history.nextCursor,
+        projectId, profileId, threadId, cursor:activeHistory.nextCursor,
       });
-      setHistory(current => current ? {...page,messages:[...page.messages,...current.messages]} : page);
+      if (historyRequest.current === request) {
+        setHistory(current => current?.threadId === threadId
+          ? {threadId,page:{...page,messages:[...page.messages,...current.page.messages]}}
+          : current);
+      }
     } catch (problem) {
-      setError(message(problem, t));
+      if (historyRequest.current === request) setHistoryError(message(problem, t));
     } finally {
-      setHistoryBusy(false);
+      if (historyRequest.current === request) setHistoryBusy(false);
     }
   }
 
-  return <details className="studio-native-history">
+  return <details key={activeThread ?? "history-list"} className="studio-native-history" open={Boolean(activeThread)}>
     <summary>{t("گفت‌وگوهای ذخیره‌شده در برنامهٔ Codex")}</summary>
     <p className="hint">{t("این فهرست فقط گفت‌وگوهای قابل‌دسترسی برای حساب فعلی Codex و پروژهٔ انتخاب‌شده را نشان می‌دهد. تاریخچه فقط‌خواندنی است تا با Codex یا VS Code هم‌زمان ویرایش نشود.")}</p>
     <form className="studio-project-tabs" role="search" onSubmit={event => {
@@ -90,25 +104,27 @@ export function StudioCodexHistory({projectId, profileId, t, disabled = false}: 
       <button type="submit" disabled={listBusy || disabled}>{t("خواندن چت‌های Codex")}</button>
     </form>
     {listBusy && <p role="status">{t("در حال خواندن فهرست چت‌ها…")}</p>}
-    {error && <p className="usage-error" role="status">{error}</p>}
+    {listError && <p className="usage-error" role="status">{listError}</p>}
     {catalog && <>
       {catalog.threads.length > 0 ? <ul className="studio-session-list">
         {catalog.threads.map(thread => <li key={thread.id}><button type="button" disabled={listBusy || historyBusy || disabled}
-          aria-pressed={selected === thread.id} onClick={() => void open(thread.id)}>
+          aria-pressed={activeThread === thread.id} onClick={() => onOpenThread(thread.id, thread.name || t("گفت‌وگوی بدون عنوان"))}>
           <bdi>{thread.name || t("گفت‌وگوی بدون عنوان")}</bdi>
         </button></li>)}
       </ul> : <p>{t("چت ذخیره‌شده‌ای برای این پروژه پیدا نشد.")}</p>}
       {catalog.nextCursor && <button type="button" disabled={listBusy || historyBusy || disabled}
         onClick={() => void load(catalog.nextCursor)}>{t("چت‌های بیشتر")}</button>}
     </>}
-    {historyBusy && <p role="status">{t("در حال خواندن پیام‌ها…")}</p>}
-    {history && <div className="studio-chat-transcript">
-      {history.messages.map(item => <article key={`${item.turnId}/${item.id}`}>
+    {historyBusy && activeThread && <p role="status">{t("در حال خواندن پیام‌ها…")}</p>}
+    {historyError && activeThread && !historyBusy && <p className="usage-error" role="status">{historyError}</p>}
+    {activeHistory && <div className="studio-chat-transcript">
+      <h4>{t("گفت‌وگوی انتخاب‌شده (فقط‌خواندنی)")}</h4>
+      {activeHistory.messages.map(item => <article key={`${item.turnId}/${item.id}`}>
         <strong>{t(item.role === "user" ? "شما" : "Codex")}</strong>
         <pre dir="auto">{item.text}</pre>
         {item.truncated && <p className="hint">{t("بخشی از پیام به‌دلیل طول زیاد نمایش داده نشده است.")}</p>}
       </article>)}
-      {history.nextCursor && <button type="button" disabled={historyBusy || disabled} onClick={() => void loadOlder()}>
+      {activeHistory.nextCursor && <button type="button" disabled={historyBusy || disabled} onClick={() => void loadOlder()}>
         {t("پیام‌های قدیمی‌تر")}
       </button>}
     </div>}

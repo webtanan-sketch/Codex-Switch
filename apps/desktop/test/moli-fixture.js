@@ -156,7 +156,10 @@
         }
         if (command === 'list_codex_threads') {
           if (status !== 'ready') throw 'account';
-          return {threads:[{id:'native-fixture-thread',name:'Codex app discussion'}],hasMore:false,nextCursor:null};
+          return {threads:[
+            {id:'native-fixture-thread',name:'Codex app discussion'},
+            {id:'native-fixture-thread-2',name:'Codex app follow-up'},
+          ],hasMore:false,nextCursor:null};
         }
         return status;
       }
@@ -270,10 +273,11 @@
       }
       if (command === 'read_codex_thread_history') {
         if (!projectScopes.has(`${args.projectId}/${args.profileId}`) || studioLogins.get(args.profileId) !== 'ready') throw 'account';
-        if (args.threadId !== 'native-fixture-thread') throw 'scope';
+        if (!['native-fixture-thread','native-fixture-thread-2'].includes(args.threadId)) throw 'scope';
         return {messages:[
           {id:'native-user',turnId:'native-turn',role:'user',text:'Question from Codex',truncated:false},
-          {id:'native-assistant',turnId:'native-turn',role:'assistant',text:'Saved Codex answer',truncated:false},
+          {id:'native-assistant',turnId:'native-turn',role:'assistant',text:args.threadId === 'native-fixture-thread'
+            ? 'Saved Codex answer' : 'Second Codex answer',truncated:false},
         ],nextCursor:null};
       }
       if (command === 'read_all_profile_usage') return dashboard();

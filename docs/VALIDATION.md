@@ -18,6 +18,13 @@ Recorded on `feat/v2-codex-runtime`, commit `048f9ca` (`feat(studio): browse loc
 - `npm run typecheck`, `npm run test`, `npm run build`, and all 23 Moli scenarios passed after the UI update. `cargo fmt --all` passed.
 - The updated Rust tests could not run, and `cargo check` could not type-check the crates: MSVC compilation stopped while building dependency build scripts because `link.exe` is missing. Rust 1.100.1 was installed from the official installer after verifying its published SHA-256, but this Windows user session is not an administrator and Visual Studio C++ Build Tools are not installed. No native account history was queried. Rust unit tests and the Windows package build remain unverified for this follow-up.
 
+## V2 conversation tabs — 2026-12-12
+
+- Studio conversation views and read-only Codex app history now have visible in-window tabs. Selecting a Codex entry displays its native transcript without sending a resume or write request. Switching back to a Studio tab reloads its scope-bound thread/draft. Native Codex tabs are disabled while a Studio turn is active.
+- The Moli `--layout` suite passed all 23 scenarios, including two synthetic Codex history entries, switching between both native history tabs and a Studio tab, and checking Persian RTL and English LTR tab labels. The rendered tab layout was also visually reviewed for title overflow and selected-state visibility.
+- `npm run typecheck`, `npm run test` (4 desktop + 4 companion tests), and `npm run build` passed using the actual Node.js `npm.cmd` executable. An earlier bare `npm` invocation resolved to an empty `System32` command and was discarded as invalid evidence.
+- Rust and Windows packaging remain blocked by missing MSVC `link.exe`; `cargo check` and `cargo test -p codex-runtime --lib` stop while compiling dependencies. No real account history was queried, and no EXE, installer, VSIX, or checksum manifest was produced.
+
 ## Local Windows update 0.1.8
 
 - The official Codex 0.174.0 CLI renewed a synthetic file-backed session and saved the replacement credentials against a loopback test service. Separate quota checks for two synthetic accounts used only access tokens and made no refresh requests. The same quota checks handled expired access without a network request and classified an explicit unsupported-region response. [Codex 0.174.0](https://github.com/openai/codex/releases/tag/rust-v0.174.0)

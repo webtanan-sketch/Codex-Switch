@@ -6,7 +6,7 @@ import {StudioCompatibility} from "./StudioCompatibility";
 import {StudioCodexHistory} from "./StudioCodexHistory";
 
 type Translate = (message: string) => string;
-type ConversationView = {key: string; thread: string | null; native: boolean};
+type ConversationView = {key: string; thread: string | null; native: boolean; title?: string};
 
 const notices: Record<StudioScopeStatus, string> = {
   unbound: "برای دیدن نشست‌ها، این حساب را برای پروژه تأیید کنید.",
@@ -95,10 +95,18 @@ function StudioProjectSessions({projectId, profileId, t}: {
     }
   }, [selectedView.key, selectedView.thread]);
 
-  function showConversation(thread: string | null, native = false) {
+  function showConversation(thread: string | null, native = false, title?: string) {
     const existing = thread ? views.find(item => item.thread === thread && item.native === native) : undefined;
-    const view = existing ?? {key: thread ? `${native ? "codex" : "studio"}:${thread}` : `studio:new:${++viewCounter.current}`, thread, native};
+    const view = existing ?? {
+      key: thread ? `${native ? "codex" : "studio"}:${thread}` : `studio:new:${++viewCounter.current}`,
+      thread,
+      native,
+      title: title?.trim() || undefined,
+    };
     if (!existing) setViews(current => [...current, view]);
+    else if (title?.trim() && !existing.title) {
+      setViews(current => current.map(item => item.key === existing.key ? {...item, title: title.trim()} : item));
+    }
     setSelectedViewKey(view.key);
   }
 
@@ -203,17 +211,31 @@ function StudioProjectSessions({projectId, profileId, t}: {
         onClick={() => void loadThreads(catalog.nextCursor)}>{t("گفتگوهای بیشتر")}</button>}
     </div>}
     {status === "ready" && <>
-      <StudioCodexHistory projectId={projectId} profileId={profileId} disabled={chatBusy} t={t}/>
+      <nav className="studio-conversation-nav" aria-label={t("گفت‌وگوهای باز")}>
+        {views.map(view => {
+          const label = view.title || (view.thread ? t("گفت‌وگوی ذخیره‌شده") : t("گفت‌وگوی تازه"));
+          const type = t(view.native ? "گفت‌وگوی Codex" : "گفت‌وگوی Studio");
+          return <button key={view.key} type="button" title={`${type}: ${label}`}
+            aria-label={`${type}: ${label}`} aria-current={selectedView.key === view.key ? "page" : undefined}
+            disabled={busy || configurationBusy || (view.native && Boolean(activeRun))}
+            onClick={() => setSelectedViewKey(view.key)}>
+            <span>{type}</span><bdi>{label}</bdi>
+          </button>;
+        })}
+      </nav>
+      <StudioCodexHistory projectId={projectId} profileId={profileId} disabled={chatBusy}
+        activeThread={selectedView.native ? selectedView.thread : null}
+        onOpenThread={(thread, title) => showConversation(thread, true, title)} t={t}/>
       <StudioCompatibility projectId={projectId} profileId={profileId}
         disabled={busy || chatBusy} onBusyChange={setConfigurationBusy} t={t}/>
       {activeRun && activeRun.viewKey !== selectedView.key && <p className="hint" role="status">
         {t("پاسخ در گفت‌وگوی دیگری در حال اجراست.")} <button type="button"
           onClick={() => setSelectedViewKey(activeRun.viewKey)}>{t("بازگشت به گفت‌وگوی در حال اجرا")}</button>
       </p>}
-      <StudioChat key={selectedView.key} projectId={projectId} profileId={profileId}
+      {!selectedView.native && <StudioChat key={selectedView.key} projectId={projectId} profileId={profileId}
         selectedThread={selectedView.thread} disabled={configurationBusy || Boolean(activeRun && activeRun.viewKey !== selectedView.key)}
         onBusyChange={onChatBusyChange} restoreActiveRun={activeRun?.viewKey === selectedView.key} t={t}
-        onRenew={() => { if (!busy && !configurationBusy) void load("begin_studio_login", true); }}/>
+        onRenew={() => { if (!busy && !configurationBusy) void load("begin_studio_login", true); }}/>}
     </>}
   </>;
 }
