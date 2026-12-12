@@ -221,7 +221,7 @@ fn reviewed_files(root: &Path, changes: &Value) -> Option<Vec<ApprovalFile>> {
         .collect()
 }
 
-fn native_path(path: &str) -> &Path {
+pub(super) fn native_path(path: &str) -> &Path {
     #[cfg(windows)]
     let path = path.strip_prefix(r"\\?\").unwrap_or(path);
     Path::new(path)
@@ -315,7 +315,7 @@ fn safe_display(text: &str) -> bool {
         })
 }
 
-fn linked(info: &fs::Metadata) -> bool {
+pub(super) fn linked(info: &fs::Metadata) -> bool {
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
@@ -327,13 +327,13 @@ fn linked(info: &fs::Metadata) -> bool {
 }
 
 #[cfg(unix)]
-fn single_link(_: &Path, info: &fs::Metadata) -> bool {
+pub(super) fn single_link(_: &Path, info: &fs::Metadata) -> bool {
     use std::os::unix::fs::MetadataExt;
     info.nlink() == 1
 }
 
 #[cfg(windows)]
-fn single_link(path: &Path, _: &fs::Metadata) -> bool {
+pub(super) fn single_link(path: &Path, _: &fs::Metadata) -> bool {
     use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
     use windows_sys::Win32::Storage::FileSystem::{
         GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_REPARSE_POINT,

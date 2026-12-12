@@ -4,6 +4,7 @@ mod approval;
 mod chat;
 mod command_output;
 mod history;
+mod skills;
 mod transport;
 pub use approval::{ApprovalFile, ApprovalPrompt, ReviewDecision};
 pub use chat::{
@@ -12,6 +13,7 @@ pub use chat::{
 };
 pub use command_output::{CommandActivity, CommandState};
 pub use history::{read_project_history, ThreadHistory};
+pub use skills::{list_project_skills, ProjectSkills, SkillOptions, SkillSummary};
 
 use serde::{de::IgnoredAny, Deserialize, Serialize};
 use serde_json::json;
@@ -58,6 +60,10 @@ pub enum ProbeError {
     Checkpoint,
     #[error("The saved conversation already has an active turn.")]
     ThreadBusy,
+    #[error("The selected skill is unavailable or has changed.")]
+    SkillUnavailable,
+    #[error("Sharing a skill from outside the project requires consent.")]
+    SkillConsent,
 }
 
 #[derive(Deserialize)]

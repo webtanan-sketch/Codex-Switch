@@ -47,6 +47,31 @@ export interface StudioCommandActivity {
   truncated: boolean;
 }
 
+export interface StudioSkill {
+  id: string;
+  name: string;
+  description: string;
+  source: "repo" | "user" | "system" | "admin" | "unknown";
+  external: boolean;
+  enabled: boolean;
+  available: boolean;
+  dependencies: number;
+}
+
+export interface StudioSkillInventory {
+  skills: StudioSkill[];
+  skipped: number;
+  discoveryErrors: number;
+}
+
+export interface StudioSubmissionOptions {
+  attachmentIds: string[];
+  shareExternal: boolean;
+  reviewChanges: boolean;
+  skillIds: string[];
+  shareExternalSkills: boolean;
+}
+
 export interface StudioChatSnapshot {
   id: string;
   threadId: string | null;
@@ -54,6 +79,7 @@ export interface StudioChatSnapshot {
   revision: number;
   prompt: string;
   attachmentNames: string[];
+  skillNames: string[];
   model: string | null;
   messages: {id: string; text: string}[];
   commands: StudioCommandActivity[];

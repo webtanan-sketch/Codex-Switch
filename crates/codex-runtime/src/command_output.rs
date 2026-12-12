@@ -279,7 +279,7 @@ fn normalize(line: &str) -> String {
     )).collect()
 }
 
-fn sensitive(line: &str) -> bool {
+pub(super) fn sensitive(line: &str) -> bool {
     static CREDENTIAL: OnceLock<Regex> = OnceLock::new();
     CREDENTIAL.get_or_init(|| Regex::new(
         r#"(?ix)

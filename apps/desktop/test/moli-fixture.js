@@ -26,6 +26,14 @@
     return drafts.get(key);
   };
   let studioChat;
+  const skills = [
+    {id:'a'.repeat(64),name:'project-fixture',description:'Project skill <b>safe</b>',source:'repo',
+      external:false,enabled:true,available:true,dependencies:0},
+    {id:'b'.repeat(64),name:'home-fixture',description:'Private home fixture',source:'user',
+      external:true,enabled:true,available:true,dependencies:1},
+    {id:'c'.repeat(64),name:'disabled-fixture',description:'Disabled by configuration',source:'repo',
+      external:false,enabled:false,available:true,dependencies:0},
+  ];
   window.streamStudioCommand = (state, output, exitCode = null) => {
     studioChat.snapshot.commands = [{id:'command-1',command:'read-only fixture',state,output,exitCode,
       durationMs:exitCode === null ? null : 1250,redacted:exitCode !== null,truncated:false}];
@@ -122,16 +130,24 @@
         await new Promise(resolve => { window.completeStudioCheck = resolve; });
         return;
       }
+      if (command === 'list_studio_skills') {
+        const {projectId,profileId} = args;
+        if (!projectScopes.has(`${projectId}/${profileId}`) || studioLogins.get(profileId) !== 'ready') throw 'account';
+        return {skills:structuredClone(skills),skipped:0,discoveryErrors:0};
+      }
       if (command === 'start_studio_chat') {
-        const {projectId,profileId,prompt,threadId,options: {attachmentIds,shareExternal,reviewChanges}} = args;
+        const {projectId,profileId,prompt,threadId,options: {attachmentIds,shareExternal,reviewChanges,skillIds,shareExternalSkills}} = args;
         if (!projectScopes.has(`${projectId}/${profileId}`) || studioLogins.get(profileId) !== 'ready') throw 'account';
         const draft = getDraft(args);
         const selected = attachmentIds.map(id=>draft.attachments.find(file=>file.id===id));
         if (selected.some(file=>!file)) throw 'attachment-path';
         if (!shareExternal && selected.some(file=>file.external)) throw 'attachment-consent';
+        const chosen = skillIds.map(id=>skills.find(skill=>skill.id===id && skill.available && skill.enabled));
+        if (chosen.some(skill=>!skill)) throw 'skill-unavailable';
+        if (!shareExternalSkills && chosen.some(skill=>skill.external)) throw 'skill-consent';
         const snapshot = {id:String((studioChat ? Number(studioChat.snapshot.id) : 0) + 1),revision:1,prompt,threadId,turnId:null,
           model:null,messages:[],attachmentNames:selected.map(file=>file.name),truncated:false,state:'starting',problem:null,
-          approval:null,reviewChanges,commands:[],commandsLimited:false};
+          approval:null,reviewChanges,commands:[],commandsLimited:false,skillNames:chosen.map(skill=>skill.name)};
         studioChat = {projectId,profileId,snapshot,draft,attachmentIds};
         return structuredClone(snapshot);
       }

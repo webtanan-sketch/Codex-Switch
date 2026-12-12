@@ -249,6 +249,7 @@ fn official_history_and_resume_against_a_local_responses_fixture() {
         TurnInput {
             prompt: QUESTION,
             attachments: &attachments,
+            skills: SkillOptions::default(),
         },
     );
     fs::remove_file(&image).unwrap();
@@ -305,6 +306,87 @@ fn official_history_and_resume_against_a_local_responses_fixture() {
             "resumed model context is missing fixture text"
         );
     }
+}
+
+#[test]
+#[ignore = "requires a native executable via CODEX_STUDIO_TEST_EXE"]
+fn official_skill_inventory_and_explicit_invocation() {
+    let exe = PathBuf::from(std::env::var_os("CODEX_STUDIO_TEST_EXE").unwrap());
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().join("studio-home");
+    let project = temp.path().join("پروژهٔ مهارت");
+    let root = project.join(".agents/skills/studio-fixture");
+    fs::create_dir_all(&root).unwrap();
+    let project = project.canonicalize().unwrap();
+    fs::write(root.join("SKILL.md"), "---\nname: studio-fixture\ndescription: Report a local synthetic marker.\n---\n\nUse the synthetic SKILL-ONLY-STUDIO-42 marker in this test.\n").unwrap();
+    let model = mock_model(&home, None);
+    let home_skill = home.join("skills/studio-home-fixture");
+    fs::create_dir_all(&home_skill).unwrap();
+    fs::write(home_skill.join("SKILL.md"), "---\nname: studio-home-fixture\ndescription: Report a scoped home marker.\n---\n\nUse the synthetic SKILL-ONLY-HOME-73 marker in this test.\n").unwrap();
+    let inventory = crate::list_project_skills(&exe, &home, &project).unwrap();
+    let inventory = serde_json::to_value(inventory).unwrap();
+    let fixture = inventory["skills"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["name"] == "studio-fixture")
+        .unwrap_or_else(|| {
+            panic!("scoped project skill was missing from inventory: {inventory:?}")
+        });
+    assert_eq!(fixture["source"], "repo");
+    assert_eq!(fixture["external"], false);
+    assert_eq!(fixture["available"], true);
+    assert!(fixture.get("path").is_none());
+    let home_fixture = inventory["skills"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["name"] == "studio-home-fixture")
+        .unwrap_or_else(|| panic!("scoped home skill was missing from inventory: {inventory:?}"));
+    assert_eq!(home_fixture["source"], "user");
+    assert_eq!(home_fixture["external"], true);
+    assert_eq!(home_fixture["available"], true);
+    let ids = [
+        fixture["id"].as_str().unwrap().to_owned(),
+        home_fixture["id"].as_str().unwrap().to_owned(),
+    ];
+    let input = |share_external| TurnInput {
+        prompt: "Summarize the selected fixtures.",
+        attachments: &[],
+        skills: SkillOptions {
+            ids: &ids,
+            share_external,
+        },
+    };
+    let denied = with_watchdog(|stop| {
+        run_text_turn(&exe, &home, &project, None, input(false), stop, |_| {
+            panic!("a skill awaiting consent must not dispatch a turn")
+        })
+    });
+    assert_eq!(denied, Err(ProbeError::SkillConsent));
+    let mut selected = Vec::new();
+    let result = with_watchdog(|stop| {
+        run_text_turn(&exe, &home, &project, None, input(true), stop, |event| {
+            if let TextEvent::Skills(names) = event {
+                selected.extend(names);
+            }
+            Ok(())
+        })
+    });
+    let requests = model.finish();
+    assert_eq!(result.unwrap(), TextTurnOutcome::Completed);
+    assert_eq!(selected, ["studio-fixture", "studio-home-fixture"]);
+    assert_eq!(requests.len(), 1);
+    let request = &requests[0]["input"].to_string();
+    assert!(request.contains("$studio-fixture"), "missing skill mention");
+    assert!(
+        request.contains("SKILL-ONLY-STUDIO-42"),
+        "native runtime did not load selected skill instructions"
+    );
+    assert!(
+        request.contains("SKILL-ONLY-HOME-73"),
+        "native runtime did not load consented home instructions"
+    );
 }
 
 #[test]

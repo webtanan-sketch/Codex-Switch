@@ -3,9 +3,9 @@ use crate::{
     approval::Reviews,
     command_output::{CommandUpdate, Commands},
     history::{valid_id, verify_thread},
-    initialize, run_server, same_project, scoped_home,
+    initialize, run_server, same_project, scoped_home, skills,
     transport::{Frame, Transport},
-    ApprovalPrompt, CommandActivity, ProbeError, ReviewDecision, TIMEOUT,
+    ApprovalPrompt, CommandActivity, ProbeError, ReviewDecision, SkillOptions, TIMEOUT,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -50,6 +50,7 @@ pub enum TextEvent {
     Approval(Option<ApprovalPrompt>),
     Command(CommandActivity),
     CommandLimit,
+    Skills(Vec<String>),
 }
 
 pub struct TurnControl<'a> {
@@ -83,6 +84,7 @@ fn approval_policy(review: bool) -> &'static str {
 pub struct TurnInput<'a> {
     pub prompt: &'a str,
     pub attachments: &'a [TurnAttachment<'a>],
+    pub skills: SkillOptions<'a>,
 }
 
 pub enum TurnAttachment<'a> {
@@ -95,12 +97,14 @@ impl<'a> From<&'a str> for TurnInput<'a> {
         Self {
             prompt,
             attachments: &[],
+            skills: SkillOptions::default(),
         }
     }
 }
 
 impl TurnInput<'_> {
-    fn encode(&self) -> Result<Value, ProbeError> {
+    fn encode(&self) -> Result<Vec<Value>, ProbeError> {
+        self.skills.validate()?;
         if self.prompt.len() > MAX_PROMPT_BYTES
             || (self.prompt.trim().is_empty() && self.attachments.is_empty())
         {
@@ -122,14 +126,19 @@ impl TurnInput<'_> {
                 }
             }
         }
-        let size = serde_json::to_vec(&items)
-            .map_err(|_| ProbeError::Protocol)?
-            .len();
-        if size > MAX_INPUT_BYTES {
-            return Err(ProbeError::Input);
-        }
-        Ok(Value::Array(items))
+        enforce_input_size(&items)?;
+        Ok(items)
     }
+}
+
+fn enforce_input_size(items: &[Value]) -> Result<(), ProbeError> {
+    let size = serde_json::to_vec(items)
+        .map_err(|_| ProbeError::Protocol)?
+        .len();
+    if size > MAX_INPUT_BYTES {
+        return Err(ProbeError::Input);
+    }
+    Ok(())
 }
 
 fn text_item(text: &str) -> Value {
@@ -215,7 +224,8 @@ pub fn run_text_turn<'a, 'b>(
     control: impl Into<TurnControl<'b>>,
     mut event: impl FnMut(TextEvent) -> Result<(), ProbeError>,
 ) -> Result<TextTurnOutcome, ProbeError> {
-    let input = input.into().encode()?;
+    let input = input.into();
+    let mut items = input.encode()?;
     let TurnControl { stop, review } = control.into();
     if stop.load(Ordering::Relaxed) {
         return Ok(TextTurnOutcome::Interrupted);
@@ -225,6 +235,20 @@ pub fn run_text_turn<'a, 'b>(
     command.args(["-c", "features.hooks=false"]);
     run_server(command, |transport| {
         initialize(transport, &home)?;
+        if stop.load(Ordering::Relaxed) {
+            return Ok(TextTurnOutcome::Interrupted);
+        }
+        let selected = skills::select(transport, &home, project, input.skills)?;
+        if !selected.names.is_empty() {
+            let mentions = selected
+                .names
+                .iter()
+                .map(|name| format!("${name}"))
+                .collect::<Vec<_>>();
+            items.push(text_item(&mentions.join(" ")));
+            items.extend(selected.inputs);
+            enforce_input_size(&items)?;
+        }
         if stop.load(Ordering::Relaxed) {
             return Ok(TextTurnOutcome::Interrupted);
         }
@@ -241,11 +265,14 @@ pub fn run_text_turn<'a, 'b>(
         if stop.load(Ordering::Relaxed) {
             return Ok(TextTurnOutcome::Interrupted);
         }
+        if !selected.names.is_empty() {
+            event(TextEvent::Skills(selected.names))?;
+        }
         run_turn(
             transport,
             &thread.thread.id,
             project,
-            input,
+            Value::Array(items),
             stop,
             review,
             &mut event,

@@ -223,6 +223,17 @@ footer > span:last-child { margin-inline-start: auto; }
 .studio-attachments small { color: var(--muted); }
 .studio-attachment-consent { display: flex; gap: 8px; align-items: flex-start; }
 .studio-attachment-consent input { inline-size: auto; min-height: 0; margin-block-start: 4px; }
+.studio-skills { min-inline-size: 0; max-inline-size: 100%; }
+.studio-skill-options { margin-block-start: 8px; padding: 8px; border: 1px solid var(--line); border-radius: 7px; }
+.studio-skill-options > label { display: grid; gap: 4px; margin-block: 8px; }
+.studio-skill-list, .studio-skill-selection { padding: 0; list-style: none; }
+.studio-skill-list { display: grid; gap: 4px; max-block-size: 17rem; margin-block: 6px; overflow: auto; }
+.studio-skill-list label { display: flex; align-items: flex-start; gap: 8px; padding: 5px; overflow-wrap: anywhere; }
+.studio-skill-list input { inline-size: auto; min-height: 0; margin-block-start: 4px; }
+.studio-skill-list small, .studio-skill-description { display: block; color: var(--muted); }
+.studio-skill-selection { display: flex; gap: 6px; flex-wrap: wrap; margin-block: 6px 0; }
+.studio-skill-selection li { display: flex; align-items: center; gap: 5px; padding-inline-start: 8px; border: 1px solid var(--line); border-radius: 7px; }
+.studio-skill-selection button { min-block-size: 24px; padding: 1px 5px; border: 0; }
 .studio-chat textarea { inline-size: 100%; resize: vertical; font: inherit; color: inherit; background: #111b1b; border: 1px solid var(--line); border-radius: 7px; padding: 8px 10px; }
 .studio-chat-transcript { display: grid; gap: 8px; }
 .studio-chat-transcript article { border: 1px solid var(--line); border-radius: 7px; padding: 9px 12px; }

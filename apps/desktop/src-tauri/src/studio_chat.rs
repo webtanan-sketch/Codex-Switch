@@ -7,8 +7,8 @@ use crate::{
     App,
 };
 use codex_runtime::{
-    run_text_turn, ApprovalPrompt, CommandActivity, ProbeError, ReviewDecision, TextEvent,
-    TextTurnOutcome, TurnAttachment, TurnControl, TurnInput, MAX_PROMPT_BYTES,
+    run_text_turn, ApprovalPrompt, CommandActivity, ProbeError, ReviewDecision, SkillOptions,
+    TextEvent, TextTurnOutcome, TurnAttachment, TurnControl, TurnInput, MAX_PROMPT_BYTES,
 };
 use serde::{Deserialize, Serialize};
 use std::sync::{
@@ -37,6 +37,7 @@ pub(super) struct ChatSnapshot {
     revision: u32,
     prompt: String,
     attachment_names: Vec<String>,
+    skill_names: Vec<String>,
     model: Option<String>,
     messages: Vec<Message>,
     commands: Vec<CommandActivity>,
@@ -149,6 +150,8 @@ pub(super) async fn start_studio_chat(
             attachment_ids,
             share_external,
             review_changes,
+            skill_ids,
+            share_external_skills,
         } = options;
         if (prompt.trim().is_empty() && attachment_ids.is_empty())
             || prompt.len() > MAX_PROMPT_BYTES
@@ -195,6 +198,7 @@ pub(super) async fn start_studio_chat(
                 .map(|file| file.info.name.clone())
                 .collect(),
             model: None,
+            skill_names: Vec::new(),
             messages: Vec::new(),
             commands: Vec::new(),
             commands_limited: false,
@@ -235,6 +239,10 @@ pub(super) async fn start_studio_chat(
                     TurnInput {
                         prompt: &prompt,
                         attachments: &attachments,
+                        skills: SkillOptions {
+                            ids: &skill_ids,
+                            share_external: share_external_skills,
+                        },
                     },
                     decisions.as_ref().map_or_else(
                         || TurnControl::from(&job.stop),
@@ -297,6 +305,7 @@ pub(super) async fn start_studio_chat(
                                 }
                             }
                             TextEvent::CommandLimit => snapshot.commands_limited = true,
+                            TextEvent::Skills(names) => snapshot.skill_names = names,
                         }
                         snapshot.revision = snapshot.revision.saturating_add(1);
                         Ok(())
@@ -340,6 +349,8 @@ pub(super) struct StudioSubmissionOptions {
     attachment_ids: Vec<String>,
     share_external: bool,
     review_changes: bool,
+    skill_ids: Vec<String>,
+    share_external_skills: bool,
 }
 
 #[tauri::command]

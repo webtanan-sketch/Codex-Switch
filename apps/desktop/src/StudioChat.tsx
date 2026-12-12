@@ -1,6 +1,6 @@
 import {useEffect, useRef, useState} from "react";
 import {invoke} from "@tauri-apps/api/core";
-import type {StudioChatSnapshot, StudioCommandActivity, StudioThreadHistory} from "@codex-manager/shared-types";
+import type {StudioChatSnapshot, StudioCommandActivity, StudioSubmissionOptions, StudioThreadHistory} from "@codex-manager/shared-types";
 import {StudioDraftComposer, studioDraftError} from "./StudioDraftComposer";
 
 const operations = {add: "افزودن", update: "ویرایش", delete: "حذف"};
@@ -40,6 +40,8 @@ const problems: Record<string, string> = {
   "turn-busy": "Codex در پروژهٔ دیگری مشغول است. آن گفت‌وگو را کامل یا متوقف کنید.",
   unsupported: "این نسخهٔ Codex از اجرای گفت‌وگو پشتیبانی نمی‌کند.",
   "approval-stale": "این درخواست تأیید دیگر فعال نیست.",
+  "skill-unavailable": "مهارت انتخاب‌شده تغییر کرده یا در دسترس نیست. فهرست مهارت‌ها را تازه‌سازی کنید.",
+  "skill-consent": "پیش از ارسال، اشتراک‌گذاری مهارت‌های بیرون از پروژه را تأیید کنید.",
 };
 
 function problemText(error: unknown) {
@@ -114,13 +116,13 @@ export function StudioChat({projectId, profileId, selectedThread, onBusyChange, 
     return () => { disposed = true; clearTimeout(timer); };
   }, [initializing, running, projectId, profileId, selectedThread]);
 
-  async function send(prompt: string, attachmentIds: string[], shareExternal: boolean, reviewChanges: boolean) {
+  async function send(prompt: string, options: StudioSubmissionOptions) {
     if (busy || historyBusy || running) return;
     setBusy(true);
     setError("");
     try {
       apply(await invoke<StudioChatSnapshot>("start_studio_chat", {
-        projectId, profileId, threadId, prompt, options: {attachmentIds, shareExternal, reviewChanges},
+        projectId, profileId, threadId, prompt, options,
       }));
       setPageCursor(null);
     } catch (problem) {
@@ -187,6 +189,9 @@ export function StudioChat({projectId, profileId, selectedThread, onBusyChange, 
         {snapshot.prompt && <pre dir="auto">{snapshot.prompt}</pre>}
         {snapshot.attachmentNames.length > 0 && <ul aria-label={t("پیوست‌های پیام")}>
           {snapshot.attachmentNames.map((name, index) => <li key={index}><bdi>{name}</bdi></li>)}
+        </ul>}
+        {snapshot.skillNames.length > 0 && <ul aria-label={t("مهارت‌های پیام")}>
+          {snapshot.skillNames.map(name => <li key={name}><bdi dir="ltr">${name}</bdi></li>)}
         </ul>}
       </article>
       {(snapshot.commands.length > 0 || snapshot.commandsLimited) && <section className="studio-commands" aria-labelledby="studio-commands-title">

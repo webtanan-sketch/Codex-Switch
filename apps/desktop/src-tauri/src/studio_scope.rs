@@ -126,6 +126,8 @@ pub(super) fn runtime_error(error: ProbeError) -> &'static str {
         ProbeError::Input => "input",
         ProbeError::Checkpoint => "checkpoint",
         ProbeError::ThreadBusy => "turn-busy",
+        ProbeError::SkillUnavailable => "skill-unavailable",
+        ProbeError::SkillConsent => "skill-consent",
         _ => "connection",
     }
 }
@@ -265,6 +267,23 @@ pub(super) async fn studio_thread_history(
                 cursor.as_deref(),
             )
             .map_err(runtime_error)
+        })
+    })
+    .await
+    .map_err(|_| "connection")?
+}
+
+#[tauri::command]
+pub(super) async fn list_studio_skills(
+    handle: tauri::AppHandle,
+    project_id: String,
+    profile_id: String,
+) -> Result<codex_runtime::ProjectSkills, &'static str> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let app = handle.state::<App>();
+        read_scoped(&app, &project_id, &profile_id, |_, scope, exe| {
+            codex_runtime::list_project_skills(exe, &scope.home, &scope.project_folder)
+                .map_err(runtime_error)
         })
     })
     .await

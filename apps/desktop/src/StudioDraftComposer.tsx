@@ -1,6 +1,7 @@
 import {useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type FormEvent} from "react";
 import {invoke} from "@tauri-apps/api/core";
-import type {StudioDraft, StudioDraftAttachment, StudioDraftTarget} from "@codex-manager/shared-types";
+import type {StudioDraft, StudioDraftAttachment, StudioDraftTarget, StudioSkill, StudioSubmissionOptions} from "@codex-manager/shared-types";
+import {StudioSkillPicker} from "./StudioSkillPicker";
 
 const MAX_FILE_BATCH = 4;
 const MAX_BROWSER_BYTES = 8 * 1024 * 1024;
@@ -37,7 +38,7 @@ function readFile(file: File): Promise<{name: string; data: string}> {
 
 export function StudioDraftComposer({projectId, profileId, threadId, disabled, onSend, onBusyChange, t, renew}: {
   projectId: string; profileId: string; threadId: string | null; disabled: boolean;
-  onSend: (prompt: string, attachments: string[], shareExternal: boolean, reviewChanges: boolean) => Promise<void>;
+  onSend: (prompt: string, options: StudioSubmissionOptions) => Promise<void>;
   onBusyChange: (busy: boolean) => void; t: (message: string) => string; renew?: () => void;
 }) {
   const target: StudioDraftTarget = useMemo(() => ({projectId, profileId, threadId}), [profileId, projectId, threadId]);
@@ -47,6 +48,9 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, o
   const [busy, setBusy] = useState(false);
   const [consent, setConsent] = useState(false);
   const [reviewChanges, setReviewChanges] = useState(false);
+  const [skills, setSkills] = useState<StudioSkill[]>([]);
+  const [skillsLoading, setSkillsLoading] = useState(false);
+  const [shareExternalSkills, setShareExternalSkills] = useState(false);
   const [error, setError] = useState("");
   const [dragging, setDragging] = useState(false);
   const revision = useRef(0);
@@ -54,6 +58,8 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, o
   const writeQueue = useRef(Promise.resolve());
   const tooLong = new TextEncoder().encode(prompt).length > MAX_PROMPT_BYTES;
   const hasExternal = files.some(file => file.external);
+  const hasExternalSkills = skills.some(skill => skill.external);
+  const shareBlocked = (hasExternal && !consent) || (hasExternalSkills && !shareExternalSkills);
   const locked = !loaded || busy || disabled;
 
   useEffect(() => {
@@ -72,9 +78,9 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, o
   }, [target]);
 
   useEffect(() => {
-    onBusyChange(busy);
+    onBusyChange(busy || skillsLoading);
     return () => onBusyChange(false);
-  }, [busy, onBusyChange]);
+  }, [busy, onBusyChange, skillsLoading]);
 
   function persist(text: string) {
     const task = writeQueue.current.then(async () => {
@@ -142,12 +148,13 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, o
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (locked || tooLong || (hasExternal && !consent) || (!prompt.trim() && !files.length)) return;
+    if (locked || skillsLoading || tooLong || shareBlocked || (!prompt.trim() && !files.length)) return;
     setBusy(true);
     setError("");
     try {
       await persist(prompt);
-      await onSend(prompt, files.map(file => file.id), consent, reviewChanges);
+      await onSend(prompt, {attachmentIds: files.map(file => file.id), shareExternal: consent, reviewChanges,
+        skillIds: skills.map(skill => skill.id), shareExternalSkills});
     } catch (problem) {
       setError(studioDraftError(problem) ?? messages["draft-storage"]);
     } finally {
@@ -192,13 +199,20 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, o
       <input type="checkbox" checked={consent} disabled={locked} onChange={event => setConsent(event.target.checked)}/>
       {t("محتوای پیوست‌های بیرون از پروژه همراه پیام برای Codex ارسال شود.")}
     </label>}
+    <StudioSkillPicker projectId={projectId} profileId={profileId} disabled={locked} selected={skills}
+      onChange={selection => {setSkills(selection); setShareExternalSkills(false);}} onLoading={setSkillsLoading} t={t}/>
+    {hasExternalSkills && <label className="studio-attachment-consent">
+      <input type="checkbox" checked={shareExternalSkills} disabled={locked || skillsLoading}
+        onChange={event => setShareExternalSkills(event.target.checked)}/>
+      {t("دستورالعمل مهارت‌های انتخاب‌شدهٔ بیرون از پروژه همراه پیام برای Codex ارسال شود.")}
+    </label>}
     <label className="studio-attachment-consent">
       <input type="checkbox" checked={reviewChanges} disabled={locked} onChange={event => setReviewChanges(event.target.checked)}/>
       {t("تغییرات پیشنهادی فایل‌ها را در این پیام برای تأیید نشان بده")}
     </label>
     {(error || tooLong) && <p className="usage-error" role="status">{t(tooLong ? "یک پیام کوتاه‌تر وارد کنید." : error)}</p>}
     <button className="primary" type="submit"
-      disabled={locked || tooLong || (hasExternal && !consent) || (!prompt.trim() && !files.length)}>
+      disabled={locked || skillsLoading || tooLong || shareBlocked || (!prompt.trim() && !files.length)}>
       {threadId ? t("ارسال پیام در همین نشست") : t("شروع گفت‌وگوی تازه")}
     </button>
   </form>;
