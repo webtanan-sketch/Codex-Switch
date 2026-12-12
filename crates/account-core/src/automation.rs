@@ -60,25 +60,6 @@ pub fn quota_status(usage: &UsageSnapshot, now: u64) -> QuotaStatus {
     }
 }
 
-pub fn select_fallback<'a>(
-    priority: &[&'a str],
-    active: &str,
-    readings: &[UsageSnapshot],
-    now: u64,
-) -> Option<&'a str> {
-    if !readings.iter().any(|reading| {
-        reading.profile_id == active && quota_status(reading, now) == QuotaStatus::Exhausted
-    }) {
-        return None;
-    }
-    priority.iter().copied().find(|id| {
-        *id != active
-            && readings.iter().any(|reading| {
-                reading.profile_id == *id && quota_status(reading, now) == QuotaStatus::Available
-            })
-    })
-}
-
 /// Suppress repeated alerts for the same exhaustion episode, including restarts.
 pub fn exhaustion_key(usage: &UsageSnapshot) -> String {
     let mut resets: Vec<_> = usage

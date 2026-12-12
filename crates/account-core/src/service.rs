@@ -311,33 +311,14 @@ impl Manager {
     pub fn switch(&self, id: &str) -> Result<Profile> {
         self.switch_with_fault(id, Fault::None)
     }
-    pub fn switch_if_current(&self, expected: &str, target: &str) -> Result<Profile> {
-        self.switch_transaction(target, Fault::None, Some(expected))
-    }
     // Failure points are exposed for transaction tests, never through a desktop command.
     pub fn switch_with_fault(&self, id: &str, fault: Fault) -> Result<Profile> {
-        self.switch_transaction(id, fault, None)
-    }
-    fn switch_transaction(
-        &self,
-        id: &str,
-        fault: Fault,
-        expected: Option<&str>,
-    ) -> Result<Profile> {
         let _lock = self.lock()?;
         self.require_no_journal()?;
         if self.storage()? != CredentialStore::File {
             return Err(Error::StorageMode);
         }
         let mut state = self.state()?;
-        if let Some(expected) = expected {
-            if !self.settings()?.auto_switch_enabled
-                || state.active_profile_id.as_deref() != Some(expected)
-                || state.enabled_profile(expected).is_err()
-            {
-                return Err(Error::ConcurrentWrite);
-            }
-        }
         state.enabled_profile(id)?;
         let mut target = self.payload(id, &state)?;
         // An isolated editor may finish a refresh before the watcher sees it.
@@ -355,17 +336,6 @@ impl Manager {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
             Err(_) => return Err(Error::Io),
         };
-        if let Some(expected) = expected {
-            let still_active = state.profiles.iter().any(|profile| {
-                profile.id == expected
-                    && previous.as_ref().is_some_and(|auth| {
-                        auth.identity.fingerprint == profile.identity.fingerprint
-                    })
-            });
-            if !still_active {
-                return Err(Error::ConcurrentWrite);
-            }
-        }
         // Deny concurrent writes to the old inode on Windows, permit atomic replacement.
         let _auth_guard = system::guard_auth(&path)?;
         let previous_id = if let Some(ref old) = previous {

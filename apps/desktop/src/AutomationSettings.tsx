@@ -18,14 +18,13 @@ export function AutomationSettings({settings, busy, t, onSave, onTestSms, onTest
     if (await onSave({...settings, ...draft}, apiKey.trim() || null, clearKey)) { setApiKey(""); setClearKey(false); }
   }
   return <section className="panel automation-settings" aria-labelledby="automation-settings-title">
-    <h2 id="automation-settings-title">{t("تعویض خودکار و اعلان‌ها")}</h2>
-    <label className="check-label"><input type="checkbox" checked={draft.autoSwitchEnabled} onChange={event => setDraft({...draft, autoSwitchEnabled: event.target.checked})}/>{t("تعویض خودکار پس از اتمام سهمیه")}</label>
-    <p className="hint">{t("با اتمام هر یک از سهمیه‌ها، اولین حساب قابل استفاده در جدول اولویت فعال می‌شود. حساب با وضعیت نامشخص انتخاب نمی‌شود.")}</p>
-    <p className="hint">{t("تعویض خودکار روی حساب محیط اصلی Codex اعمال می‌شود. پنجره‌های مستقل هر حساب، حساب خودشان را حفظ می‌کنند.")}</p>
-    <label className="check-label"><input type="checkbox" checked={draft.notificationsEnabled} onChange={event => setDraft({...draft, notificationsEnabled: event.target.checked})}/>{t("اعلان ویندوز برای تعویض یا نبود حساب قابل استفاده")}</label>
+    <h2 id="automation-settings-title">{t("اعلان‌های سهمیه")}</h2>
+    <p className="hint">{t("با اتمام سهمیه، حساب فعلی حفظ می‌شود و زمان بازنشانی در جدول مصرف نمایش داده می‌شود.")}</p>
+    <label className="check-label"><input type="checkbox" checked={draft.quotaAlertsEnabled} onChange={event => setDraft({...draft, quotaAlertsEnabled: event.target.checked})}/>{t("ارسال اعلان در ویندوز یا پیامک هنگام اتمام سهمیه")}</label>
+    <label className="check-label"><input type="checkbox" checked={draft.notificationsEnabled} onChange={event => setDraft({...draft, notificationsEnabled: event.target.checked})}/>{t("اعلان ویندوز")}</label>
     <button disabled={busy} onClick={onTestNotification}>{t("آزمایش اعلان ویندوز")}</button>
     <h3>{t("پیامک IPPanel")}</h3>
-    <label className="check-label"><input type="checkbox" checked={draft.smsEnabled} onChange={event => setDraft({...draft, smsEnabled: event.target.checked})}/>{t("ارسال پیامک هنگام تعویض خودکار یا اتمام سهمیهٔ همهٔ حساب‌ها")}</label>
+    <label className="check-label"><input type="checkbox" checked={draft.smsEnabled} onChange={event => setDraft({...draft, smsEnabled: event.target.checked})}/>{t("ارسال پیامک IPPanel")}</label>
     <div className="sms-fields">
       <label>{t("کلید API پنل پیامک")}<input type="password" autoComplete="new-password" dir="ltr" value={apiKey} maxLength={512} placeholder={settings.smsConfigured ? t("کلید ذخیره شده؛ برای حفظ آن خالی بگذارید") : t("کلید API را وارد کنید")} onChange={event => { setApiKey(event.target.value); setClearKey(false); }}/></label>
       <label>{t("سرشمارهٔ فرستنده")}<input dir="ltr" type="tel" value={draft.smsFrom ?? ""} placeholder="+983000505" onChange={event => setDraft({...draft, smsFrom: event.target.value || null})}/></label>

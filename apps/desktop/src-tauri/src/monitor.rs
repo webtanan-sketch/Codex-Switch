@@ -1,6 +1,6 @@
-use crate::{broadcast, err, refresh_tray, App};
+use crate::{err, App};
 use account_core::{
-    automation::{exhaustion_key, quota_status, select_fallback, AlertLedger, QuotaStatus},
+    automation::{exhaustion_key, quota_status, AlertLedger, QuotaStatus},
     system,
     usage::UsageSnapshot,
 };
@@ -24,7 +24,8 @@ pub struct ProfileUsageRecord {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UsageAlert {
-    message: String,
+    #[serde(default)]
+    profile_name: String,
     created_at: u64,
     kind: String,
     sms_status: String,
@@ -69,10 +70,13 @@ pub struct Monitor {
 
 impl Monitor {
     pub fn new(root: &std::path::Path) -> Self {
-        let history: AlertHistory = std::fs::read(root.join("usage-alerts.json"))
+        let mut history: AlertHistory = std::fs::read(root.join("usage-alerts.json"))
             .ok()
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
             .unwrap_or_default();
+        history.last_alert = history
+            .last_alert
+            .filter(|alert| alert.kind == "quota-exhausted");
         let dashboard = UsageDashboard {
             last_alert: history.last_alert.clone(),
             ..Default::default()
@@ -236,17 +240,14 @@ impl Monitor {
         }
         self.emit_dashboard(handle);
         if !self.dashboard().network_paused() {
-            self.auto_switch(handle, &app);
+            self.alert_quota_exhausted(handle, &app);
         }
     }
 
-    fn auto_switch(&self, handle: &tauri::AppHandle, app: &App) {
+    fn alert_quota_exhausted(&self, handle: &tauri::AppHandle, app: &App) {
         let Ok(settings) = app.manager.settings() else {
             return;
         };
-        if !settings.auto_switch_enabled {
-            return;
-        }
         let Ok(state) = app.manager.state() else {
             return;
         };
@@ -264,73 +265,29 @@ impl Monitor {
         else {
             return;
         };
-        let readings: Vec<_> = self
+        let now = account_core::now();
+        let active_usage = self
             .dashboard()
             .records
             .into_iter()
             .filter(|record| record.error.is_none())
             .filter_map(|record| record.usage)
-            .collect();
-        let now = account_core::now();
-        let Some(active_usage) = readings.iter().find(|usage| {
-            usage.profile_id == active_id && quota_status(usage, now) == QuotaStatus::Exhausted
-        }) else {
+            .find(|usage| {
+                usage.profile_id == active_id && quota_status(usage, now) == QuotaStatus::Exhausted
+            });
+        let Some(active_usage) = active_usage else {
             return;
         };
-        let priority: Vec<_> = state
-            .profiles
-            .iter()
-            .filter(|profile| !profile.disabled)
-            .map(|profile| profile.id.as_str())
-            .collect();
-        let episode = exhaustion_key(active_usage);
-        let target = select_fallback(&priority, &active_id, &readings, now);
-        let (kind, message) = if let Some(target) = target {
-            // Suppress repeated attempts for one exhaustion episode after a successful fallback.
-            let key = format!("{episode}:switched:{target}");
-            if self.was_sent(&key) {
-                return;
-            }
-            let started = Instant::now();
-            let result = app.manager.switch_if_current(&active_id, target);
-            account_core::audit_result(
-                &app.manager.root,
-                "auto_switch",
-                Some(target),
-                started.elapsed(),
-                &result,
-            );
-            match result {
-                Ok(selected) => {
-                    broadcast(app, Some(&selected), "PROFILE_CHANGED");
-                    let _ = handle.emit("profiles-updated", ());
-                    let _ = refresh_tray(handle);
-                    (
-                        "switched",
-                        format!(
-                            "سهمیهٔ حساب «{}» تمام شد و حساب «{}» به‌صورت خودکار فعال شد.",
-                            active.name, selected.name
-                        ),
-                    )
-                }
-                Err(
-                    account_core::Error::ConcurrentWrite
-                    | account_core::Error::Busy
-                    | account_core::Error::ProfileDisabled,
-                ) => return,
-                Err(_) => (
-                    "switch-failed",
-                    "تعویض خودکار انجام نشد. تنظیمات ذخیره‌سازی و بخش بازیابی را بررسی کنید.".into(),
-                ),
-            }
-        } else {
-            ("no-capacity", format!("سهمیهٔ حساب «{}» تمام شد؛ حساب دیگری با سهمیهٔ قابل تأیید پیدا نشد. جدول مصرف را بررسی کنید.", active.name))
-        };
-        let event_key = format!("{episode}:{kind}:{}", target.unwrap_or("none"));
+        let event_key = format!("{}:quota-exhausted", exhaustion_key(&active_usage));
         let Some(durable) = self.reserve_alert(&event_key, app) else {
             return;
         };
-        let notification_status = if settings.notifications_enabled {
+        let message = format!(
+            "سهمیهٔ حساب «{}» تمام شد. زمان بازنشانی را در جدول مصرف ببینید.",
+            active.name
+        );
+        let notification_status = if settings.quota_alerts_enabled && settings.notifications_enabled
+        {
             let ok = show_notification(handle, &message).is_ok();
             account_core::audit(&app.manager.root, "notification", ok);
             if ok {
@@ -343,17 +300,17 @@ impl Monitor {
         };
         // The desktop notice is delivered before the optional bounded SMS request.
         let mut alert = UsageAlert {
-            message,
+            profile_name: active.name.clone(),
             created_at: now,
-            kind: kind.into(),
+            kind: "quota-exhausted".into(),
             sms_status: "disabled".into(),
             notification_status: notification_status.into(),
         };
         self.store_alert(handle, app, &alert);
-        if settings.sms_enabled {
+        if settings.quota_alerts_enabled && settings.sms_enabled {
             let started = Instant::now();
             let result = if durable {
-                app.manager.send_sms(&alert.message)
+                app.manager.send_sms(&message)
             } else {
                 Err(account_core::Error::Io)
             };
@@ -367,13 +324,6 @@ impl Monitor {
             alert.sms_status = if result.is_ok() { "sent" } else { "failed" }.into();
             self.store_alert(handle, app, &alert);
         }
-    }
-
-    fn was_sent(&self, key: &str) -> bool {
-        self.history
-            .lock()
-            .map(|history| history.sent.contains(key, account_core::now()))
-            .unwrap_or(true)
     }
 
     fn reserve_alert(&self, key: &str, app: &App) -> Option<bool> {

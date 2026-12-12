@@ -70,19 +70,11 @@ fn disabled_profiles_keep_their_position_and_cannot_be_selected() {
     let f = Fixture::new();
     let (a, b) = f.pair();
     let before = f.read();
-    let mut settings = f.manager.settings().unwrap();
-    settings.auto_switch_enabled = true;
-    f.manager.save_settings(settings).unwrap();
-
     f.manager.set_profile_disabled(&b, true).unwrap();
     let state = f.manager.state().unwrap();
     assert_eq!(state.profiles[1].id, b);
     assert!(state.profiles[1].disabled);
     assert!(matches!(f.manager.switch(&b), Err(Error::ProfileDisabled)));
-    assert!(matches!(
-        f.manager.switch_if_current(&a, &b),
-        Err(Error::ProfileDisabled)
-    ));
     assert!(matches!(
         f.manager.prepare_isolated(&b),
         Err(Error::ProfileDisabled)
@@ -105,10 +97,6 @@ fn disabled_profiles_keep_their_position_and_cannot_be_selected() {
         Some(a.as_str())
     );
     assert_eq!(f.read(), before);
-    assert!(matches!(
-        f.manager.switch_if_current(&a, &b),
-        Err(Error::ConcurrentWrite)
-    ));
     f.manager.switch(&b).unwrap();
     assert_eq!(f.read(), auth("TEST_B", 1));
 }
@@ -130,39 +118,45 @@ fn priority_changes_are_persisted_without_switching_accounts() {
 }
 
 #[test]
-fn automatic_switch_refuses_to_replace_a_newer_manual_selection() {
+fn legacy_automation_settings_migrate_to_quota_alerts_without_switching() {
     let f = Fixture::new();
     let (a, b) = f.pair();
-    let mut settings = f.manager.settings().unwrap();
-    settings.auto_switch_enabled = true;
-    f.manager.save_settings(settings).unwrap();
-    f.manager.switch(&b).unwrap();
     let before = f.read();
-    assert!(matches!(
-        f.manager.switch_if_current(&a, &b),
-        Err(Error::ConcurrentWrite)
-    ));
+    let path = f.manager.root.join("settings.json");
+    fs::write(
+        &path,
+        br#"{"autoSwitchEnabled":true,"notificationsEnabled":false,"smsEnabled":true,"smsFrom":"+983000505","smsRecipient":"+989120000000"}"#,
+    )
+    .unwrap();
+    let migrated = f.manager.settings().unwrap();
+    assert!(migrated.quota_alerts_enabled);
+    assert!(!migrated.notifications_enabled);
+    assert!(migrated.sms_enabled);
+    assert_eq!(migrated.sms_recipient.as_deref(), Some("+989120000000"));
+    // Test the production settings save with existing SMS configuration.
+    f.manager
+        .save_settings_with_sms(migrated, Some("TEST_ONLY_SMS_KEY"), false)
+        .unwrap();
+    let settings: serde_json::Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+    assert_eq!(settings["quotaAlertsEnabled"], true);
+    assert!(settings.get("autoSwitchEnabled").is_none());
+    let state = f.manager.state().unwrap();
+    assert_eq!(state.active_profile_id.as_deref(), Some(a.as_str()));
+    assert_eq!(state.profiles[1].id, b);
     assert_eq!(f.read(), before);
-    f.write("TEST_A", 2);
-    assert!(matches!(
-        f.manager.switch_if_current(&b, &a),
-        Err(Error::ConcurrentWrite)
-    ));
-    assert_eq!(f.read(), auth("TEST_A", 2));
 }
 
 #[test]
-fn automatic_switch_requires_setting_and_updates_only_the_intended_account() {
+fn legacy_disabled_automation_keeps_external_quota_alerts_off() {
     let f = Fixture::new();
-    let (a, b) = f.pair();
-    assert!(!f.manager.settings().unwrap().auto_switch_enabled);
-    assert!(f.manager.switch_if_current(&a, &b).is_err());
-    let mut settings = f.manager.settings().unwrap();
-    settings.auto_switch_enabled = true;
-    f.manager.save_settings(settings).unwrap();
-    f.manager.switch_if_current(&a, &b).unwrap();
-    assert_eq!(f.manager.state().unwrap().active_profile_id, Some(b));
-    assert_eq!(f.read(), auth("TEST_B", 1));
+    fs::write(
+        f.manager.root.join("settings.json"),
+        br#"{"autoSwitchEnabled":false,"smsEnabled":true}"#,
+    )
+    .unwrap();
+    let settings = f.manager.settings().unwrap();
+    assert!(!settings.quota_alerts_enabled);
+    assert!(settings.sms_enabled);
 }
 
 #[test]
@@ -210,9 +204,9 @@ fn stale_executable_override_does_not_block_saving_other_settings() {
         serde_json::to_vec(&settings).unwrap(),
     )
     .unwrap();
-    settings.auto_switch_enabled = true;
+    settings.quota_alerts_enabled = true;
     f.manager.save_settings(settings).unwrap();
-    assert!(f.manager.settings().unwrap().auto_switch_enabled);
+    assert!(f.manager.settings().unwrap().quota_alerts_enabled);
 }
 #[test]
 fn usage_is_associated_with_the_actual_login_without_switching_it() {

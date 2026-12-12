@@ -1,5 +1,5 @@
 use account_core::{
-    automation::{quota_status, select_fallback, QuotaStatus},
+    automation::{quota_status, QuotaStatus},
     usage::{UsageSnapshot, UsageWindow},
 };
 
@@ -50,29 +50,6 @@ fn either_exhausted_window_blocks_usage_and_stale_or_missing_data_is_unknown() {
     let mut restricted = usage("a", 1., 1.);
     restricted.ordinary_usage_allowed = Some(false);
     assert_eq!(quota_status(&restricted, 1001), QuotaStatus::Exhausted);
-}
-
-#[test]
-fn chooses_first_available_account_in_current_priority_order() {
-    let readings = vec![
-        usage("a", 100., 0.),
-        usage("b", 10., 10.),
-        usage("c", 0., 30.),
-    ];
-    assert_eq!(
-        select_fallback(&["a", "c", "b"], "a", &readings, 1001),
-        Some("c")
-    );
-    assert_eq!(
-        select_fallback(&["b", "a", "c"], "a", &readings, 1001),
-        Some("b")
-    );
-    assert_eq!(
-        select_fallback(&["a", "missing"], "a", &readings, 1001),
-        None
-    );
-    assert_eq!(select_fallback(&["a", "b"], "a", &readings, 1200), None);
-    assert_eq!(select_fallback(&["a", "b"], "b", &readings, 1001), None);
 }
 
 #[test]

@@ -115,7 +115,8 @@ pub struct Settings {
     #[serde(default = "default_true")]
     pub notifications_enabled: bool,
     #[serde(default)]
-    pub auto_switch_enabled: bool,
+    #[serde(alias = "autoSwitchEnabled")]
+    pub quota_alerts_enabled: bool,
     #[serde(default)]
     pub sms_enabled: bool,
     #[serde(default)]
@@ -134,7 +135,7 @@ impl Default for Settings {
             vscode_path: None,
             codex_path: None,
             notifications_enabled: true,
-            auto_switch_enabled: false,
+            quota_alerts_enabled: false,
             sms_enabled: false,
             sms_recipient: None,
             sms_from: None,

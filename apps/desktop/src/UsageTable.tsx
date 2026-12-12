@@ -53,7 +53,7 @@ export function UsageTable({state, language, t, busy, onMove, onRenew, onRelogin
   const refreshing = requesting || dashboard?.refreshing;
   const paused = (dashboard?.networkPausedUntil ?? 0) > now;
   return <section className="usage-dashboard" aria-labelledby="all-usage-title" aria-busy={refreshing}>
-    <div className="usage-heading"><div><h2 id="all-usage-title">{t("مصرف همهٔ حساب‌ها")}</h2><p className="hint">{t("حساب با اولویت ۱ زودتر انتخاب می‌شود. ترتیب را هر زمان با پیکان‌ها تغییر دهید.")}</p></div>
+    <div className="usage-heading"><div><h2 id="all-usage-title">{t("مصرف همهٔ حساب‌ها")}</h2><p className="hint">{t("ترتیب حساب‌ها را با پیکان‌ها تغییر دهید.")}</p></div>
       <button disabled={Boolean(refreshing) || paused} onClick={() => void load()}>{refreshing ? t("در حال دریافت…") : t("تازه‌سازی همه")}</button>
     </div>
     {paused && dashboard?.networkPausedUntil && <p className="usage-error" role="status">{t("OpenAI اتصال از این منطقه را نپذیرفت. بررسی خودکار مصرف موقتاً متوقف شد.")} {t("زمان بررسی بعدی:")} {date(dashboard.networkPausedUntil)}</p>}

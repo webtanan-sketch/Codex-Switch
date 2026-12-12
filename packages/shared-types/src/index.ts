@@ -1,7 +1,7 @@
 /** Public metadata only. Never add an authentication payload or token field. */
 export interface Profile { id: string; name: string; identity: { email: string | null; plan: string | null }; createdAt: number; lastUsedAt: number | null; lastSyncedAt: number; disabled: boolean }
 export interface ManagerState { profiles: Profile[]; activeProfileId: string | null; previousProfileId: string | null }
-export interface Settings { vscodePath: string | null; codexPath: string | null; notificationsEnabled: boolean; autoSwitchEnabled: boolean; smsEnabled: boolean; smsRecipient: string | null; smsFrom: string | null; smsConfigured: boolean }
+export interface Settings { vscodePath: string | null; codexPath: string | null; notificationsEnabled: boolean; quotaAlertsEnabled: boolean; smsEnabled: boolean; smsRecipient: string | null; smsFrom: string | null; smsConfigured: boolean }
 export interface Diagnostics { windows: boolean; home: string; authPresent: boolean; configPresent: boolean; storage: "file" | "auto" | "keyring" | "ephemeral" | "unspecified"; vscodePath: string | null; codexPath: string | null; legacyMaintenancePresent: boolean; legacyProfilesPresent: boolean; recoveryPending: boolean }
 export interface Snapshot { state: ManagerState; settings: Settings; diagnostics: Diagnostics; ipcReady: boolean }
 export interface UsageWindow { kind: "primary" | "secondary"; usedPercent: number; durationMins: number | null; resetsAt: number | null }
@@ -20,6 +20,6 @@ export interface UsageSnapshot {
   additionalLimits: UsageBucket[];
 }
 export interface ProfileUsageRecord { profileId: string; usage: UsageSnapshot | null; error: string | null }
-export interface UsageAlert { message: string; createdAt: number; kind: "switched" | "no-capacity" | "switch-failed"; smsStatus: "disabled" | "sent" | "failed"; notificationStatus: "disabled" | "sent" | "failed" }
+export interface UsageAlert { profileName: string; createdAt: number; kind: "quota-exhausted"; smsStatus: "disabled" | "sent" | "failed"; notificationStatus: "disabled" | "sent" | "failed" }
 export interface UsageDashboard { records: ProfileUsageRecord[]; refreshing: boolean; lastAlert: UsageAlert | null; lastCheckedAt: number | null; networkPausedUntil: number | null }
 export interface ProfileEvent { version: 1; type: "STATUS" | "PROFILE_CHANGED"; homeKey: string; profileId: string | null; profileName: string | null; timestamp: number }
