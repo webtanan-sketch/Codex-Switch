@@ -1,9 +1,11 @@
 use super::*;
-use std::io::Cursor;
+use serde_json::Value;
+use std::io::{BufRead, Cursor};
+use transport::MAX_FRAME;
 
 fn initialize_reply(home: &Path) -> Value {
     json!({
-        "id": INITIALIZE_ID,
+        "id": 1,
         "result": {
             "codexHome": home,
             "platformFamily": "windows",
@@ -15,11 +17,30 @@ fn initialize_reply(home: &Path) -> Value {
 }
 
 fn exchange(home: &Path, frames: &[u8]) -> (Vec<Value>, Result<(), ProbeError>) {
-    let (sender, receiver) = mpsc::sync_channel(1);
-    let fragmented = BufReader::with_capacity(2, Cursor::new(frames));
-    sender.send(read_initialize(fragmented)).unwrap();
+    exchange_probe(home, frames, false)
+}
+
+fn exchange_probe(
+    home: &Path,
+    frames: &[u8],
+    check_catalog: bool,
+) -> (Vec<Value>, Result<(), ProbeError>) {
+    let (sender, receiver) = mpsc::sync_channel(QUEUE_DEPTH);
+    let mut fragmented = BufReader::with_capacity(2, Cursor::new(frames));
+    let mut line = Vec::new();
+    while !fragmented.fill_buf().unwrap().is_empty() {
+        sender
+            .try_send(read_frame(&mut fragmented, &mut line))
+            .ok()
+            .unwrap();
+    }
+    drop(sender);
     let mut input = Vec::new();
-    let result = handshake(&mut input, &receiver, home, TIMEOUT);
+    let result = verify_server(
+        &mut Transport::new(&mut input, receiver),
+        home,
+        check_catalog,
+    );
     let messages = input
         .split(|byte| *byte == b'\n')
         .filter(|line| !line.is_empty())
@@ -36,7 +57,7 @@ fn fake_server_interleaves_notification_and_fragmented_utf8_reply() {
     let frames = format!("{{\"method\":\"future/event\",\"params\":{{}}}}\r\n{reply}\n");
     let (input, result) = exchange(&home, frames.as_bytes());
     assert_eq!(result, Ok(()));
-    assert_eq!(input[0]["id"], INITIALIZE_ID);
+    assert_eq!(input[0]["id"], 1);
     assert_eq!(input[0]["method"], "initialize");
     assert_eq!(
         input[0]["params"]["clientInfo"]["name"],
@@ -74,10 +95,12 @@ fn frames_reject_malformed_oversized_and_unterminated_input() {
     for frame in [
         b"not-json\n".to_vec(),
         b"{\"id\":1}".to_vec(),
+        b"{\"id\":2,\"id\":1,\"result\":{}}\n".to_vec(),
+        b"{\"method\":\"notice\",\"id\":null}\n".to_vec(),
         vec![b' '; MAX_FRAME + 1],
     ] {
         assert!(matches!(
-            read_initialize(Cursor::new(frame)),
+            read_frame(&mut Cursor::new(frame), &mut Vec::new()),
             Err(ProbeError::Protocol)
         ));
     }
@@ -85,7 +108,7 @@ fn frames_reject_malformed_oversized_and_unterminated_input() {
 
 #[test]
 fn errors_report_no_server_payload() {
-    let frame = b"{\"id\":1,\"error\":{\"message\":\"SENSITIVE_FIXTURE\"}}\n";
+    let frame = b"{\"id\":1,\"error\":{\"code\":-32602,\"message\":\"SENSITIVE_FIXTURE\"}}\n";
     let (_, result) = exchange(Path::new("unused"), frame);
     let error = result.unwrap_err();
     assert_eq!(error, ProbeError::Rejected);
@@ -95,22 +118,57 @@ fn errors_report_no_server_payload() {
 #[test]
 fn initialization_has_a_deadline_and_distinguishes_eof() {
     let (_sender, receiver) = mpsc::sync_channel(1);
-    let result = handshake(
-        &mut Vec::new(),
-        &receiver,
-        Path::new("unused"),
-        Duration::ZERO,
-    );
+    let mut transport = Transport::new(Vec::new(), receiver);
+    let result = transport.request::<Value>("initialize", json!({}), Duration::ZERO);
     assert_eq!(result, Err(ProbeError::Timeout));
     assert!(matches!(
-        read_initialize(Cursor::new(b"")),
+        read_frame(&mut Cursor::new(b""), &mut Vec::new()),
         Err(ProbeError::Disconnected)
     ));
 }
 
+#[test]
+fn session_catalog_uses_a_second_id_and_distinguishes_unsupported_methods() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = fs::canonicalize(temp.path()).unwrap();
+    let init = initialize_reply(&home);
+    let frames = format!("{init}\n{{\"id\":2,\"result\":{{\"data\":[],\"nextCursor\":null}}}}\n");
+    let (input, result) = exchange_probe(&home, frames.as_bytes(), true);
+    assert_eq!(result, Ok(()));
+    assert_eq!(input[1], json!({"method":"initialized"}));
+    assert_eq!(
+        input[2],
+        json!({"id":2,"method":"thread/list","params":{"limit":1}})
+    );
+    let frames =
+        format!("{init}\n{{\"id\":2,\"error\":{{\"code\":-32601,\"message\":\"unavailable\"}}}}\n");
+    assert_eq!(
+        exchange_probe(&home, frames.as_bytes(), true).1,
+        Err(ProbeError::Unsupported)
+    );
+}
+
+#[test]
+fn duplicate_responses_and_unexpected_catalog_data_fail_closed() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = fs::canonicalize(temp.path()).unwrap();
+    let init = initialize_reply(&home);
+    let frames = format!("{init}\n{init}\n");
+    assert_eq!(
+        exchange_probe(&home, frames.as_bytes(), true).1,
+        Err(ProbeError::Protocol)
+    );
+    let frames =
+        format!("{init}\n{{\"id\":2,\"result\":{{\"data\":[{{\"id\":\"another-scope\"}}]}}}}\n");
+    assert_eq!(
+        exchange_probe(&home, frames.as_bytes(), true).1,
+        Err(ProbeError::Scope)
+    );
+}
+
 #[cfg(windows)]
 #[test]
-fn handshake_runs_through_a_fake_windows_child_process() {
+fn catalog_round_trip_runs_through_a_fake_windows_child_process() {
     let temp = tempfile::tempdir().unwrap();
     let home = fs::canonicalize(temp.path()).unwrap();
     let root = std::env::var_os("SystemRoot").unwrap();
@@ -131,8 +189,13 @@ fn handshake_runs_through_a_fake_windows_child_process() {
                     platformOs='windows'; userAgent='synthetic'
                 }}
                 [Console]::WriteLine(($reply | ConvertTo-Json -Compress))
-                [void][Console]::ReadLine()
+                $ready = [Console]::ReadLine() | ConvertFrom-Json
+                if ($ready.method -ne 'initialized') { exit 2 }
+                $list = [Console]::ReadLine() | ConvertFrom-Json
+                if ($list.id -ne 2 -or $list.method -ne 'thread/list' -or $list.params.limit -ne 1) { exit 3 }
+                $reply = @{id=$list.id; result=@{data=@(); nextCursor=$null}}
+                [Console]::WriteLine(($reply | ConvertTo-Json -Compress))
             "#,
         ]);
-    assert_eq!(run_probe(fake, &home), Ok(()));
+    assert_eq!(run_probe(fake, &home, true), Ok(()));
 }

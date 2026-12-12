@@ -1,19 +1,20 @@
-//! A compatibility probe for the official Codex App Server over local stdio.
+//! Compatibility checks for the official Codex App Server over local stdio.
 
-use serde::Deserialize;
-use serde_json::{json, Value};
+mod transport;
+
+use serde::{de::IgnoredAny, Deserialize};
+use serde_json::json;
 use std::{
     fs,
-    io::{BufRead, BufReader, Read, Write},
+    io::{BufReader, Write},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::mpsc,
     thread,
     time::Duration,
 };
+use transport::{read_frame, Transport, QUEUE_DEPTH};
 
-const INITIALIZE_ID: u64 = 1;
-const MAX_FRAME: usize = 512 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -24,17 +25,19 @@ pub enum ProbeError {
     Home,
     #[error("Could not start the Codex App Server.")]
     Launch,
-    #[error("The Codex App Server disconnected during initialization.")]
+    #[error("The Codex App Server disconnected.")]
     Disconnected,
     #[error("The Codex App Server did not answer in time.")]
     Timeout,
-    #[error("The Codex App Server returned an invalid initialization frame.")]
+    #[error("The Codex App Server returned an invalid or unexpected frame.")]
     Protocol,
-    #[error("The Codex App Server rejected initialization.")]
+    #[error("The Codex App Server rejected the request.")]
     Rejected,
-    #[error("The Codex App Server requested an action during initialization.")]
+    #[error("The installed Codex App Server does not support this request.")]
+    Unsupported,
+    #[error("The Codex App Server requested an action during the read-only compatibility check.")]
     ServerRequest,
-    #[error("Codex did not use the isolated probe directory.")]
+    #[error("The Codex App Server response did not match the isolated probe scope.")]
     Scope,
 }
 
@@ -45,6 +48,13 @@ struct InitializeResponse {
     platform_family: String,
     platform_os: String,
     user_agent: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ThreadListResponse {
+    data: Vec<IgnoredAny>,
+    next_cursor: Option<String>,
 }
 
 struct AppServer(Child);
@@ -59,6 +69,16 @@ impl Drop for AppServer {
 /// Check a caller-selected, trusted native executable in a fresh Codex home.
 /// The probe sends only the startup handshake and returns no server payloads.
 pub fn probe(executable: &Path) -> Result<(), ProbeError> {
+    run_isolated(executable, false)
+}
+
+/// Check the first page of the local session catalog in a new private Codex home.
+/// A successful result confirms the server returned an empty catalog.
+pub fn probe_thread_catalog(executable: &Path) -> Result<(), ProbeError> {
+    run_isolated(executable, true)
+}
+
+fn run_isolated(executable: &Path, check_catalog: bool) -> Result<(), ProbeError> {
     if !executable.is_absolute() {
         return Err(ProbeError::Executable);
     }
@@ -111,10 +131,10 @@ pub fn probe(executable: &Path) -> Result<(), ProbeError> {
         }
         command.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
     }
-    run_probe(command, &home)
+    run_probe(command, &home, check_catalog)
 }
 
-fn run_probe(mut command: Command, home: &Path) -> Result<(), ProbeError> {
+fn run_probe(mut command: Command, home: &Path, check_catalog: bool) -> Result<(), ProbeError> {
     let mut server = AppServer(
         command
             .stdin(Stdio::piped())
@@ -123,17 +143,26 @@ fn run_probe(mut command: Command, home: &Path) -> Result<(), ProbeError> {
             .spawn()
             .map_err(|_| ProbeError::Launch)?,
     );
-    let mut input = server.0.stdin.take().ok_or(ProbeError::Launch)?;
+    let input = server.0.stdin.take().ok_or(ProbeError::Launch)?;
     let output = server.0.stdout.take().ok_or(ProbeError::Launch)?;
-    let (sender, receiver) = mpsc::sync_channel(1);
+    let (sender, receiver) = mpsc::sync_channel(QUEUE_DEPTH);
     let reader = thread::Builder::new()
-        .name("codex-initialize".into())
+        .name("codex-probe-output".into())
         .spawn(move || {
-            let _ = sender.send(read_initialize(BufReader::new(output)));
+            let mut reader = BufReader::new(output);
+            let mut line = Vec::new();
+            loop {
+                let frame = read_frame(&mut reader, &mut line);
+                let terminal = frame.is_err();
+                if sender.send(frame).is_err() || terminal {
+                    break;
+                }
+            }
         })
         .map_err(|_| ProbeError::Launch)?;
-    let result = handshake(&mut input, &receiver, home, TIMEOUT);
-    drop(input);
+    let mut transport = Transport::new(input, receiver);
+    let result = verify_server(&mut transport, home, check_catalog);
+    drop(transport);
     drop(server);
     // On a timeout an unexpected child descendant could still hold stdout open.
     // Only join after the worker finishes rather than extending the deadline.
@@ -143,26 +172,18 @@ fn run_probe(mut command: Command, home: &Path) -> Result<(), ProbeError> {
     result
 }
 
-fn handshake(
-    input: &mut impl Write,
-    receiver: &mpsc::Receiver<Result<InitializeResponse, ProbeError>>,
+fn verify_server(
+    transport: &mut Transport<impl Write>,
     home: &Path,
-    timeout: Duration,
+    check_catalog: bool,
 ) -> Result<(), ProbeError> {
-    send(
-        input,
-        &json!({
-            "id": INITIALIZE_ID,
-            "method": "initialize",
-            "params": {"clientInfo": {"name": "webtanan_codex_studio", "version": env!("CARGO_PKG_VERSION")}}
+    let response: InitializeResponse = transport.request(
+        "initialize",
+        json!({
+            "clientInfo": {"name": "webtanan_codex_studio", "version": env!("CARGO_PKG_VERSION")}
         }),
+        TIMEOUT,
     )?;
-    let response = receiver
-        .recv_timeout(timeout)
-        .map_err(|error| match error {
-            mpsc::RecvTimeoutError::Timeout => ProbeError::Timeout,
-            mpsc::RecvTimeoutError::Disconnected => ProbeError::Disconnected,
-        })??;
     if !response.codex_home.is_absolute()
         || fs::canonicalize(response.codex_home).as_deref().ok() != Some(home)
     {
@@ -174,51 +195,15 @@ fn handshake(
     {
         return Err(ProbeError::Protocol);
     }
-    send(input, &json!({"method": "initialized"}))
-}
-
-fn read_initialize(mut output: impl BufRead) -> Result<InitializeResponse, ProbeError> {
-    let mut line = Vec::new();
-    loop {
-        line.clear();
-        let count = Read::take(&mut output, (MAX_FRAME + 1) as u64)
-            .read_until(b'\n', &mut line)
-            .map_err(|_| ProbeError::Disconnected)?;
-        if count == 0 {
-            return Err(ProbeError::Disconnected);
+    transport.ready()?;
+    if check_catalog {
+        let page: ThreadListResponse =
+            transport.request("thread/list", json!({"limit": 1}), TIMEOUT)?;
+        if !page.data.is_empty() || page.next_cursor.is_some() {
+            return Err(ProbeError::Scope);
         }
-        if count > MAX_FRAME || !line.ends_with(b"\n") {
-            return Err(ProbeError::Protocol);
-        }
-        let frame: Value = serde_json::from_slice(&line).map_err(|_| ProbeError::Protocol)?;
-        if let Some(method) = frame.get("method") {
-            if frame.get("id").is_some() {
-                return Err(ProbeError::ServerRequest);
-            }
-            if method.is_string() && frame.get("result").is_none() && frame.get("error").is_none() {
-                continue;
-            }
-            return Err(ProbeError::Protocol);
-        }
-        if frame.get("id").and_then(Value::as_u64) != Some(INITIALIZE_ID) {
-            return Err(ProbeError::Protocol);
-        }
-        return match (frame.get("result"), frame.get("error")) {
-            (Some(result), None) => {
-                InitializeResponse::deserialize(result).map_err(|_| ProbeError::Protocol)
-            }
-            (None, Some(_)) => Err(ProbeError::Rejected),
-            _ => Err(ProbeError::Protocol),
-        };
     }
-}
-
-fn send(input: &mut impl Write, frame: &Value) -> Result<(), ProbeError> {
-    serde_json::to_writer(&mut *input, frame).map_err(|_| ProbeError::Disconnected)?;
-    input
-        .write_all(b"\n")
-        .and_then(|()| input.flush())
-        .map_err(|_| ProbeError::Disconnected)
+    Ok(())
 }
 
 #[cfg(test)]

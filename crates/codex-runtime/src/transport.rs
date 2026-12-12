@@ -1,0 +1,138 @@
+use crate::ProbeError;
+use serde::{de::DeserializeOwned, Deserialize, Deserializer};
+use serde_json::{json, Value};
+use std::{
+    io::{BufRead, Read, Write},
+    sync::mpsc,
+    time::{Duration, Instant},
+};
+
+pub(super) const MAX_FRAME: usize = 512 * 1024;
+pub(super) const QUEUE_DEPTH: usize = 4;
+
+pub(super) enum Frame {
+    Result(u64, Value),
+    Rejected(u64, i64),
+    Notification,
+    ServerRequest,
+}
+
+#[derive(Deserialize)]
+struct Envelope {
+    #[serde(default, deserialize_with = "present")]
+    method: Option<Value>,
+    #[serde(default, deserialize_with = "present")]
+    id: Option<Value>,
+    #[serde(default, deserialize_with = "present")]
+    result: Option<Value>,
+    #[serde(default, deserialize_with = "present")]
+    error: Option<Value>,
+}
+
+fn present<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Value>, D::Error> {
+    Value::deserialize(deserializer).map(Some)
+}
+
+pub(super) struct Transport<W> {
+    input: W,
+    output: mpsc::Receiver<Result<Frame, ProbeError>>,
+    next_id: u64,
+}
+
+impl<W: Write> Transport<W> {
+    pub(super) fn new(input: W, output: mpsc::Receiver<Result<Frame, ProbeError>>) -> Self {
+        Self {
+            input,
+            output,
+            next_id: 1,
+        }
+    }
+
+    pub(super) fn request<T: DeserializeOwned>(
+        &mut self,
+        method: &str,
+        params: Value,
+        timeout: Duration,
+    ) -> Result<T, ProbeError> {
+        let id = self.next_id;
+        self.next_id = id.checked_add(1).ok_or(ProbeError::Protocol)?;
+        let deadline = Instant::now() + timeout;
+        self.send(&json!({"id":id, "method":method, "params":params}))?;
+        loop {
+            let remaining = deadline
+                .checked_duration_since(Instant::now())
+                .ok_or(ProbeError::Timeout)?;
+            let frame = self
+                .output
+                .recv_timeout(remaining)
+                .map_err(|error| match error {
+                    mpsc::RecvTimeoutError::Timeout => ProbeError::Timeout,
+                    mpsc::RecvTimeoutError::Disconnected => ProbeError::Disconnected,
+                })??;
+            match frame {
+                Frame::Result(reply_id, value) if reply_id == id => {
+                    return serde_json::from_value(value).map_err(|_| ProbeError::Protocol);
+                }
+                Frame::Rejected(reply_id, code) if reply_id == id => {
+                    return Err(if code == -32601 {
+                        ProbeError::Unsupported
+                    } else {
+                        ProbeError::Rejected
+                    });
+                }
+                Frame::Notification => (),
+                Frame::ServerRequest => return Err(ProbeError::ServerRequest),
+                _ => return Err(ProbeError::Protocol),
+            }
+        }
+    }
+
+    pub(super) fn ready(&mut self) -> Result<(), ProbeError> {
+        self.send(&json!({"method": "initialized"}))
+    }
+
+    fn send(&mut self, frame: &Value) -> Result<(), ProbeError> {
+        // This client sends only fixed-size requests with no user input.
+        serde_json::to_writer(&mut self.input, frame).map_err(|_| ProbeError::Disconnected)?;
+        self.input
+            .write_all(b"\n")
+            .and_then(|()| self.input.flush())
+            .map_err(|_| ProbeError::Disconnected)
+    }
+}
+
+pub(super) fn read_frame(
+    output: &mut impl BufRead,
+    line: &mut Vec<u8>,
+) -> Result<Frame, ProbeError> {
+    line.clear();
+    let count = Read::take(output, (MAX_FRAME + 1) as u64)
+        .read_until(b'\n', line)
+        .map_err(|_| ProbeError::Disconnected)?;
+    if count == 0 {
+        return Err(ProbeError::Disconnected);
+    }
+    if count > MAX_FRAME || !line.ends_with(b"\n") {
+        return Err(ProbeError::Protocol);
+    }
+
+    let frame: Envelope = serde_json::from_slice(line).map_err(|_| ProbeError::Protocol)?;
+    match (frame.method, frame.id, frame.result, frame.error) {
+        (Some(Value::String(method)), id, None, None) if !method.is_empty() => match id {
+            None => Ok(Frame::Notification),
+            Some(id) if id.is_string() || id.as_i64().is_some() || id.as_u64().is_some() => {
+                Ok(Frame::ServerRequest)
+            }
+            _ => Err(ProbeError::Protocol),
+        },
+        (None, Some(id), Some(result), None) => Ok(Frame::Result(
+            id.as_u64().ok_or(ProbeError::Protocol)?,
+            result,
+        )),
+        (None, Some(id), None, Some(error)) => Ok(Frame::Rejected(
+            id.as_u64().ok_or(ProbeError::Protocol)?,
+            error["code"].as_i64().ok_or(ProbeError::Protocol)?,
+        )),
+        _ => Err(ProbeError::Protocol),
+    }
+}
