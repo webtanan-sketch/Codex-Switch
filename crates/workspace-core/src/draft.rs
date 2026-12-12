@@ -171,9 +171,7 @@ impl DraftAttachment {
                 }
                 let text =
                     std::str::from_utf8(&bytes).map_err(|_| WorkspaceError::AttachmentFormat)?;
-                if text.contains("\"OPENAI_API_KEY\"")
-                    || (text.contains("\"access_token\"") && text.contains("\"refresh_token\""))
-                {
+                if credential_text(text) {
                     return Err(WorkspaceError::AttachmentPath);
                 }
                 if text.trim().is_empty()
@@ -205,21 +203,34 @@ impl DraftAttachment {
 }
 
 fn validate_name(name: &str) -> Result<(), WorkspaceError> {
-    let lower = name.to_ascii_lowercase();
     if name.is_empty() || name.len() > 380 || name.chars().any(|ch| {
         ch.is_control()
             || matches!(ch, '/' | '\\' | ':' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
-    })
-        || matches!(
-            lower.as_str(),
-            "auth.json" | "credentials.json" | "id_rsa" | "id_ed25519" | ".env"
-        ) || lower.starts_with(".env.")
+    }) || credential_name(name)
     {
         return Err(WorkspaceError::AttachmentPath);
     }
     Ok(())
 }
 
+pub(crate) fn credential_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    matches!(
+        lower.as_str(),
+        "auth.json" | "credentials.json" | "id_rsa" | "id_ed25519" | ".env"
+    ) || lower.starts_with(".env.")
+        || [".pem", ".key", ".pfx", ".p12"]
+            .iter()
+            .any(|suffix| lower.ends_with(suffix))
+}
+
+pub(crate) fn credential_text(text: &str) -> bool {
+    text.contains("\"OPENAI_API_KEY\"")
+        || (text.contains("\"access_token\"") && text.contains("\"refresh_token\""))
+        || text
+            .lines()
+            .any(|line| line.starts_with("-----BEGIN ") && line.ends_with("PRIVATE KEY-----"))
+}
 fn prepare_image(source: &[u8], format: ImageFormat) -> Result<(Vec<u8>, String), WorkspaceError> {
     let mut limits = Limits::default();
     limits.max_image_width = Some(4096);

@@ -3,6 +3,7 @@ import {invoke} from "@tauri-apps/api/core";
 import type {OpenedStudioProject, Profile, RecentStudioProject} from "@codex-manager/shared-types";
 import type {Language} from "./i18n";
 import {StudioSessionScope} from "./StudioSessionScope";
+import {StudioGitReview} from "./StudioGitReview";
 
 const errors: Record<string, string> = {
   busy: "پنجرهٔ انتخاب پوشه باز است.",
@@ -92,6 +93,7 @@ export function StudioProjects({language, profiles, t}: {
       <dt>{t("مجوز اجرای فرمان")}</dt><dd>{t("داده نشده")}</dd>
     </dl>}
     {current && <StudioSessionScope key={current.project.id} projectId={current.project.id} profiles={profiles} t={t}/>}
+    {current?.git && <StudioGitReview key={`git-${current.project.id}`} projectId={current.project.id} t={t}/>}
     <div role="status">{error && <p className="usage-error">{t(error)}</p>}</div>
     <h3>{t("پروژه‌های اخیر")}</h3>
     {recent.length > 0 ? <ul className="studio-project-list">

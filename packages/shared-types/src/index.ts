@@ -6,6 +6,16 @@ export interface Diagnostics { windows: boolean; home: string; authPresent: bool
 export interface Snapshot { state: ManagerState; settings: Settings; diagnostics: Diagnostics; ipcReady: boolean; studioV2Enabled: boolean }
 export interface RecentStudioProject { id: string; name: string; path: string }
 export interface OpenedStudioProject { project: RecentStudioProject; git: {root: string; branch: string | null; linked: boolean} | null }
+export interface StudioProjectChange {
+  id: string;
+  path: string;
+  area: "staged" | "working" | "untracked";
+  status: "added" | "modified" | "removed" | "type-changed" | "conflict";
+}
+export interface StudioProjectChanges { changes: StudioProjectChange[]; truncated: boolean }
+export type StudioReviewPatch =
+  | {kind: "text"; patch: string; truncated: boolean}
+  | {kind: "no-text-change" | "protected" | "unavailable" | "too-large"};
 export type StudioScopeStatus = "unbound" | "signed-out" | "signing-in" | "identity-mismatch" | "invalid-credentials" | "ready";
 export interface StudioProjectThreads { threads: {id: string; name: string | null}[]; hasMore: boolean }
 export interface StudioThreadHistory {

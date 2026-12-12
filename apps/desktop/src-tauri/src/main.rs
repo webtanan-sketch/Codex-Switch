@@ -23,6 +23,8 @@ struct App {
     #[cfg(feature = "studio-v2")]
     studio_folder_picker: std::sync::Mutex<()>,
     #[cfg(feature = "studio-v2")]
+    studio_git: std::sync::Mutex<()>,
+    #[cfg(feature = "studio-v2")]
     studio_login: std::sync::Mutex<studio_scope::LoginProcess>,
     #[cfg(feature = "studio-v2")]
     studio_chat: std::sync::Mutex<studio_chat::ChatJobs>,
@@ -402,6 +404,8 @@ fn main() {
                 #[cfg(feature = "studio-v2")]
                 studio_folder_picker: std::sync::Mutex::new(()),
                 #[cfg(feature = "studio-v2")]
+                studio_git: std::sync::Mutex::new(()),
+                #[cfg(feature = "studio-v2")]
                 studio_login: std::sync::Mutex::default(),
                 #[cfg(feature = "studio-v2")]
                 studio_chat: std::sync::Mutex::default(),
@@ -522,6 +526,10 @@ fn main() {
             studio_draft::remove_studio_attachment,
             #[cfg(feature = "studio-v2")]
             studio::open_studio_project,
+            #[cfg(feature = "studio-v2")]
+            studio::list_studio_project_changes,
+            #[cfg(feature = "studio-v2")]
+            studio::read_studio_project_patch,
             read_profile_usage,
             read_all_profile_usage,
             switch_profile,

@@ -173,6 +173,21 @@ try {
   await click('Close active project', "document.querySelector('.studio-project-tabs')");
   await waitFor("document.querySelector('.studio-project-detail')?.textContent.includes('feature/studio')");
   console.log('PASS: choose and reopen local projects, cancellation, Git metadata and open-project switching');
+  const gitScope = "document.querySelector('.studio-git-review')";
+  await click('Show changes', gitScope);
+  await waitFor(`${gitScope}.querySelectorAll('li').length===3`);
+  assert.deepEqual(await evaluate("window.testCalls.find(call=>call.command==='list_studio_project_changes').args"), {projectId:'project-a'});
+  const stagedFile = `[...${gitScope}.querySelectorAll('li button')][0]`;
+  await evaluate(`${stagedFile}.click()`);
+  await waitFor(`${gitScope}.querySelector('.studio-git-patch pre')?.textContent.includes('Staged <script>')`);
+  assert.equal(await evaluate(`${gitScope}.querySelector('.studio-git-patch script')===null`),true);
+  assert.deepEqual(await evaluate("window.testCalls.find(call=>call.command==='read_studio_project_patch').args"), {projectId:'project-a',changeId:'fixture-staged'});
+  await evaluate(`${gitScope}.querySelectorAll('li button')[2].click()`);
+  await waitFor(`${gitScope}.querySelector('.studio-git-patch')?.textContent.includes('Preview hidden for protected content.')`);
+  assert.equal(await evaluate(`${gitScope}.querySelector('.studio-git-patch pre')===null`),true);
+  await click('Refresh changes', gitScope);
+  await waitFor(`${gitScope}.querySelector('.studio-git-patch')===null && ${gitScope}.querySelectorAll('li').length===3`);
+  console.log('PASS: scoped Git review, safe patch display, protected-file preview and refresh');
   const studioScope = "document.querySelector('.studio-session-scope')";
   async function selectStudioAccount(id) {
     await evaluate(`(()=>{const select=${studioScope}.querySelector('select');select.value=${JSON.stringify(id)};select.dispatchEvent(new Event('change',{bubbles:true}));})()`);

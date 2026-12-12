@@ -8,11 +8,13 @@ use std::{
 };
 use uuid::Uuid;
 mod draft;
+mod git_review;
 mod scope;
 pub use draft::{
     AttachmentInfo, AttachmentKind, Draft, DraftAttachment, DraftSubmission, MAX_ATTACHMENT_INPUT,
     MAX_DRAFT_BYTES,
 };
+pub use git_review::{GitReview, GitReviewError, ProjectChanges, ReviewPatch};
 pub use scope::{AccountStatus, RuntimeScope};
 
 const SCHEMA_VERSION: i64 = 5;

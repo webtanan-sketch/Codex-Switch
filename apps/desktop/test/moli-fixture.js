@@ -75,6 +75,20 @@
         if (args.id !== firstProject.id) throw 'unknown';
         return fixtureProject(firstProject);
       }
+      if (command === 'list_studio_project_changes') {
+        if (args.projectId !== firstProject.id) throw 'git-worktree';
+        return {changes:[
+          {id:'fixture-staged',path:'یادداشت.md',area:'staged',status:'modified'},
+          {id:'fixture-working',path:'یادداشت.md',area:'working',status:'modified'},
+          {id:'fixture-protected',path:'.env',area:'untracked',status:'added'},
+        ],truncated:false};
+      }
+      if (command === 'read_studio_project_patch') {
+        if (args.projectId !== firstProject.id) throw 'git-worktree';
+        if (args.changeId === 'fixture-protected') return {kind:'protected'};
+        if (args.changeId === 'fixture-staged') return {kind:'text',patch:'@@ -1 +1 @@\n-Previous\n+Staged <script>\n',truncated:false};
+        return {kind:'text',patch:'@@ -1 +1 @@\n-Staged\n+Working tree\n',truncated:false};
+      }
       if (['studio_scope_status', 'authorize_studio_scope', 'begin_studio_login', 'list_studio_threads'].includes(command)) {
         const {projectId, profileId} = args;
         const key = `${projectId}/${profileId}`;

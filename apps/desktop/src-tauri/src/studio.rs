@@ -1,7 +1,10 @@
 use crate::App;
 use tauri::Manager as _;
 use tauri_plugin_dialog::DialogExt;
-use workspace_core::{Catalog, OpenedProject, RecentProject, WorkspaceError};
+use workspace_core::{
+    Catalog, GitReviewError, OpenedProject, ProjectChanges, RecentProject, ReviewPatch,
+    WorkspaceError,
+};
 
 pub(super) fn project_error(error: WorkspaceError) -> &'static str {
     match error {
@@ -99,4 +102,51 @@ pub(super) async fn check_studio_runtime(handle: tauri::AppHandle) -> Result<(),
     })
     .await
     .map_err(|_| "connection")?
+}
+
+fn git_error(error: GitReviewError) -> &'static str {
+    match error {
+        GitReviewError::Project(error) => project_error(error),
+        GitReviewError::GitMissing => "git-missing",
+        GitReviewError::Worktree => "git-worktree",
+        GitReviewError::Read => "git-read",
+        GitReviewError::Timeout => "git-timeout",
+        GitReviewError::Limit => "git-limit",
+        GitReviewError::Stale => "git-stale",
+    }
+}
+
+#[tauri::command]
+pub(super) async fn list_studio_project_changes(
+    handle: tauri::AppHandle,
+    project_id: String,
+) -> Result<ProjectChanges, &'static str> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let app = handle.state::<App>();
+        let _inspection = app.studio_git.try_lock().map_err(|_| "busy")?;
+        Catalog::new(&app.manager.root)
+            .git_review(&project_id)
+            .and_then(|review| review.changes())
+            .map_err(git_error)
+    })
+    .await
+    .map_err(|_| "git-read")?
+}
+
+#[tauri::command]
+pub(super) async fn read_studio_project_patch(
+    handle: tauri::AppHandle,
+    project_id: String,
+    change_id: String,
+) -> Result<ReviewPatch, &'static str> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let app = handle.state::<App>();
+        let _inspection = app.studio_git.try_lock().map_err(|_| "busy")?;
+        Catalog::new(&app.manager.root)
+            .git_review(&project_id)
+            .and_then(|review| review.preview(&change_id))
+            .map_err(git_error)
+    })
+    .await
+    .map_err(|_| "git-read")?
 }

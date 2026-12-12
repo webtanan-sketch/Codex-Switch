@@ -198,6 +198,15 @@ footer > span:last-child { margin-inline-start: auto; }
 .studio-project-list { display: grid; gap: 6px; list-style: none; padding: 0; margin: 0; }
 .studio-project-list button { display: grid; gap: 2px; width: 100%; text-align: start; overflow-wrap: anywhere; }
 .studio-session-scope { margin-block: 20px; border-block-start: 1px solid var(--line); padding-block-start: 14px; }
+.studio-git-review { margin-block: 20px; border-block-start: 1px solid var(--line); padding-block-start: 14px; }
+.studio-git-review .studio-project-list button { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; }
+.studio-git-review button[aria-pressed="true"] { border-color: var(--accent); }
+.studio-git-review h4 { margin-block: 12px 8px; }
+.studio-git-patch pre { overflow: auto; max-block-size: 32rem; margin-block: 8px; padding: 10px 0; border: 1px solid var(--line); border-radius: 7px; background: #10191a; font-size: .82rem; }
+.studio-git-patch pre span { display: inline-block; min-inline-size: 100%; padding-inline: 8px; }
+.git-review-added { color: #b6e5bb; background: #152e25; }
+.git-review-removed { color: #ffc0c9; background: #3a232b; }
+.git-review-hunk { color: #a4d6e1; background: #182b36; }
 .studio-session-scope h3 { margin-block-start: 0; }
 .studio-account-select { display: grid; gap: 6px; max-inline-size: 24rem; }
 .studio-account-select select { inline-size: 100%; }
