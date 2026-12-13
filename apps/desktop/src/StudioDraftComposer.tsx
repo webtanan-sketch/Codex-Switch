@@ -37,10 +37,11 @@ function readFile(file: File): Promise<{name: string; data: string}> {
   });
 }
 
-export function StudioDraftComposer({projectId, profileId, threadId, disabled, sendDisabled = false, sendBlocked = false, stopControl, fullAccess, onFullAccessChange, onSend, onSteer, onBusyChange, t, renew}: {
+export function StudioDraftComposer({projectId, profileId, threadId, disabled, sendDisabled = false, sendBlocked = false, stopControl, fullAccess, onFullAccessChange, onSend, onSteer, onDeferred, onBusyChange, t, renew}: {
   projectId: string; profileId: string; threadId: string | null; disabled: boolean;
   sendDisabled?: boolean; sendBlocked?: boolean; stopControl?: ReactNode;
   onSteer?: (revision: number) => Promise<void>;
+  onDeferred: () => void;
   fullAccess: boolean; onFullAccessChange: (enabled: boolean) => void;
   onSend: (prompt: string, options: StudioSubmissionOptions) => Promise<boolean>;
   onBusyChange: (busy: boolean) => void; t: (message: string) => string; renew?: () => void;
@@ -60,6 +61,7 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, s
   const [budgetText, setBudgetText] = useState("");
   const [error, setError] = useState("");
   const [dragging, setDragging] = useState(false);
+  const [deferredNotice, setDeferredNotice] = useState("");
   const revision = useRef(0);
   const savedPrompt = useRef("");
   const writeQueue = useRef(Promise.resolve());
@@ -161,6 +163,29 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, s
     addBrowserFiles(event.clipboardData.files);
   }
 
+  // Queueing never carries access, skills, attachments, or budget grants.
+  // Normal send stays an explicit, independently validated action.
+  async function defer() {
+    if (submitting.current || locked || tooLong || !prompt.trim() || files.length || skills.length) return;
+    submitting.current = true;
+    setBusy(true);
+    setError("");
+    setDeferredNotice("");
+    try {
+      await persist(prompt);
+      await invoke<string>("defer_studio_draft", {target, revision: revision.current});
+      setDeferredNotice("پیش‌نویس به صف بررسی اضافه شد؛ هنوز ارسال نشده است.");
+      onDeferred();
+    } catch (problem) {
+      setError(String(problem) === "queue-invalid"
+        ? "ثبت در صف ممکن نیست؛ پیش‌نویس تغییر کرده، تکراری است یا ظرفیت تکمیل شده است."
+        : studioDraftError(problem) ?? messages["draft-storage"]);
+    } finally {
+      submitting.current = false;
+      setBusy(false);
+    }
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (submitting.current || !canSubmit) return;
@@ -214,7 +239,7 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, s
         event.preventDefault();
         if (canSubmit) event.currentTarget.form?.requestSubmit();
       }}
-      disabled={!loaded || disabled || busy} onChange={event => setPrompt(event.target.value)}
+      disabled={!loaded || disabled || busy} onChange={event => {setPrompt(event.target.value); setDeferredNotice("");}}
       onBlur={() => {
         if (loaded && !tooLong && !busy && !submitting.current) {
           void persist(prompt).catch(problem => setError(studioDraftError(problem) ?? messages["draft-storage"]));
@@ -282,6 +307,7 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, s
         {t("بدون Sandbox و تأیید موردی: ایجنت می‌تواند فایل‌ها، اطلاعات ورود و شبکهٔ قابل دسترس کاربر ویندوز را بخواند یا تغییر دهد. فقط برای کار مورداعتماد فعال کنید. این گزینه مجوز مدیر سیستم یا سازمان را تغییر نمی‌دهد.")}
       </p>
     </div>
+    {deferredNotice && <p className="hint studio-deferred-notice" role="status">{t(deferredNotice)}</p>}
     <div className="studio-composer-toolbar">
       <button className="studio-attach-action" type="button" disabled={locked || files.length >= MAX_FILE_BATCH}
         onClick={() => void changeFiles(() => invoke<StudioDraft | null>("choose_studio_attachments",
@@ -290,6 +316,8 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, s
         {files.length > 0 && <span className="studio-option-count" aria-hidden="true">{files.length.toLocaleString()}</span>}
       </button>
       <div className="studio-composer-actions">
+        <button className="studio-defer-action" type="button" disabled={locked || tooLong || !prompt.trim() || files.length > 0 || skills.length > 0}
+          title={t("فقط ثبت پیش‌نویس متنی؛ بدون ارسال خودکار")} onClick={() => void defer()}>{t("افزودن به صف")}</button>
         {stopControl}
         <button className="primary studio-send-action" type="submit"
           disabled={!canSubmit}>

@@ -32,6 +32,8 @@
     return drafts.get(key);
   };
   let studioChat;
+  const deferredDrafts = [];
+  let deferredNumber = 0;
   const steeringRecovery = new Map();
   let nextSteeringStatus = "accepted";
   window.setNextSteeringStatus = status => { nextSteeringStatus = status; };
@@ -261,6 +263,32 @@
           usage:null,tokenBudget,usageStorageProblem:false};
         studioChat = {projectId,profileId,snapshot,draft,attachmentIds,retainCommandLogs};
         return structuredClone(snapshot);
+      }
+      if (command === 'defer_studio_draft') {
+        const {target,revision} = args;
+        const draft = getDraft(target);
+        if (!projectScopes.has(`${target.projectId}/${target.profileId}`) || studioLogins.get(target.profileId) !== 'ready') throw 'account';
+        if (!draft.prompt.trim() || draft.attachments.length || revision !== draft.revision ||
+            deferredDrafts.some(item=>item.projectId===target.projectId && item.profileId===target.profileId && item.threadId===target.threadId)) throw 'queue-invalid';
+        const id = String(++deferredNumber);
+        deferredDrafts.push({...target,id,draftRevision:revision,createdAt:1700000000});
+        return id;
+      }
+      if (command === 'list_studio_deferred_drafts') {
+        if (!projectScopes.has(`${args.projectId}/${args.profileId}`) || studioLogins.get(args.profileId) !== 'ready') throw 'account';
+        return deferredDrafts.filter(item=>item.projectId===args.projectId && item.profileId===args.profileId).map(item=>{
+          const draft = getDraft(item);
+          return {id:item.id,threadId:item.threadId,draftRevision:item.draftRevision,createdAt:item.createdAt,
+            unchangedTextOnly:draft.revision===item.draftRevision && !!draft.prompt && !draft.attachments.length,
+            scopeHasUnfinishedTurn:false,threadHasUnresolvedSteering:false};
+        });
+      }
+      if (command === 'cancel_studio_deferred_draft') {
+        if (!projectScopes.has(`${args.projectId}/${args.profileId}`) || studioLogins.get(args.profileId) !== 'ready') throw 'account';
+        const index = deferredDrafts.findIndex(item=>item.projectId===args.projectId && item.profileId===args.profileId && item.id===args.id);
+        if (index<0) return false;
+        deferredDrafts.splice(index,1);
+        return true;
       }
       if (['read_studio_draft','save_studio_draft','choose_studio_attachments','add_studio_attachments','remove_studio_attachment'].includes(command)) {
         const draft = getDraft(args.target);

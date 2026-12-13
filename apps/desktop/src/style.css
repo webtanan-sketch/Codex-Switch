@@ -611,3 +611,17 @@ footer > span:last-child { margin-inline-start: auto; }
 .studio-resource-grid dt { color: var(--muted); font-size: 11px; }
 .studio-resource-grid dd { margin: 4px 0 0; font-size: 16px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .studio-resources .hint { margin-block: 5px; font-size: 11px; }
+
+/* Deferred queue is a local review list, not an execution scheduler. */
+.studio-deferred-queue { border-block-start: 1px solid var(--line); padding-block: 9px; }
+.studio-deferred-queue > summary { cursor: pointer; color: var(--studio-secondary, var(--muted)); font-size: 12px; }
+.studio-deferred-queue ul { list-style: none; padding: 0; margin: 8px 0; display: grid; gap: 6px; }
+.studio-deferred-queue li { padding: 8px; border-radius: 9px; border: 1px solid var(--studio-border,var(--line)); background: var(--studio-inset,#111a1b); display: grid; gap: 5px; min-inline-size: 0; }
+.studio-deferred-queue li bdi { overflow-wrap: anywhere; font-size: 12px; }
+.studio-deferred-queue li small { color: var(--muted); font-size: 11px; }
+.studio-deferred-queue li[data-blocked="true"] { border-color: #8c615d; }
+.studio-queue-actions { display: flex; flex-wrap: wrap; gap: 5px; }
+.studio-queue-actions button { min-block-size: 30px; padding: 4px 7px; font-size: 11px; }
+.studio-deferred-notice { border-inline-start: 2px solid var(--accent); padding-inline-start: 8px; }
+.studio-composer-actions { flex-wrap: wrap; }
+.studio-defer-action { background: transparent; color: var(--studio-secondary,var(--muted)); font-size: 12px; }

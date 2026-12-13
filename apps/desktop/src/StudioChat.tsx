@@ -66,11 +66,11 @@ function problemText(error: unknown) {
   return studioDraftError(error) ?? (Object.hasOwn(problems, code) ? problems[code] : problems.connection);
 }
 
-export function StudioChat({projectId, profileId, selectedThread, disabled, onBusyChange, onRenew, t, restoreActiveRun, restoreRunId}: {
+export function StudioChat({projectId, profileId, selectedThread, disabled, onBusyChange, onRenew, onDeferred, t, restoreActiveRun, restoreRunId}: {
   projectId: string; profileId: string; selectedThread: string | null | undefined;
   disabled: boolean; restoreActiveRun?: boolean; restoreRunId?: string | null;
   onBusyChange: (busy: boolean, running: boolean, id: string | null, thread: string | null) => void;
-  onRenew: () => void; t: (message: string) => string;
+  onRenew: () => void; onDeferred: () => void; t: (message: string) => string;
 }) {
   const [snapshot, setSnapshot] = useState<StudioChatSnapshot>();
   const [initializing, setInitializing] = useState(selectedThread !== null || restoreActiveRun === true);
@@ -458,7 +458,7 @@ export function StudioChat({projectId, profileId, selectedThread, disabled, onBu
       projectId={projectId} profileId={profileId} threadId={threadId}
       disabled={disabled || busy || historyBusy || initializing || Boolean(running && !snapshot?.turnId)}
       sendDisabled={Boolean(running)} sendBlocked={steeringBlocked || steeringSending}
-      onSteer={canSteer ? steer : undefined}
+      onSteer={canSteer ? steer : undefined} onDeferred={onDeferred}
       fullAccess={fullAccess} onFullAccessChange={setFullAccess}
       stopControl={running ? <button className="studio-stop-action" ref={stopButton} type="button" disabled={busy || snapshot.state === "stopping"} onClick={() => void stop()}>
         <StudioIcon name="stop"/>{t("توقف پاسخ")}

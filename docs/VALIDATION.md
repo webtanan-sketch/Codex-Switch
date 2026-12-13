@@ -1,5 +1,11 @@
 # Validation record
 
+## V2 course correction — scoped deferred draft queue UI (2026-12-13)
+
+Added local IPC to register a persisted text-only draft revision, list its authorized scope's references and cancel a reference without deleting text. Native identity checks and owned-thread checks remain in force. The composer exposes an explicit Add to queue action, distinct from send/steer; no execution options or Full Access grant are persisted. The sidebar lists the stored reference, revision, changed-draft and unresolved-work status with manual navigation and cancellation. Polling occurs only while the disclosure is open, with cancellation/refresh isolation. It is a review queue, not automatic scheduling; normal manual send remains independent, and changed or already-cleared references remain visible until removed.
+
+Added synthetic UI assertions for queueing without dispatch, preserving prompt and cancellation. No live inference, Rust compiler, native Windows or Moli integration available in this environment; the full desktop build and UI scenario are not executed. No automatic dispatch or release claim.
+
 ## V2 course correction — durable deferred-draft queue foundation (2026-12-13)
 
 Workspace schema v9 adds bounded metadata references to text-only encrypted drafts, with one reference per scope/slot, 16 per scope and 128 globally. The queue checks the exact saved revision, owned thread or empty unsent slot, and absence of attachments. Listing is FIFO and reports changed/cleared drafts, unfinished scope turns and unresolved thread steering. Cancellation deletes only the reference, not the draft. No plaintext, access grants, account changes, execution or retry is stored in this queue. A future dispatch must atomically revalidate authorization, current draft, pending work, policy, budget and intent; an unchanged draft is not approval. No desktop IPC or automatic scheduler is exposed yet.

@@ -5,6 +5,7 @@ import {StudioChat} from "./StudioChat";
 import {StudioCompatibility} from "./StudioCompatibility";
 import {StudioCodexHistory} from "./StudioCodexHistory";
 import {StudioIcon} from "./StudioIcon";
+import {StudioDeferredQueue} from "./StudioDeferredQueue";
 
 type Translate = (message: string) => string;
 type ConversationView = {key: string; thread: string | null; native: boolean; title?: string};
@@ -145,6 +146,8 @@ function StudioProjectSessions({projectId, profileId, profiles, selectedId, sele
   const chatBusy = localChatBusy || Boolean(activeRun);
   const [configurationBusy, setConfigurationBusy] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [queueRefresh, setQueueRefresh] = useState(0);
+  const onDeferred = useCallback(() => setQueueRefresh(value => value + 1), []);
 
   const onChatBusyChange = useCallback((busyNow: boolean, running: boolean, id: string | null, thread: string | null) => {
     if (running) {
@@ -453,6 +456,9 @@ function StudioProjectSessions({projectId, profileId, profiles, selectedId, sele
         {views.length > 1 && <p className="hint studio-shortcut-help">
           {t("میان‌بر جابه‌جایی بین گفت‌وگوها:")} <kbd dir="ltr">Ctrl+PageUp</kbd> / <kbd dir="ltr">Ctrl+PageDown</kbd>
         </p>}
+        <StudioDeferredQueue projectId={projectId} profileId={profileId} refresh={queueRefresh}
+          disabled={busy || localChatBusy || configurationBusy || catalogLoading}
+          onOpen={thread => showConversation(thread)} t={t}/>
         <details className="studio-sidebar-extra">
           <summary>{t("سازگاری و ابزارها")}</summary>
           <StudioCompatibility projectId={projectId} profileId={profileId}
@@ -521,7 +527,7 @@ function StudioProjectSessions({projectId, profileId, profiles, selectedId, sele
         {!selectedView.native && (
           <StudioChat key={selectedView.key} projectId={projectId} profileId={profileId}
             selectedThread={selectedView.thread} disabled={configurationBusy || catalogLoading || Boolean(activeRun && activeRun.viewKey !== selectedView.key)}
-            onBusyChange={onChatBusyChange} restoreActiveRun={activeRun?.viewKey === selectedView.key}
+            onBusyChange={onChatBusyChange} onDeferred={onDeferred} restoreActiveRun={activeRun?.viewKey === selectedView.key}
             restoreRunId={activeRun?.viewKey === selectedView.key ? activeRun.id : null} t={t}
             onRenew={() => { if (!busy && !configurationBusy) void load("begin_studio_login", true); }}/>
         )}

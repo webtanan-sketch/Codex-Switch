@@ -181,6 +181,11 @@ export interface StudioSteeringIntent {
   id: string; threadId: string; turnId: string; draftRevision: number;
   status: "pending" | "unknown"; createdAt: number;
 }
+export interface StudioDeferredDraft {
+  id: string; threadId: string | null; draftRevision: number; createdAt: number;
+  unchangedTextOnly: boolean; scopeHasUnfinishedTurn: boolean;
+  threadHasUnresolvedSteering: boolean;
+}
 export interface StudioHostResources {
   logicalParallelism: number | null;
   totalMemoryMib: number | null;

@@ -7,7 +7,7 @@ use account_core::Profile;
 use serde::Deserialize;
 use tauri::Manager as _;
 use tauri_plugin_dialog::DialogExt;
-use workspace_core::{Catalog, Draft, DraftAttachment, RuntimeScope, MAX_ATTACHMENT_INPUT};
+use workspace_core::{Catalog, DeferredDraft, Draft, DraftAttachment, RuntimeScope, MAX_ATTACHMENT_INPUT};
 
 const MAX_FILE_BATCH: usize = 4;
 
@@ -74,6 +74,59 @@ pub(super) async fn save_studio_draft(
     })
     .await
     .map_err(|_| "draft-storage")?
+}
+
+// Queue references are local metadata only. They are never execution grants.
+#[tauri::command]
+pub(super) async fn defer_studio_draft(
+    handle: tauri::AppHandle,
+    target: DraftTarget,
+    revision: u32,
+) -> Result<String, &'static str> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let app = handle.state::<App>();
+        let (profile, scope, catalog) = target.resolve(&app)?;
+        let draft = catalog.read_draft(&scope, target.slot()).map_err(project_error)?;
+        if draft.revision != revision || draft.prompt.trim().is_empty() || !draft.attachments.is_empty() {
+            return Err("queue-invalid");
+        }
+        ensure_unchanged(&app, &target.project_id, &profile, &scope)?;
+        catalog.defer_text_draft(&scope, target.slot(), revision)
+            .map_err(project_error)?.ok_or("queue-invalid")
+    }).await.map_err(|_| "draft-storage")?
+}
+
+#[tauri::command]
+pub(super) async fn list_studio_deferred_drafts(
+    handle: tauri::AppHandle,
+    project_id: String,
+    profile_id: String,
+) -> Result<Vec<DeferredDraft>, &'static str> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let app = handle.state::<App>();
+        let target = DraftTarget {project_id, profile_id, thread_id: None};
+        let (profile, scope, catalog) = target.resolve(&app)?;
+        let items = catalog.deferred_drafts(&scope).map_err(project_error)?;
+        ensure_unchanged(&app, &target.project_id, &profile, &scope)?;
+        Ok(items)
+    }).await.map_err(|_| "draft-storage")?
+}
+
+#[tauri::command]
+pub(super) async fn cancel_studio_deferred_draft(
+    handle: tauri::AppHandle,
+    project_id: String,
+    profile_id: String,
+    id: String,
+) -> Result<bool, &'static str> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let app = handle.state::<App>();
+        let target = DraftTarget {project_id, profile_id, thread_id: None};
+        let (profile, scope, catalog) = target.resolve(&app)?;
+        let id = id.parse::<i64>().map_err(|_| "queue-invalid")?;
+        ensure_unchanged(&app, &target.project_id, &profile, &scope)?;
+        catalog.cancel_deferred_draft(&scope, id).map_err(project_error)
+    }).await.map_err(|_| "draft-storage")?
 }
 
 #[tauri::command]

@@ -565,6 +565,12 @@ fn main() {
             #[cfg(feature = "studio-v2")]
             studio_draft::save_studio_draft,
             #[cfg(feature = "studio-v2")]
+            studio_draft::defer_studio_draft,
+            #[cfg(feature = "studio-v2")]
+            studio_draft::list_studio_deferred_drafts,
+            #[cfg(feature = "studio-v2")]
+            studio_draft::cancel_studio_deferred_draft,
+            #[cfg(feature = "studio-v2")]
             studio_draft::choose_studio_attachments,
             #[cfg(feature = "studio-v2")]
             studio_draft::add_studio_attachments,

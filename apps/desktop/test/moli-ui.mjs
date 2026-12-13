@@ -352,6 +352,18 @@ try {
   await click('Studio token report', "document.querySelector('.studio-chat')");
   await evaluate(`(()=>{const input=document.querySelector('#studio-prompt');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,${JSON.stringify(prompt)});input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
   const draftScope = "document.querySelector('.studio-composer')";
+  await waitFor("document.querySelector('.studio-defer-action')?.disabled===false");
+  await click('Add to queue', draftScope);
+  await waitFor("document.querySelector('.studio-deferred-notice')?.textContent.includes('not sent')");
+  await evaluate("document.querySelector('.studio-deferred-queue').open=true");
+  await waitFor("document.querySelector('.studio-deferred-queue li')?.textContent.includes('Ready for manual review')");
+  assert.equal(await evaluate("window.testCalls.filter(call=>call.command==='start_studio_chat').length"),0);
+  assert.equal(await evaluate("document.querySelector('#studio-prompt').value"),prompt);
+  await click('Remove from queue', "document.querySelector('.studio-deferred-queue')");
+  await waitFor("document.querySelector('.studio-deferred-queue')?.textContent.includes('Draft queue is empty.')");
+  assert.equal(await evaluate("document.querySelector('#studio-prompt').value"),prompt);
+  await evaluate("document.querySelector('.studio-deferred-queue').open=false");
+  console.log('PASS: deferred draft queue and cancellation preserve text without dispatch');
   await click('Add attachments', draftScope);
   await waitFor("document.querySelector('.studio-attachments')?.textContent.includes('Note <b>safe</b>')");
   assert.equal(await evaluate("document.querySelector('.studio-attachments b')===null"),true);
