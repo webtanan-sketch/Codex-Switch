@@ -261,8 +261,9 @@ impl Turn {
     }
 }
 
-/// Run one explicit text message using the official read-only OpenAI policy.
+/// Run one explicit text message with the caller-selected native policy.
 /// The caller checks local account ownership and provides a private, scoped home.
+/// This entry point still owns a one-shot connection; it never reuses a process.
 pub fn run_text_turn<'a, 'b>(
     executable: &Path,
     home: &Path,
@@ -273,7 +274,7 @@ pub fn run_text_turn<'a, 'b>(
     mut event: impl FnMut(TextEvent) -> Result<(), ProbeError>,
 ) -> Result<TextTurnOutcome, ProbeError> {
     let input = input.into();
-    let mut items = input.encode()?;
+    let items = input.encode()?;
     let control = control.into();
     let stop = control.stop;
     if control
@@ -290,58 +291,75 @@ pub fn run_text_turn<'a, 'b>(
     command.args(["-c", "features.hooks=false"]);
     run_server(command, |transport| {
         initialize(transport, &home)?;
-        if stop.load(Ordering::Relaxed) {
-            return Ok(TextTurnOutcome::Interrupted);
-        }
-        let selected = skills::select(transport, &home, project, input.skills)?;
-        if !selected.names.is_empty() {
-            let mentions = selected
-                .names
-                .iter()
-                .map(|name| format!("${name}"))
-                .collect::<Vec<_>>();
-            items.push(text_item(&mentions.join(" ")));
-            items.extend(selected.inputs);
-            enforce_input_size(&items)?;
-        }
-        if stop.load(Ordering::Relaxed) {
-            return Ok(TextTurnOutcome::Interrupted);
-        }
-        let thread = open_thread(
-            transport,
-            project,
-            thread_id,
-            approval_policy(control.review.is_some()),
-            control.full_access,
-        )?;
-        event(TextEvent::Thread {
-            id: thread.thread.id.clone(),
-            model: thread.model,
-        })?;
-        for update in thread.mcp_startup {
-            event(TextEvent::McpStartup(update))?;
-        }
-        if stop.load(Ordering::Relaxed) {
-            return Ok(TextTurnOutcome::Interrupted);
-        }
-        if !selected.names.is_empty() {
-            event(TextEvent::Skills(selected.names))?;
-        }
-        let usage = UsageTracker::new(
-            thread_id.is_some(),
-            thread.restored_usage,
-            control.token_budget,
-        );
-        run_turn(
-            transport,
-            &thread.thread.id,
-            project,
-            Value::Array(items),
-            control,
-            usage,
-            &mut event,
-        )
+        run_initialized_turn(transport, &home, project, thread_id, input, items, control, &mut event)
     })
+}
+
+/// Execute a single explicitly requested turn on an already initialized
+/// transport. No process spawn, initialization, retries or account selection
+/// here. The owner is responsible for serial access and connection lifetime.
+fn run_initialized_turn(
+    transport: &mut Transport<impl Write>,
+    home: &Path,
+    project: &Path,
+    thread_id: Option<&str>,
+    input: TurnInput<'_>,
+    mut items: Vec<Value>,
+    control: TurnControl<'_>,
+    event: &mut impl FnMut(TextEvent) -> Result<(), ProbeError>,
+) -> Result<TextTurnOutcome, ProbeError> {
+    let stop = control.stop;
+    if stop.load(Ordering::Relaxed) {
+        return Ok(TextTurnOutcome::Interrupted);
+    }
+    let selected = skills::select(transport, home, project, input.skills)?;
+    if !selected.names.is_empty() {
+        let mentions = selected
+            .names
+            .iter()
+            .map(|name| format!("${name}"))
+            .collect::<Vec<_>>();
+        items.push(text_item(&mentions.join(" ")));
+        items.extend(selected.inputs);
+        enforce_input_size(&items)?;
+    }
+    if stop.load(Ordering::Relaxed) {
+        return Ok(TextTurnOutcome::Interrupted);
+    }
+    let thread = open_thread(
+        transport,
+        project,
+        thread_id,
+        approval_policy(control.review.is_some()),
+        control.full_access,
+    )?;
+    event(TextEvent::Thread {
+        id: thread.thread.id.clone(),
+        model: thread.model,
+    })?;
+    for update in thread.mcp_startup {
+        event(TextEvent::McpStartup(update))?;
+    }
+    if stop.load(Ordering::Relaxed) {
+        return Ok(TextTurnOutcome::Interrupted);
+    }
+    if !selected.names.is_empty() {
+        event(TextEvent::Skills(selected.names))?;
+    }
+    let usage = UsageTracker::new(
+        thread_id.is_some(),
+        thread.restored_usage,
+        control.token_budget,
+    );
+    run_turn(
+        transport,
+        &thread.thread.id,
+        project,
+        Value::Array(items),
+        control,
+        usage,
+        event,
+    )
 }
 
 fn open_thread(
@@ -770,6 +788,47 @@ mod tests {
     use super::*;
     use crate::transport::read_frame;
     use std::{io::Cursor, sync::mpsc};
+
+    #[test]
+    fn initialized_turn_operations_share_request_sequence_without_reinitializing() {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path().canonicalize().unwrap();
+        let thread = |id: u64, name: &str| json!({"id":id,"result":{
+            "thread":{"id":name,"cwd":root},"cwd":root,"model":"fixture",
+            "modelProvider":"openai","approvalPolicy":"never","sandbox":{"type":"readOnly"}
+        }});
+        let completed = |id: u64, name: &str| json!({"id":id,"result":{
+            "turn":{"id":name,"status":"completed"}
+        }});
+        let mut output = Vec::new();
+        let mut transport = frames(&mut output, &[
+            thread(1,"thread-one"), completed(2,"turn-one"),
+            thread(3,"thread-two"), completed(4,"turn-two"),
+        ]);
+        let stop = AtomicBool::new(false);
+        let mut observed = Vec::new();
+        for prompt in ["first", "second"] {
+            let input = TurnInput::from(prompt);
+            let items = input.encode().unwrap();
+            assert_eq!(run_initialized_turn(
+                &mut transport, &root, &root, None, input, items,
+                TurnControl::from(&stop),
+                &mut |event| {
+                    if let TextEvent::Thread {id,..} = event { observed.push(id); }
+                    Ok(())
+                },
+            ).unwrap(), TextTurnOutcome::Completed);
+        }
+        drop(transport);
+        assert_eq!(observed, ["thread-one","thread-two"]);
+        let sent: Vec<Value> = String::from_utf8(output).unwrap().lines()
+            .map(|line| serde_json::from_str(line).unwrap()).collect();
+        assert_eq!(sent.len(), 4);
+        for (index, request) in sent.iter().enumerate() {
+            assert_eq!(request["id"], (index + 1) as u64);
+            assert_eq!(request["method"], if index % 2 == 0 {"thread/start"} else {"turn/start"});
+        }
+    }
 
     #[test]
     fn refuses_command_output_from_a_different_turn() {

@@ -1,5 +1,11 @@
 # Validation record
 
+## V2 course correction — runtime connection ownership (2026-12-13)
+
+Separated ownership of the native child process, single transport and bounded output reader into a private ServerConnection. Explicit finish and Drop share an idempotent shutdown path, including early-return/unwind cleanup. Existing one-shot callers retain their spawn/initialize/operate/close behavior and existing bounded graceful-exit window. Extracted the already-initialized turn operation from the public one-shot entry point; no new account, sandbox, retry, or dispatch behavior. Added a synthetic protocol test for two operations sharing a monotonically increasing request sequence without reinitializing.
+
+This is a prerequisite for a persistent runtime, not an enabled persistent pool. Late notifications, pending response IDs, credential/configuration invalidation, idle resource limits, same-scope resume and Windows process cleanup must be proven before reuse is enabled. Rust and native tests have not been executed: the editor has no Rust toolchain or reachable GitHub clone via local shell. Do not mark runtime acceptance complete.
+
 ## V2 course correction — interactive composer and steering recovery (2026-12-13)
 
 The active acknowledged non-review turn now exposes a contextual text-only follow-up send action. The existing native turn policy and budget are unchanged; attachments and selected skills prevent live send and stay in the draft. The composer reloads the encrypted authoritative revision after steering, including rejected or uncertain delivery, rather than clearing local state speculatively. Native-acknowledged follow-ups appear in the live transcript. A thread-specific recovery query blocks new sends while unresolved; explicit review becomes available only after the parent run ends and saved history is loaded. It dismisses the journal warning without retrying or clearing the draft. Stop remains separately accessible. The current native process still runs per turn; automatic queueing, persistent multi-turn processes and parallel execution remain open.

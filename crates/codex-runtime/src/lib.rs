@@ -299,48 +299,94 @@ fn run_probe(command: Command, home: &Path, check_catalog: bool) -> Result<(), P
     })
 }
 
-fn run_server<T>(
-    mut command: Command,
-    operation: impl FnOnce(&mut Transport<ChildStdin>) -> Result<T, ProbeError>,
-) -> Result<T, ProbeError> {
-    let mut server = AppServer(
-        command
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|_| ProbeError::Launch)?,
-    );
-    let input = server.0.stdin.take().ok_or(ProbeError::Launch)?;
-    let output = server.0.stdout.take().ok_or(ProbeError::Launch)?;
-    let (sender, receiver) = mpsc::sync_channel(QUEUE_DEPTH);
-    let reader = thread::Builder::new()
-        .name("codex-probe-output".into())
-        .spawn(move || {
-            let mut reader = BufReader::new(output);
-            let mut line = Vec::new();
-            loop {
-                let frame = read_frame(&mut reader, &mut line);
-                let terminal = frame.is_err();
-                if sender.send(frame).is_err() || terminal {
-                    break;
+/// Owns the child, its single transport and the bounded stdout reader.
+/// Connection ownership is separate from individual protocol operations.
+/// This type is deliberately private: a future pool must prove scope,
+/// policy and idle protocol safety before retaining a connection.
+struct ServerConnection {
+    server: Option<AppServer>,
+    transport: Option<Transport<ChildStdin>>,
+    reader: Option<thread::JoinHandle<()>>,
+}
+
+impl ServerConnection {
+    fn open(mut command: Command) -> Result<Self, ProbeError> {
+        let mut server = AppServer(
+            command
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()
+                .map_err(|_| ProbeError::Launch)?,
+        );
+        let input = server.0.stdin.take().ok_or(ProbeError::Launch)?;
+        let output = server.0.stdout.take().ok_or(ProbeError::Launch)?;
+        let (sender, receiver) = mpsc::sync_channel(QUEUE_DEPTH);
+        let reader = thread::Builder::new()
+            .name("codex-server-output".into())
+            .spawn(move || {
+                let mut reader = BufReader::new(output);
+                let mut line = Vec::new();
+                loop {
+                    let frame = read_frame(&mut reader, &mut line);
+                    let terminal = frame.is_err();
+                    if sender.send(frame).is_err() || terminal {
+                        break;
+                    }
+                }
+            })
+            .map_err(|_| ProbeError::Launch)?;
+        Ok(Self {
+            server: Some(server),
+            transport: Some(Transport::new(input, receiver)),
+            reader: Some(reader),
+        })
+    }
+
+    fn transport(&mut self) -> Result<&mut Transport<ChildStdin>, ProbeError> {
+        self.transport.as_mut().ok_or(ProbeError::Disconnected)
+    }
+
+    fn shutdown(&mut self, graceful: bool) {
+        if let Some(transport) = self.transport.take() {
+            let remaining_output = transport.close_input();
+            if graceful {
+                if let Some(server) = self.server.as_mut() {
+                    server.allow_graceful_exit(&remaining_output);
                 }
             }
-        })
-        .map_err(|_| ProbeError::Launch)?;
-    let mut transport = Transport::new(input, receiver);
-    let result = operation(&mut transport);
-    let remaining_output = transport.close_input();
-    if result.is_ok() {
-        server.allow_graceful_exit(&remaining_output);
+            // Unblock a reader waiting on the bounded channel before killing
+            // the child. Never extend the deadline by joining an open pipe.
+            drop(remaining_output);
+        }
+        drop(self.server.take());
+        if let Some(reader) = self.reader.take() {
+            if reader.is_finished() {
+                let _ = reader.join();
+            }
+        }
     }
-    drop(remaining_output);
-    drop(server);
-    // On a timeout an unexpected child descendant could still hold stdout open.
-    // Only join after the worker finishes rather than extending the deadline.
-    if reader.is_finished() {
-        let _ = reader.join();
+
+    fn finish(mut self, graceful: bool) {
+        self.shutdown(graceful);
     }
+}
+
+impl Drop for ServerConnection {
+    fn drop(&mut self) {
+        // Also handle early returns and unwinding without leaking the child.
+        // Idempotent after finish() has taken the owned resources.
+        self.shutdown(false);
+    }
+}
+
+fn run_server<T>(
+    command: Command,
+    operation: impl FnOnce(&mut Transport<ChildStdin>) -> Result<T, ProbeError>,
+) -> Result<T, ProbeError> {
+    let mut connection = ServerConnection::open(command)?;
+    let result = operation(connection.transport()?);
+    connection.finish(result.is_ok());
     result
 }
 
