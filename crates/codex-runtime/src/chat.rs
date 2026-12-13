@@ -890,7 +890,7 @@ mod tests {
     }
 
     #[test]
-    fn full_access_turn_uses_native_policy_and_does_not_auto_accept_requests() {
+    fn full_access_turn_uses_native_policy() {
         let mut input = Vec::new();
         let mut connection = frames(&mut input, &[
             turn_reply("inProgress"),
@@ -906,6 +906,27 @@ mod tests {
         assert_eq!(request["params"]["approvalPolicy"], "never");
         assert_eq!(request["params"]["sandboxPolicy"], json!({"type":"dangerFullAccess"}));
         assert!(request["params"].get("approvalsReviewer").is_none());
+    }
+
+    #[test]
+    fn full_access_does_not_automatically_accept_unexpected_server_requests() {
+        let mut input = Vec::new();
+        let mut connection = frames(&mut input, &[
+            turn_reply("inProgress"),
+            json!({"id": "unexpected", "method":"item/commandExecution/requestApproval",
+                "params":{"threadId":"fixture-thread","turnId":"fixture-turn","itemId":"command"}}),
+        ]);
+        let outcome = run_turn(
+            &mut connection, "fixture-thread", Path::new("."), json!([]),
+            TurnControl::full_access(&AtomicBool::new(false)),
+            UsageTracker::new(false, None, None), &mut |_| Ok(()),
+        );
+        assert!(matches!(outcome, Err(ProbeError::ServerRequest)));
+        drop(connection);
+        let sent: Vec<Value> = String::from_utf8(input).unwrap().lines()
+            .map(|line| serde_json::from_str(line).unwrap()).collect();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0]["method"], "turn/start");
     }
 
     #[test]

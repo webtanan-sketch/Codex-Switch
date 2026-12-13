@@ -238,10 +238,14 @@ export function StudioChat({projectId, profileId, selectedThread, disabled, onBu
 
   const saved = history?.messages.filter(message => pageCursor || message.turnId !== snapshot?.turnId) ?? [];
   const approval = snapshot?.approval;
+  const commandCounts = snapshot?.commands.reduce((counts, command) => {
+    counts[command.state] = (counts[command.state] ?? 0) + 1;
+    return counts;
+  }, {} as Partial<Record<StudioCommandActivity["state"], number>>) ?? {};
   return <section className="studio-chat" aria-labelledby="studio-chat-title">
     <h3 id="studio-chat-title">{t("گفت‌وگو با Codex")}</h3>
     <div className="studio-chat-toolbar">
-      <p className="hint">{t(running ? (snapshot.fullAccess ? "دسترسی کامل (بدون Sandbox)" : snapshot.reviewChanges ? "تغییر فایل با تأیید موردی" : "دسترسی فقط‌خواندنی")
+      <p className="hint">{t(running ? (snapshot.fullAccess ? (snapshot.turnId ? "دسترسی کامل (بدون Sandbox)" : "درخواست دسترسی کامل") : snapshot.reviewChanges ? "تغییر فایل با تأیید موردی" : "دسترسی فقط‌خواندنی")
         : fullAccess ? "دسترسی کامل برای پیام بعدی" : "دسترسی فقط‌خواندنی")}
         {snapshot?.model && <> · <bdi>{snapshot.model}</bdi></>}
       </p>
@@ -298,11 +302,20 @@ export function StudioChat({projectId, profileId, selectedThread, disabled, onBu
         </li>)}</ul>
       </details>}
       {(snapshot.commands.length > 0 || snapshot.commandsLimited) && <section className="studio-commands" aria-labelledby="studio-commands-title">
-        <h4 id="studio-commands-title">{t("فرمان‌های Codex")}</h4>
-        {snapshot.commands.map(command => <details key={command.id}>
+        <div className="studio-activity-heading">
+          <h4 id="studio-commands-title">{t("فرمان‌های Codex")}</h4>
+          <span className="hint">{snapshot.commands.length.toLocaleString()} {t("فرمان گزارش‌شده")}</span>
+        </div>
+        <div className="studio-activity-counts" aria-label={t("خلاصهٔ فعالیت ایجنت")}>
+          {(Object.keys(commandStates) as StudioCommandActivity["state"][]).map(state =>
+            commandCounts[state] ? <span key={state} data-state={state}>
+              <bdi>{commandCounts[state]?.toLocaleString()}</bdi> {t(commandStates[state])}
+            </span> : null)}
+        </div>
+        {snapshot.commands.map(command => <details key={command.id} data-command-state={command.state}>
           <summary>
-            <bdi dir="ltr">{command.command ?? t("فرمان")}</bdi>
-            <span className={command.state === "failed" ? "usage-error" : "hint"}> · {t(commandStates[command.state])}</span>
+            <bdi className="studio-command-title" dir="ltr">{command.command ?? t("فرمان")}</bdi>
+            <span className="studio-command-state" data-state={command.state}>{t(commandStates[command.state])}</span>
           </summary>
           {(command.exitCode !== null || command.durationMs !== null) && <p className="hint">
             {command.exitCode !== null && <span>{t("کد خروج")} <bdi>{command.exitCode}</bdi></span>}

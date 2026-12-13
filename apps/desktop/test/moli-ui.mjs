@@ -408,6 +408,7 @@ try {
   await waitFor("document.querySelector('.studio-mcp-startup')?.textContent.includes('MCP sign-in required')");
   await evaluate("window.streamStudioCommand('inProgress','live <b>safe</b>')");
   await waitFor("document.querySelector('.studio-commands summary')?.textContent.includes('Running')");
+  assert.equal(await evaluate("document.querySelector('.studio-activity-counts [data-state=inProgress] bdi')?.textContent"),"1");
   await evaluate("document.querySelector('.studio-commands summary').click()");
   await waitFor("document.querySelector('.studio-commands details')?.open");
   assert.equal(await evaluate("document.querySelector('.studio-commands pre').textContent"), 'live <b>safe</b>');
@@ -416,6 +417,8 @@ try {
   await evaluate("window.streamStudioCommand('failed','one merged stream',7,{summaries:{rust:{reports:2,counts:{passed:4,failed:1,skipped:2}}},details:['test parser::<b>invalid</b> ... FAILED'],detailsLimited:true})");
   await waitFor("document.querySelector('.studio-commands details[open]')?.textContent.includes('Exit code 7')");
   assert.equal(await evaluate("document.querySelector('.studio-commands summary').textContent.includes('Failed')"), true);
+  assert.equal(await evaluate("document.querySelector('.studio-activity-counts [data-state=failed] bdi')?.textContent"),"1");
+  assert.equal(await evaluate("document.querySelector('.studio-activity-counts [data-state=inProgress]')"),null);
   assert.equal(await evaluate("document.querySelector('.studio-commands details').textContent.includes('sensitive information')"), true);
   await waitFor("document.querySelector('.studio-test-results')?.textContent.includes('Reported test results')");
   assert.deepEqual(await evaluate("[...document.querySelectorAll('.studio-test-results dl > div')].map(row=>[row.querySelector('dt').textContent,row.querySelector('dd').textContent])"),
@@ -563,6 +566,8 @@ try {
   await waitFor("document.querySelector('.studio-chat .studio-chat-transcript')?.textContent.includes('Keep this draft after rejected dispatch')");
   assert.equal(await evaluate("window.testCalls.filter(call=>call.command==='start_studio_chat').at(-1).args.options.fullAccess"),true);
   assert.equal(await evaluate("window.testCalls.filter(call=>call.command==='start_studio_chat').at(-1).args.options.reviewChanges"),false);
+  await waitFor("document.querySelector('.studio-chat-toolbar').textContent.includes('Full access requested')");
+  await evaluate("window.streamStudioChat('Full access fixture running')");
   await waitFor("document.querySelector('.studio-chat-toolbar').textContent.includes('Full access (no sandbox)')");
   await evaluate("window.streamStudioChat('Full access fixture completed','completed')");
   await waitFor("document.querySelector('.studio-chat-status')?.textContent.includes('Response complete.')");

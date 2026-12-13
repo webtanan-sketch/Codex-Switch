@@ -27,3 +27,12 @@ Each test must include commit SHA, environment, exact steps and observed result.
 | W01 | Windows MSVC build, installer/update/uninstall preservation and real UI checks. | Actual Windows logs and user acceptance |
 
 Regression tests must preserve the baseline account dashboard, credential isolation, DPAPI, rollback, quota pause, SMS deduplication, native history scope and secret hygiene. New tests should reject previous undesirable behavior rather than codify it. Do not remove assertions solely to make the suite green.
+
+### Additional access and activity acceptance
+
+| ID | Required behavior | Evidence |
+| --- | --- | --- |
+| C02 | Full Access starts disabled, requires explicit opt-in, sends official native sandbox and approval policy, and does not inherit permission from restored history. | UI fixture and protocol tests |
+| C03 | Requested Full Access is distinguished from acknowledged execution; mismatched policies, managed restrictions and unexpected approval requests fail without silent escalation. | Negative protocol fixtures and managed policy smoke |
+| C04 | In a disposable, trusted Windows worktree or VM, opt into Full Access and execute a harmless file edit, Python command and test without repeated native approvals; stop and inspect the resulting diff. Verify a new view returns to read-only. | Native Windows acceptance; never use sensitive real data |
+| U04 | Live activity displays only reported command states/counts, with terminal output and test results accessible, no fictional percentages or hidden errors. | UI fixture and live smoke |

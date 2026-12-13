@@ -1,5 +1,9 @@
 # Validation record
 
+## V2 course correction — access acknowledgement and live activity (2026-12-13)
+
+Full Access is shown as requested until a native turn is acknowledged. Added a negative Rust protocol fixture that injects an unexpected command approval request in Full Access and asserts that the runtime returns ServerRequest without accepting or replying to it. Added compact counts and state labels for the bounded set of reported command activities, preserving detailed output, test results and warnings. Counts are not an overall progress percentage. Synthetic Moli assertions were updated to verify running-to-failed transitions and requested-to-acknowledged Full Access. Neither the Rust nor Moli tests have been executed in this editing environment; native Windows and scratch-project Full Access validation remain open.
+
 ## V2 course correction — explicit native Full Access (2026-12-13)
 
 Added a non-persistent, explicit conversation-view opt-in for the official Codex danger-full-access sandbox and never approval policy. Default remains read-only. The native thread response must match the requested sandbox and approval policy before turn dispatch; policy mismatch does not trigger a permissive fallback. Full Access and file-review mode are mutually exclusive. Unexpected server requests are not auto-approved. Existing thread ownership, provider/account restrictions, external attachment and skill consent, stop and usage handling remain intact. Full Access is not an OS elevation and does not provide filesystem isolation from other user-accessible data; use only for trusted work, preferably in a separate OS user or VM.

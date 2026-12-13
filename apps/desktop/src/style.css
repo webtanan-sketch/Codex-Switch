@@ -571,3 +571,15 @@ footer > span:last-child { margin-inline-start: auto; }
 .studio-access-control > label { display: flex; align-items: center; gap: 8px; width: fit-content; cursor: pointer; }
 .studio-access-control.is-full-access { border: 1px solid #8c615d; border-radius: 9px; padding: 8px; background: #302322; color: var(--warning); }
 .studio-access-warning { font-size: 12px; line-height: 1.65; overflow-wrap: anywhere; }
+
+/* Activity reflects only reported native commands; no estimated progress. */
+.studio-activity-heading { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px; }
+.studio-activity-counts { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 11px; }
+.studio-activity-counts > span { border: 1px solid var(--studio-border, var(--line)); padding: 3px 7px; border-radius: 6px; color: var(--muted); }
+.studio-activity-counts > span[data-state="inProgress"], .studio-command-state[data-state="inProgress"] { color: var(--warning); }
+.studio-activity-counts > span[data-state="completed"], .studio-command-state[data-state="completed"] { color: var(--accent); }
+.studio-activity-counts > span[data-state="failed"], .studio-command-state[data-state="failed"], .studio-command-state[data-state="declined"] { color: var(--error); }
+.studio-commands details[data-command-state="failed"] { border-color: #8c615d; }
+.studio-commands details > summary { font-size: 12px; }
+.studio-command-title { overflow-wrap: anywhere; font-family: Consolas, ui-monospace, monospace; }
+.studio-command-state { margin-inline-start: 8px; color: var(--muted); font-size: 11px; white-space: normal; }
