@@ -27,7 +27,7 @@ pub use search::{ProjectSearchResults, SearchError, SearchMode, SearchQuery};
 pub use steering::{SteeringIntent, SteeringOutcome};
 pub use token_ledger::{TokenLedger, TokenTally, TurnTokenRecord};
 
-const SCHEMA_VERSION: i64 = 9;
+const SCHEMA_VERSION: i64 = 10;
 const RECENT_LIMIT: u8 = 32;
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -229,6 +229,9 @@ impl Catalog {
             }
             if current < 9 {
                 migration.execute_batch(include_str!("deferred_queue.sql"))?;
+            }
+            if current < 10 {
+                migration.execute_batch(include_str!("deferred_queue_v10.sql"))?;
             }
             migration.pragma_update(None, "user_version", SCHEMA_VERSION)?;
             migration.commit()?;

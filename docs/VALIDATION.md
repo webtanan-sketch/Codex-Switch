@@ -1,5 +1,9 @@
 # Validation record
 
+## V2 course correction — non-reusable queue IDs (2026-12-13)
+
+Schema v10 migrates the v9 deferred-reference table to INTEGER PRIMARY KEY AUTOINCREMENT, preserving existing IDs, scope, revision and ordering. The old table is rebuilt in the existing migration transaction. IDs allocated under v10 cannot be reused after cancellation, so stale cancellation of a removed reference cannot remove a later row. No dispatch, provider or access policy changes. Added Rust tests for migration preservation and cancellation/reopen ID monotonicity. Native Rust and Windows builds remain unexecuted.
+
 ## V2 course correction — scoped deferred draft queue UI (2026-12-13)
 
 Added local IPC to register a persisted text-only draft revision, list its authorized scope's references and cancel a reference without deleting text. Native identity checks and owned-thread checks remain in force. The composer exposes an explicit Add to queue action, distinct from send/steer; no execution options or Full Access grant are persisted. The sidebar lists the stored reference, revision, changed-draft and unresolved-work status with manual navigation and cancellation. Polling occurs only while the disclosure is open, with cancellation/refresh isolation. It is a review queue, not automatic scheduling; normal manual send remains independent, and changed or already-cleared references remain visible until removed.

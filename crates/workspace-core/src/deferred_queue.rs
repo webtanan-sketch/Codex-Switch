@@ -167,6 +167,41 @@ mod tests {
     }
 
     #[test]
+    fn cancelled_queue_id_is_not_reused_after_reopen() {
+        let (temp,catalog,a,_b) = fixture();
+        put(&catalog,&a,"",1);
+        let old: i64 = catalog.defer_text_draft(&a,"",1).unwrap().unwrap().parse().unwrap();
+        assert!(catalog.cancel_deferred_draft(&a,old).unwrap());
+        let reopened = Catalog::new(temp.path());
+        let next: i64 = reopened.defer_text_draft(&a,"",1).unwrap().unwrap().parse().unwrap();
+        assert!(next > old);
+        assert!(!reopened.cancel_deferred_draft(&a,old).unwrap());
+        assert_eq!(reopened.deferred_drafts(&a).unwrap()[0].id,next.to_string());
+    }
+
+    #[test]
+    fn v9_migration_preserves_existing_queue_rows() {
+        let (temp,catalog,a,_b) = fixture();
+        // Recreate the actual v9 schema; current fixtures normally use v10.
+        catalog.connect().unwrap().execute_batch(
+            "DROP TABLE studio_deferred_drafts;"
+        ).unwrap();
+        catalog.connect().unwrap().execute_batch(
+            include_str!("deferred_queue.sql")
+        ).unwrap();
+        put(&catalog,&a,"",1);
+        let id = catalog.defer_text_draft(&a,"",1).unwrap().unwrap();
+        let before = catalog.deferred_drafts(&a).unwrap();
+        catalog.connect().unwrap().pragma_update(None,"user_version",9).unwrap();
+        let reopened = Catalog::new(temp.path());
+        assert_eq!(reopened.deferred_drafts(&a).unwrap(),before);
+        let old: i64 = id.parse().unwrap();
+        assert!(reopened.cancel_deferred_draft(&a,old).unwrap());
+        let new: i64 = reopened.defer_text_draft(&a,"",1).unwrap().unwrap().parse().unwrap();
+        assert!(new > old);
+    }
+
+    #[test]
     fn bounds_scope_queue_and_keeps_fifo_order() {
         let (_temp,catalog,a,b) = fixture();
         for n in 0..=PER_SCOPE_LIMIT {
