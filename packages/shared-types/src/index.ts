@@ -192,6 +192,8 @@ export interface StudioHostResources {
   availableMemoryMib: number | null;
   occupiedRunSlots: number;
   currentDispatchLimit: number;
+  managedConnections: number | null;
+  managedConnectionLimit: number;
   additionalWorkerHint: number | null;
 }
 export interface ActiveStudioRun {

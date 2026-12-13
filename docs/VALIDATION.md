@@ -1,5 +1,12 @@
 # Validation record
 
+## V2 course correction — managed connection telemetry (2026-12-13)
+
+The on-demand resource panel reports the occupied process-local App Server leases and their enforced connection cap separately from the desktop chat dispatch limit and advisory hardware hint. The count includes connection setup and teardown; it is not an OS process census, does not report home paths, and does not include external CLI/IDE or login processes. A poisoned admission lock reports an unknown count rather than zero. Updated Rust admission assertions and the synthetic desktop resource fixture to distinguish 0/1 turn slots from 0/4 managed connections.
+
+The Rust and Moli tests remain unexecuted in this editing environment; native Windows integration is outstanding. No persistent idle pool, parallel turn activation, or automatic account/queue dispatch was added.
+
+
 ## V2 course correction — bounded App Server connection admission (2026-12-13)
 
 Added a dependency-free process-local lease manager used before launching each managed native App Server. It accepts only an explicit canonical absolute CODEX_HOME directory, rejects overlapping connections to the same canonical home, and caps managed connections at four (including probes, history, skills and configuration reads). Lease ownership is attached to ServerConnection and released after child/transport shutdown, including early failed starts and unwinding. Busy admission is mapped to the existing busy response. No account selection, quota changes, automatic retries or new inference concurrency; the desktop turn gate remains one. This is not a cross-process file lock, child-tree job object, measured resource budget, or enabled persistent pool. Login and external CLI/IDE processes are not managed by this lease.

@@ -188,6 +188,7 @@ try {
   await evaluate("document.querySelector('.studio-resources').open=true");
   await waitFor("document.querySelector('.studio-resource-grid')?.textContent.includes('8 GiB') || document.querySelector('.studio-resource-grid')?.textContent.includes('8.0 GiB')");
   assert.equal(await evaluate("document.querySelector('.studio-resource-grid [data-resource=slots]').textContent"),'0 / 1');
+  assert.equal(await evaluate("document.querySelector('.studio-resource-grid [data-resource=connections]').textContent"),'0 / 4');
   await evaluate("document.querySelector('.studio-resources').open=false");
   console.log('PASS: on-demand local resource diagnostics report fixture values and current single-run limit');
   const gitScope = "document.querySelector('.studio-git-review')";

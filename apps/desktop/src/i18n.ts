@@ -190,6 +190,8 @@ export const english: Record<string,string> = {
   "پردازش موازی قابل دسترس": "Available CPU parallelism",
   "حافظهٔ فیزیکی آزاد / کل": "Physical memory available / total",
   "ظرفیت اشغال‌شدهٔ اجرا": "Occupied run slots",
+  "اتصال‌های App Server تحت مدیریت": "Managed App Server connections",
+  "اتصال‌ها شامل خواندن تاریخچه و بررسی تنظیمات نیز هستند؛ ظرفیت اجرای گفتگو جداگانه نمایش داده می‌شود.": "Connections include history and configuration reads; chat execution capacity is shown separately.",
   "برآورد کارگر محلی اضافه": "Estimated additional local workers",
   "در حال خواندن منابع سیستم…": "Reading system resources…",
   "خواندن منابع سیستم ناموفق بود.": "System resources unavailable.",

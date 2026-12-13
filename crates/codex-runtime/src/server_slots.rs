@@ -23,6 +23,11 @@ impl ServerSlots {
         Self { capacity, homes: Mutex::new(Vec::new()) }
     }
 
+    /// Observe occupied leases without exposing home paths.
+    pub(super) fn occupied(&self) -> Option<usize> {
+        self.homes.lock().ok().map(|homes| homes.len())
+    }
+
     /// The caller canonicalizes the home before admission. This is a
     /// process-local guard, not a filesystem lock or an OS sandbox.
     pub(super) fn acquire(&self, home: PathBuf) -> Result<ServerLease<'_>, AdmissionError> {
@@ -74,13 +79,16 @@ mod tests {
     #[test]
     fn capacity_is_bounded_and_released_after_cleanup() {
         let slots = ServerSlots::new(2);
+        assert_eq!(slots.occupied(), Some(0));
         let first = slots.acquire("a".into()).unwrap();
         let second = slots.acquire("b".into()).unwrap();
+        assert_eq!(slots.occupied(), Some(2));
         assert_eq!(slots.acquire("c".into()).err(), Some(AdmissionError::Capacity));
         drop(second);
         let third = slots.acquire("c".into()).unwrap();
         assert_eq!(slots.acquire("d".into()).err(), Some(AdmissionError::Capacity));
         drop((first, third));
+        assert_eq!(slots.occupied(), Some(0));
         assert!(slots.acquire("d".into()).is_ok());
     }
 

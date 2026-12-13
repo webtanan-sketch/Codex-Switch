@@ -1,6 +1,7 @@
 //! Local resource observations and a conservative planning hint.
 //! Not a quota router, process limiter, or guarantee of available memory.
 use serde::Serialize;
+use crate::server_slots::{MAX_SERVER_CONNECTIONS, SERVER_SLOTS};
 
 const MIB: u64 = 1024 * 1024;
 const RESERVE_MIB: u64 = 2048;
@@ -16,6 +17,8 @@ pub struct HostResources {
     pub available_memory_mib: Option<u64>,
     pub occupied_run_slots: usize,
     pub current_dispatch_limit: usize,
+    pub managed_connections: Option<usize>,
+    pub managed_connection_limit: usize,
     pub additional_worker_hint: Option<usize>,
 }
 
@@ -56,6 +59,8 @@ pub fn sample_host_resources(occupied: usize) -> HostResources {
         available_memory_mib: memory.map(|m| m.1),
         occupied_run_slots: occupied,
         current_dispatch_limit: CURRENT_DISPATCH_LIMIT,
+        managed_connections: SERVER_SLOTS.occupied(),
+        managed_connection_limit: MAX_SERVER_CONNECTIONS,
         additional_worker_hint: worker_hint(cpu, memory.map(|m| m.1), occupied),
     }
 }

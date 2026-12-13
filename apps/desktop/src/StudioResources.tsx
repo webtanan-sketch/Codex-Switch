@@ -37,8 +37,10 @@ export function StudioResources({t}: {t:(value:string)=>string}) {
           <div><dt>{t("پردازش موازی قابل دسترس")}</dt><dd><bdi>{sample.logicalParallelism ?? "—"}</bdi></dd></div>
           <div><dt>{t("حافظهٔ فیزیکی آزاد / کل")}</dt><dd><bdi dir="ltr">{memory(sample.availableMemoryMib)} / {memory(sample.totalMemoryMib)}</bdi></dd></div>
           <div><dt>{t("ظرفیت اشغال‌شدهٔ اجرا")}</dt><dd data-resource="slots"><bdi>{sample.occupiedRunSlots} / {sample.currentDispatchLimit}</bdi></dd></div>
+          <div><dt>{t("اتصال‌های App Server تحت مدیریت")}</dt><dd data-resource="connections"><bdi>{sample.managedConnections ?? "—"} / {sample.managedConnectionLimit}</bdi></dd></div>
           <div><dt>{t("برآورد کارگر محلی اضافه")}</dt><dd><bdi>{sample.additionalWorkerHint ?? "—"}</bdi></dd></div>
         </dl>
+        <p className="hint">{t("اتصال‌ها شامل خواندن تاریخچه و بررسی تنظیمات نیز هستند؛ ظرفیت اجرای گفتگو جداگانه نمایش داده می‌شود.")}</p>
         <p className="hint">{t("برآورد فقط برای برنامه‌ریزی است: دو گیبی‌بایت ذخیرهٔ سیستم، دو گیبی‌بایت برای هر کارگر و حداکثر چهار کارگر. این عدد محدودیت اجرایی نیست و مصرف CPU را نشان نمی‌دهد.")}</p>
       </>}
   </details>;

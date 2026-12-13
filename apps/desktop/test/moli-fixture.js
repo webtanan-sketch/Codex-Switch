@@ -128,7 +128,7 @@
       }
       if (command === 'read_studio_resources') {
         return {logicalParallelism:8,totalMemoryMib:16384,availableMemoryMib:8192,
-          occupiedRunSlots:0,currentDispatchLimit:1,additionalWorkerHint:3};
+          occupiedRunSlots:0,currentDispatchLimit:1,managedConnections:0,managedConnectionLimit:4,additionalWorkerHint:3};
       }
       if (command === 'list_studio_active_runs') {
         const run = studioChat?.snapshot;
