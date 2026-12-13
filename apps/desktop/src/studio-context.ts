@@ -16,10 +16,31 @@ export function compactReports(reports:readonly WorkflowHandoff[]):string {
     rows:reports.map(({taskId,report})=>[taskId,report.summary,report.files,report.checks,report.limitations])});
 }
 
-export type PreparedPacket={standard:string|null;compact:string|null;standardBytes:number;compactBytes:number|null};
-export function comparePromptVariants(standard:string,alternative:string):PreparedPacket {
+// Pool only repeated, exact, nonempty report text. Task identifiers stay literal.
+// String cells are literal; integer cells are zero-based indexes into values.
+export function deduplicateReports(reports:readonly WorkflowHandoff[]) {
+  const rows=reports.map(({taskId,report})=>[taskId,report.summary,report.files,report.checks,report.limitations]);
+  const counts=new Map<string,number>();
+  for(const row of rows)for(const value of row.slice(1)) {
+    if(value!=="")counts.set(value,(counts.get(value)??0)+1);
+  }
+  const values=[...counts].filter(([,count])=>count>1).map(([value])=>value);
+  const indexes=new Map(values.map((value,index)=>[value,index]));
+  const reusedFields=values.reduce((sum,value)=>sum+(counts.get(value)??1)-1,0);
+  return {json:JSON.stringify({columns:["taskId","summary","files","checks","limitations"],values,
+    rows:rows.map(row=>[row[0],...row.slice(1).map(value=>indexes.get(value)??value)])}),reusedFields};
+}
+
+export type PreparedPacket={standard:string|null;compact:string|null;standardBytes:number;compactBytes:number|null;
+  deduplicated:string|null;deduplicatedBytes:number|null;reusedFields:number};
+export function comparePromptVariants(standard:string,alternative:string,dedup?:{text:string;reusedFields:number}):PreparedPacket {
   const base=measurePrompt(standard),candidate=measurePrompt(alternative);
   const improves=candidate.bytes<base.bytes&&candidate.fits;
+  const pooled=dedup?measurePrompt(dedup.text):null;
+  const poolImproves=!!dedup&&dedup.reusedFields>0&&!!pooled&&pooled.fits
+    &&pooled.bytes<base.bytes&&(!improves||pooled.bytes<candidate.bytes);
   return {standard:base.fits?standard:null,compact:improves?alternative:null,
-    standardBytes:base.bytes,compactBytes:improves?candidate.bytes:null};
+    standardBytes:base.bytes,compactBytes:improves?candidate.bytes:null,
+    deduplicated:poolImproves?dedup.text:null,deduplicatedBytes:poolImproves?pooled.bytes:null,
+    reusedFields:poolImproves?dedup.reusedFields:0};
 }

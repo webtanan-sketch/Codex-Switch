@@ -1,5 +1,11 @@
 # Validation record
 
+## V2 course correction — exact repeated-context elimination (2026-12-13)
+
+Added an optional dictionary representation for direct prerequisite reports. Only exact repeated nonempty strings are pooled, with literal task IDs, explicit columns and zero-based reference semantics. No fuzzy matching, trimming, history modification, report deletion, or semantic summarization. The alternative is available only when it fits both composer limits and improves on the standard and any available tabular variant, including the explanatory header overhead. The user explicitly chooses standard, tabular, or pooled format; standard remains the default. Review before sending: a lossless serialization does not establish model comprehension or token savings.
+
+Standalone Node 22.16.0 context and scheduler tests: 13/13 passed (4 new, 9 existing). Strict TypeScript helper check passed with TypeScript 5.8.3. Tested blob IDs: context ffa1df2bb8d756200b9ad9374a0df6f91657cb9f, handoff 4c8f2ee3d2d71fe037ca24feb6da006494036777, new test cf27963b80dcb02db3b93bcd7af233c3d5cfaad9. Full React/desktop build and native Windows tests remain unexecuted.
+
 ## V2 course correction — measured local context sizing and lossless compact packets (2026-12-13)
 
 Added a shared UTF-8 byte/UTF-16 unit limit for composer text and scheduled packets (16 KiB and 8192 units). The composer displays the actual draft text size, excluding skills, attachments, hidden context and history. Prepared workflow packets retain the standard format by default; an explicit compact option uses named columns and rows instead of repeated report object keys. Every field and direct dependency remains intact, including Unicode, punctuation and evidence/authorization warnings. The compact option appears only if it fits both limits and saves bytes over the complete standard packet. No silent clipping, automatic send, inference, account change or token estimate. Measured byte savings do not establish model token or cost savings.

@@ -741,3 +741,7 @@ footer > span:last-child { margin-inline-start: auto; }
 .studio-context-variants { padding:8px;border:1px solid var(--line);border-radius:8px; }
 .studio-context-variants label { display:flex;align-items:center;gap:6px;flex-basis:100%; }
 .studio-context-variants input { width:auto;min-height:0; }
+
+.studio-context-mode { flex-basis:100%;min-inline-size:0;display:grid;gap:6px;margin:0;padding:8px;border:1px solid var(--line);border-radius:7px; }
+.studio-context-mode label { display:flex;align-items:center;gap:6px;flex-wrap:wrap; }
+.studio-context-mode legend { font-size:11px; }

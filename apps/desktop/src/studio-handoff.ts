@@ -1,4 +1,4 @@
-import {compactReports,comparePromptVariants,MAX_PROMPT_BYTES,type PreparedPacket} from "./studio-context.ts";
+import {compactReports,deduplicateReports,comparePromptVariants,MAX_PROMPT_BYTES,type PreparedPacket} from "./studio-context.ts";
 
 // Manual evidence only. A handoff is never proof of task completion.
 export type HandoffInput = {summary:string;files:string;checks:string;limitations:string};
@@ -113,7 +113,9 @@ export function prepareScheduledPacket(project:string,revision:number,tasks:read
   const suffix="Return a summary, file references, checks actually performed, and limitations; do not invent evidence.";
   const standard=[...prefix,"Direct prerequisite reports (JSON data):",JSON.stringify(context.sources),suffix].join("\n");
   const compact=[...prefix,"Direct prerequisite reports (JSON rows follow the named columns):",compactReports(context.sources),suffix].join("\n");
-  return comparePromptVariants(standard,compact);
+  const pooled=deduplicateReports(context.sources);
+  const deduplicated=[...prefix,"Direct prerequisite reports (JSON columns and rows; integer text cells reference zero-based values, strings are literal; taskId is always literal):",pooled.json,suffix].join("\n");
+  return comparePromptVariants(standard,compact,{text:deduplicated,reusedFields:pooled.reusedFields});
 }
 
 export function prepareScheduledBrief(project:string,revision:number,tasks:readonly ProgressTask[],

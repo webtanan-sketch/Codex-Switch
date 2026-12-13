@@ -54,7 +54,7 @@ export function StudioWorkflowStudio({projectId,projectName,onDismiss,t}:{
   const [reportError,setReportError]=useState<string|null>(null);
   const [schedulerPaused,setSchedulerPaused]=useState(false);
   const [prepared,setPrepared]=useState<{key:string;taskId:string;packet:PreparedPacket|null}|null>(null);
-  const [useCompact,setUseCompact]=useState(false);
+  const [packetMode,setPacketMode]=useState<"standard"|"compact"|"deduplicated">("standard");
   const reportKey=!dirty&&!conflict&&revision!==null&&revision>0?JSON.stringify([projectId,revision]):null;
   const reports=reportKey!==null&&snapshot?.key===reportKey?snapshot.rows:null;
   const locked=revision===null||saving||handoffBusy;
@@ -119,7 +119,7 @@ export function StudioWorkflowStudio({projectId,projectName,onDismiss,t}:{
   const schedule=progress&&reports?planNextTasks(tasks,reports):null;
   const currentPrepared=prepared&&prepared.key===reportKey&&selected?.id===prepared.taskId
     && !schedulerPaused&&schedule?.candidates.some(candidate=>candidate.id===prepared.taskId)?prepared:null;
-  const preparedText=currentPrepared?.packet?(useCompact?currentPrepared.packet.compact:currentPrepared.packet.standard):null;
+  const preparedText=currentPrepared?.packet?.[packetMode]??null;
   const preparedSize=preparedText?measurePrompt(preparedText):null;
   function selectTask(id:string) {
     if(handoffPending.current)return;
@@ -130,7 +130,7 @@ export function StudioWorkflowStudio({projectId,projectName,onDismiss,t}:{
     const brief=buildTaskBrief(tasks,id);
     const packet=brief?prepareScheduledPacket(projectId,revision,tasks,reports,id,brief):null;
     selectTask(id);
-    setUseCompact(false);setPrepared({key:reportKey,taskId:id,packet});
+    setPacketMode("standard");setPrepared({key:reportKey,taskId:id,packet});
   }
   const brief=analysis.ok && selected ? buildTaskBrief(tasks,selected.id) : null;
   const title=(task:WorkflowTask)=>task.title.trim()||t(labels[task.role]);
@@ -236,11 +236,24 @@ export function StudioWorkflowStudio({projectId,projectName,onDismiss,t}:{
         <strong>{t("دستور آمادهٔ بررسی")} · <bdi>{currentPrepared.taskId}</bdi></strong>
         {currentPrepared.packet&&<div className="studio-context-variants">
           <span>{t("حجم نسخهٔ عادی")} · <bdi>{currentPrepared.packet.standardBytes.toLocaleString()}</bdi> {t("بایت")}</span>
-          {currentPrepared.packet.compact!==null&&currentPrepared.packet.compactBytes!==null&&<>
-            <label><input type="checkbox" checked={useCompact} onChange={event=>setUseCompact(event.target.checked)}/>
-              {t("استفاده از ساختار فشردهٔ بدون حذف اطلاعات")}</label>
-            <span>{t("کاهش حجم متن")} · <bdi>{(currentPrepared.packet.standardBytes-currentPrepared.packet.compactBytes).toLocaleString()}</bdi> {t("بایت")}</span>
-          </>}
+          {(currentPrepared.packet.compact!==null||currentPrepared.packet.deduplicated!==null)&&
+            <fieldset className="studio-context-mode">
+              <legend>{t("ساختار بستهٔ زمینه")}</legend>
+              <label><input type="radio" name="context-mode" checked={packetMode==="standard"}
+                disabled={currentPrepared.packet.standard===null} onChange={()=>setPacketMode("standard")}/>
+                {t("ساختار عادی")}</label>
+              {currentPrepared.packet.compact!==null&&currentPrepared.packet.compactBytes!==null&&
+                <label><input type="radio" name="context-mode" checked={packetMode==="compact"} onChange={()=>setPacketMode("compact")}/>
+                  {t("ساختار جدولی")} · <bdi>{currentPrepared.packet.compactBytes.toLocaleString()}</bdi> {t("بایت")}</label>}
+              {currentPrepared.packet.deduplicated!==null&&currentPrepared.packet.deduplicatedBytes!==null&&
+                <label><input type="radio" name="context-mode" checked={packetMode==="deduplicated"} onChange={()=>setPacketMode("deduplicated")}/>
+                  {t("ساختار با ارجاع به متن تکراری")} · <bdi>{currentPrepared.packet.deduplicatedBytes.toLocaleString()}</bdi> {t("بایت")}</label>}
+            </fieldset>}
+          {preparedSize&&preparedSize.bytes<currentPrepared.packet.standardBytes&&
+            <span>{t("کاهش حجم متن")} · <bdi>{(currentPrepared.packet.standardBytes-preparedSize.bytes).toLocaleString()}</bdi> {t("بایت")}</span>}
+          {packetMode==="deduplicated"&&<span>{t("ارجاع‌های تکراری حذف‌شده")} · <bdi>{currentPrepared.packet.reusedFields}</bdi></span>}
+          {currentPrepared.packet.standard===null&&<small>{t("نسخهٔ عادی در محدودیت پیام جا نمی‌شود؛ یک ساختار کوچک‌تر انتخاب کنید.")}</small>}
+          {packetMode==="deduplicated"&&<small>{t("محتوای گزارش‌ها حفظ شده است؛ پیش از ارسال، خوانایی و ارجاع‌ها را بررسی کنید.")}</small>}
           <small>{t("کاهش بایت به معنی کاهش قطعی توکن نیست.")}</small>
         </div>}
         {preparedText&&preparedSize?<><p className="hint">{t("این متن را پس از بررسی در گفت‌وگوی همان پروژه کپی کنید؛ ارسال خودکار انجام نمی‌شود.")}</p>

@@ -101,3 +101,7 @@ The archive groups existing reports by revision and exposes the 96-report capaci
 ### Local context sizing and lossless packet variants
 
 The composer and scheduler share UTF-8 and UTF-16 text limits. A prepared packet can optionally use a named-column JSON representation for its direct prerequisite reports, only when it is smaller in bytes and fits both composer limits. Standard remains the default; report fields are preserved exactly, and manual review precedes sending. The interface measures bytes rather than guessing tokens, and excludes provider history, skill bodies, attachments and hidden context. Actual native usage and task quality must be measured independently before claiming a token saving.
+
+### Smart context — exact repeated report text
+
+A third optional packet format pools exact repeated nonempty report values. Task IDs, field meaning and row order stay intact. The full candidate including decoding instructions must fit both limits and save bytes versus the standard and available tabular formats; otherwise it is not offered. No semantic information is discarded, no chat memory is rewritten, and the user reviews the selected representation before sending. Model fidelity and actual token consumption still need a measured benchmark.
