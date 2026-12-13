@@ -539,6 +539,15 @@ try {
   await waitFor("document.querySelector('.studio-chat .studio-chat-transcript')===null && document.querySelector('#studio-prompt')?.disabled===false");
   assert.equal(await evaluate("document.querySelector('.studio-command-archive')===null"),true);
   console.log('PASS: open saved history, paginate, send a scoped follow-up and return to a new conversation');
+  await evaluate("document.querySelector('.studio-composer-options').open=true");
+  await evaluate("(()=>{const input=document.querySelector('#studio-prompt');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,'Keep this draft after rejected dispatch');input.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('#studio-retain-command-logs').click();window.failNextStudioDispatch();})()");
+  await waitFor("document.querySelector('.studio-composer button[type=submit]')?.disabled===false");
+  await click('Start a new conversation', "document.querySelector('.studio-chat')");
+  await waitFor("document.querySelector('.studio-chat-status .usage-error')?.textContent.length>0 && document.querySelector('.studio-composer button[type=submit]')?.disabled===false");
+  assert.equal(await evaluate("document.querySelector('#studio-prompt').value"),'Keep this draft after rejected dispatch');
+  assert.equal(await evaluate("document.querySelector('#studio-retain-command-logs').checked"),true);
+  assert.equal(await evaluate("document.querySelector('.studio-chat .studio-chat-transcript')===null"),true);
+  console.log('PASS: rejected dispatch preserves draft and selected message options');
   await selectStudioAccount('a');
   await waitFor(`${studioScope}.textContent.includes('Authorize this account')`);
   assert.equal(await evaluate(`${studioScope}.querySelector('.studio-session-list')===null`), true);

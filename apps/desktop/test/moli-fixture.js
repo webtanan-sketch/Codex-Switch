@@ -32,6 +32,8 @@
     return drafts.get(key);
   };
   let studioChat;
+  let nextStudioDispatchFailure = false;
+  window.failNextStudioDispatch = () => { nextStudioDispatchFailure = true; };
   const tokenCounts = totalTokens => ({inputTokens:totalTokens-5,cachedInputTokens:2,cacheWriteInputTokens:null,
     outputTokens:5,reasoningOutputTokens:1,totalTokens});
   window.streamStudioTokens = (turnTotal, threadTotal) => {
@@ -230,6 +232,7 @@
         throw 'storage';
       }
       if (command === 'start_studio_chat') {
+        if (nextStudioDispatchFailure) { nextStudioDispatchFailure = false; throw 'turn-busy'; }
         const {projectId,profileId,prompt,threadId,options: {attachmentIds,shareExternal,reviewChanges,skillIds,shareExternalSkills,tokenBudget,retainCommandLogs}} = args;
         if (!projectScopes.has(`${projectId}/${profileId}`) || studioLogins.get(profileId) !== 'ready') throw 'account';
         const draft = getDraft(args);

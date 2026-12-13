@@ -120,7 +120,7 @@ export function StudioCodexHistory({projectId, profileId, activeThread, onOpenTh
     {historyError && activeThread && !historyBusy && <p className="usage-error" role="status">{historyError}</p>}
     {activeHistory && <div className="studio-chat-transcript">
       <h4>{t("گفت‌وگوی انتخاب‌شده (فقط‌خواندنی)")}</h4>
-      {activeHistory.messages.map(item => <article key={`${item.turnId}/${item.id}`}>
+      {activeHistory.messages.map(item => <article key={`${item.turnId}/${item.id}`} data-message-role={item.role}>
         <strong>{t(item.role === "user" ? "شما" : "Codex")}</strong>
         {item.role === "user" ? <pre dir="auto">{item.text}</pre> : <StudioMessageBody text={item.text} t={t}/> }
         {item.truncated && <p className="hint">{t("بخشی از پیام به‌دلیل طول زیاد نمایش داده نشده است.")}</p>}

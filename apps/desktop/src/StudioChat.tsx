@@ -181,7 +181,10 @@ export function StudioChat({projectId, profileId, selectedThread, disabled, onBu
   }, [initializing, running, projectId, profileId, selectedThread]);
 
   async function send(prompt: string, options: StudioSubmissionOptions) {
-    if (disabled || busy || historyBusy || running) return;
+    if (disabled || busy || historyBusy || running) {
+      setError(problems.busy);
+      return false;
+    }
     setBusy(true);
     setError("");
     try {
@@ -191,8 +194,10 @@ export function StudioChat({projectId, profileId, selectedThread, disabled, onBu
       followLatest.current = true;
       setFollowing(true);
       setPageCursor(null);
+      return true;
     } catch (problem) {
       setError(problemText(problem));
+      return false;
     } finally {
       setBusy(false);
     }
@@ -262,13 +267,13 @@ export function StudioChat({projectId, profileId, selectedThread, disabled, onBu
       <p>{t("دستور توسعه، بررسی کد یا سؤال خود را بنویسید. می‌توانید فایل یا تصویر مرتبط را هم اضافه کنید.")}</p>
     </div>}
     {(saved.length > 0 || (snapshot && !pageCursor)) && <div className="studio-chat-transcript">
-      {saved.map(message => <article key={`${message.turnId}/${message.id}`} aria-label={t(message.role === "user" ? "پیام شما" : "پاسخ Codex")}>
+      {saved.map(message => <article key={`${message.turnId}/${message.id}`} data-message-role={message.role} aria-label={t(message.role === "user" ? "پیام شما" : "پاسخ Codex")}>
         <strong>{message.role === "user" ? t("شما") : "Codex"}</strong>
         {message.role === "user" ? <pre dir="auto">{message.text}</pre> : <StudioMessageBody text={message.text} t={t}/> }
         {message.truncated && <p className="hint">{t("بخشی از پیام به دلیل طول زیاد نمایش داده نشده است.")}</p>}
       </article>)}
       {snapshot && !pageCursor && <>
-      <article aria-label={t("پیام شما")}><strong>{t("شما")}</strong>
+      <article data-message-role="user" aria-label={t("پیام شما")}><strong>{t("شما")}</strong>
         {snapshot.prompt && <pre dir="auto">{snapshot.prompt}</pre>}
         {snapshot.attachmentNames.length > 0 && <ul aria-label={t("پیوست‌های پیام")}>
           {snapshot.attachmentNames.map((name, index) => <li key={index}><bdi>{name}</bdi></li>)}
@@ -307,7 +312,7 @@ export function StudioChat({projectId, profileId, selectedThread, disabled, onBu
         </details>)}
         {snapshot.commandsLimited && <p className="hint">{t("فقط ۱۲ فرمان اول این پیام نمایش داده می‌شوند.")}</p>}
       </section>}
-      {snapshot.messages.length > 0 && <article aria-label={t("پاسخ Codex")}>
+      {snapshot.messages.length > 0 && <article data-message-role="assistant" aria-label={t("پاسخ Codex")}>
         <strong>Codex</strong>
         {snapshot.messages.map(message => <StudioMessageBody key={message.id} text={message.text} t={t}/>)}
       </article>}

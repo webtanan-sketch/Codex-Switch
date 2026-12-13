@@ -40,7 +40,7 @@ function readFile(file: File): Promise<{name: string; data: string}> {
 export function StudioDraftComposer({projectId, profileId, threadId, disabled, sendDisabled = false, stopControl, onSend, onBusyChange, t, renew}: {
   projectId: string; profileId: string; threadId: string | null; disabled: boolean;
   sendDisabled?: boolean; stopControl?: ReactNode;
-  onSend: (prompt: string, options: StudioSubmissionOptions) => Promise<void>;
+  onSend: (prompt: string, options: StudioSubmissionOptions) => Promise<boolean>;
   onBusyChange: (busy: boolean) => void; t: (message: string) => string; renew?: () => void;
 }) {
   const target: StudioDraftTarget = useMemo(() => ({projectId, profileId, threadId}), [profileId, projectId, threadId]);
@@ -60,6 +60,7 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, s
   const revision = useRef(0);
   const savedPrompt = useRef("");
   const writeQueue = useRef(Promise.resolve());
+  const submitting = useRef(false);
   const tooLong = new TextEncoder().encode(prompt).length > MAX_PROMPT_BYTES;
   const hasExternal = files.some(file => file.external);
   const hasExternalSkills = skills.some(skill => skill.external);
@@ -155,17 +156,19 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, s
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (sendDisabled || locked || skillsLoading || tooLong || badBudget || shareBlocked || (!prompt.trim() && !files.length)) return;
+    if (submitting.current || sendDisabled || locked || skillsLoading || tooLong || badBudget || shareBlocked || (!prompt.trim() && !files.length)) return;
+    submitting.current = true;
     setBusy(true);
     setError("");
     try {
       await persist(prompt);
-      await onSend(prompt, {attachmentIds: files.map(file => file.id), shareExternal: consent, reviewChanges,
+      const accepted = await onSend(prompt, {attachmentIds: files.map(file => file.id), shareExternal: consent, reviewChanges,
         skillIds: skills.map(skill => skill.id), shareExternalSkills, tokenBudget, retainCommandLogs});
-      setRetainCommandLogs(false);
+      if (accepted) setRetainCommandLogs(false);
     } catch (problem) {
       setError(studioDraftError(problem) ?? messages["draft-storage"]);
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   }

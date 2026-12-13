@@ -1,5 +1,11 @@
 # Validation record
 
+## V2 course correction — submission feedback and locale-neutral message roles (2026-12-13)
+
+The composer now distinguishes an accepted start request from a rejected one; the chat returns a boolean after the native invocation, and a rejected dispatch preserves message options rather than clearing the command-log preference. A synchronous in-flight guard prevents duplicate submit events while the encrypted draft is being saved and dispatched. This is not a guarantee of remote completion or permission to replay ambiguous requests. Existing runtime recovery behavior remains authoritative. Message styling now uses semantic role data rather than translated accessible names, including read-only history.
+
+Added a synthetic rejected-dispatch scenario verifying that a draft and explicit log preference remain available and no response is fabricated. This fixture and the full desktop build have not been executed in the editing environment. No claim of Windows acceptance or live runtime verification.
+
 ## V2 course correction — workspace visual system and compact composer (2026-12-13)
 
 Added a scoped dark workspace design layer, shared inline decorative SVG icons, a collapsible conversation sidebar with explicit accessible control and new-chat action when collapsed, compact attachment/submit/stop toolbar, bounded attachment previews, an empty-chat introduction, keyboard hints, and reduced-motion handling. The controls retain the existing invocation, consent, budget, identity and approval behavior. No dependencies or network calls were introduced.

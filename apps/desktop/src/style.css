@@ -357,7 +357,7 @@ footer > span:last-child { margin-inline-start: auto; }
 .studio-chat-status:empty { display: none; }
 .studio-chat-transcript article { min-inline-size: 0; padding: 14px 12px; border-block-end: 1px solid var(--line); }
 .studio-chat-transcript article > strong { display: block; font-size: 12px; color: var(--muted); margin-block-end: 6px; }
-.studio-chat-transcript article[aria-label="Your message"], .studio-chat-transcript article[aria-label="پیام شما"] {
+.studio-chat-transcript article[data-message-role="user"] {
   margin-inline-start: clamp(0px, 6%, 52px); padding: 12px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--raised);
 }
 .studio-chat-transcript pre { font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; margin-block: 4px; }
