@@ -59,7 +59,7 @@ pub enum ProbeError {
     ServerRequest,
     #[error("The Codex App Server response did not match the isolated probe scope.")]
     Scope,
-    #[error("Codex did not select the expected read-only policy and provider.")]
+    #[error("Codex did not select the requested execution policy and provider.")]
     Policy,
     #[error("The message is empty or exceeds the UTF-8 input limit.")]
     Input,

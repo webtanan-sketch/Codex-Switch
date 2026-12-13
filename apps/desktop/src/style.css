@@ -566,3 +566,8 @@ footer > span:last-child { margin-inline-start: auto; }
 .studio-catalog { margin-block-start: 12px; }
 .studio-catalog .studio-session-list button { min-block-size: 34px; }
 .studio-diff-row::before { white-space: pre; content: attr(data-old-line) "   " attr(data-new-line); }
+
+.studio-access-control { display: grid; gap: 5px; padding: 3px 4px; font-size: 12px; color: var(--studio-secondary, var(--muted)); }
+.studio-access-control > label { display: flex; align-items: center; gap: 8px; width: fit-content; cursor: pointer; }
+.studio-access-control.is-full-access { border: 1px solid #8c615d; border-radius: 9px; padding: 8px; background: #302322; color: var(--warning); }
+.studio-access-warning { font-size: 12px; line-height: 1.65; overflow-wrap: anywhere; }

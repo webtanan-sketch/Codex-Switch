@@ -1,5 +1,11 @@
 # Validation record
 
+## V2 course correction — explicit native Full Access (2026-12-13)
+
+Added a non-persistent, explicit conversation-view opt-in for the official Codex danger-full-access sandbox and never approval policy. Default remains read-only. The native thread response must match the requested sandbox and approval policy before turn dispatch; policy mismatch does not trigger a permissive fallback. Full Access and file-review mode are mutually exclusive. Unexpected server requests are not auto-approved. Existing thread ownership, provider/account restrictions, external attachment and skill consent, stop and usage handling remain intact. Full Access is not an OS elevation and does not provide filesystem isolation from other user-accessible data; use only for trusted work, preferably in a separate OS user or VM.
+
+Added synthetic Rust protocol tests and Moli opt-in assertions. No Rust compiler, native Codex process or Windows desktop integration is available in this editing environment; tests and full build remain unexecuted. Do not mark coding or security acceptance complete. No credentials or real commands were sent.
+
 ## V2 course correction — conversation navigation and draft identity (2026-12-13)
 
 Open conversation tabs now appear before saved conversations; the saved catalog hides Studio threads already represented by open tabs. Closing a tab returns its entry to the catalog when present. Titles fall back to the loaded authorized catalog. New Conversation reuses the existing unsent draft view for that project/profile because the persisted draft target does not distinguish multiple unsent tabs. Starting-run reattachment reuses the initial draft view when no native thread exists. Native Codex history remains read-only and separate; its pagination uses the last submitted search term, rejects duplicate requests and respects history-loading guards. No account, thread ownership or dispatch policy changed.

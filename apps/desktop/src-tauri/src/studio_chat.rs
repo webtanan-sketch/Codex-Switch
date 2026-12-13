@@ -56,6 +56,7 @@ pub(super) struct ChatSnapshot {
     commands_limited: bool,
     command_log_problem: bool,
     review_changes: bool,
+    full_access: bool,
     approval: Option<ApprovalPrompt>,
     truncated: bool,
     state: &'static str,
@@ -192,11 +193,15 @@ pub(super) async fn start_studio_chat(
             attachment_ids,
             share_external,
             review_changes,
+            full_access,
             skill_ids,
             share_external_skills,
             token_budget,
             retain_command_logs,
         } = options;
+        if full_access && review_changes {
+            return Err("policy");
+        }
         if (prompt.trim().is_empty() && attachment_ids.is_empty())
             || prompt.len() > MAX_PROMPT_BYTES
             || token_budget.is_some_and(|budget| !(1..=MAX_STUDIO_TOKENS).contains(&budget))
@@ -253,6 +258,7 @@ pub(super) async fn start_studio_chat(
             commands_limited: false,
             command_log_problem: false,
             review_changes,
+            full_access,
             approval: None,
             truncated: false,
             state: "starting",
@@ -286,7 +292,11 @@ pub(super) async fn start_studio_chat(
                 let mut control = decisions
                     .as_ref()
                     .map_or_else(
-                        || TurnControl::from(&job.stop),
+                        || if full_access {
+                            TurnControl::full_access(&job.stop)
+                        } else {
+                            TurnControl::from(&job.stop)
+                        },
                         |receiver| TurnControl::reviewed(&job.stop, receiver),
                     )
                     .with_token_budget(token_budget);
@@ -516,6 +526,7 @@ pub(super) struct StudioSubmissionOptions {
     attachment_ids: Vec<String>,
     share_external: bool,
     review_changes: bool,
+    full_access: bool,
     skill_ids: Vec<String>,
     share_external_skills: bool,
     token_budget: Option<u64>,

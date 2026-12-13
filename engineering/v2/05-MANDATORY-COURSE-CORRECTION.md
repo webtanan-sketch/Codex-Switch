@@ -30,3 +30,7 @@ Do not mistake UI fixtures for functional completion. The next agent must reconc
 ## Multi-project and agent-team extension
 
 Read `08-MULTI-PROJECT-AGENT-ORCHESTRATION.md` for the required run registry, independent project continuity, durable task graph, role-specific models, artifact handoffs and quota-scoped pause/recovery. Maintain the blocking delivery order: single-project coding acceptance precedes parallel dispatch. No automatic quota-based identity rotation.
+
+## Explicit Full Access — owner-authorized UX extension (2026-12-13)
+
+In addition to existing safe modes, expose the official native Full Access sandbox as a deliberately chosen, non-default, non-persistent conversation-view setting with a clear warning. This removes per-action approval for supported native operations, not managed policy or OS restrictions. Require the thread response to match the requested sandbox and approval policy before starting a turn. Never silently escalate on failure, inherit a previous session grant, or auto-approve unexpected server requests. Warn that this mode can access credentials, files and network available to the OS user; recommend a dedicated OS account or VM. Keep explicit attachment/skill sharing consent, identity/ownership verification and external deployment/push rules. Acceptance must include negative policy-mismatch tests and a scratch-project native smoke test before release.

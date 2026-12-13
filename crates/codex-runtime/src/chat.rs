@@ -61,6 +61,7 @@ pub enum TextEvent {
 pub struct TurnControl<'a> {
     stop: &'a AtomicBool,
     review: Option<&'a mpsc::Receiver<ReviewDecision>>,
+    full_access: bool,
     token_budget: Option<u64>,
     command_logs: Option<&'a mut Vec<CapturedCommandLog>>,
 }
@@ -70,9 +71,16 @@ impl<'a> TurnControl<'a> {
         Self {
             stop,
             review: Some(decisions),
+            full_access: false,
             token_budget: None,
             command_logs: None,
         }
+    }
+
+    /// Explicit caller opt-in. The native sandbox is disabled for this turn;
+    /// the process retains its OS user privileges. Never use as a fallback.
+    pub fn full_access(stop: &'a AtomicBool) -> Self {
+        Self { full_access: true, ..Self::from(stop) }
     }
 
     pub fn with_token_budget(mut self, token_budget: Option<u64>) -> Self {
@@ -91,6 +99,7 @@ impl<'a> From<&'a AtomicBool> for TurnControl<'a> {
         Self {
             stop,
             review: None,
+            full_access: false,
             token_budget: None,
             command_logs: None,
         }
@@ -292,6 +301,7 @@ pub fn run_text_turn<'a, 'b>(
             project,
             thread_id,
             approval_policy(control.review.is_some()),
+            control.full_access,
         )?;
         event(TextEvent::Thread {
             id: thread.thread.id.clone(),
@@ -328,9 +338,14 @@ fn open_thread(
     project: &Path,
     thread_id: Option<&str>,
     policy: &str,
+    full_access: bool,
 ) -> Result<ThreadStart, ProbeError> {
+    if full_access && policy != "never" {
+        return Err(ProbeError::Policy);
+    }
+    let sandbox = if full_access { "danger-full-access" } else { "read-only" };
     let mut params = json!({
-        "cwd": project, "modelProvider": "openai", "approvalPolicy": policy, "sandbox": "read-only",
+        "cwd": project, "modelProvider": "openai", "approvalPolicy": policy, "sandbox": sandbox,
     });
     if policy == "on-request" {
         params["approvalsReviewer"] = json!("user");
@@ -382,8 +397,7 @@ fn open_thread(
     if result.model_provider != "openai"
         || result.approval_policy != policy
         || (policy == "on-request" && result.approvals_reviewer.as_deref() != Some("user"))
-        || result.sandbox.kind != "readOnly"
-        || result.sandbox.network_access
+        || !sandbox_matches(&result.sandbox, full_access)
     {
         return Err(ProbeError::Policy);
     }
@@ -394,6 +408,14 @@ fn open_thread(
     }
     result.restored_usage = restored_usage;
     Ok(result)
+}
+
+fn sandbox_matches(sandbox: &Sandbox, full_access: bool) -> bool {
+    if full_access {
+        sandbox.kind == "dangerFullAccess"
+    } else {
+        sandbox.kind == "readOnly" && !sandbox.network_access
+    }
 }
 
 fn run_turn(
@@ -408,13 +430,22 @@ fn run_turn(
     let TurnControl {
         stop,
         review,
+        full_access,
         command_logs,
         ..
     } = control;
+    if full_access && review.is_some() {
+        return Err(ProbeError::Policy);
+    }
+    let sandbox = if full_access {
+        json!({"type": "dangerFullAccess"})
+    } else {
+        json!({"type": "readOnly", "networkAccess": false})
+    };
     let mut params = json!({
         "threadId": thread, "input": input,
         "approvalPolicy": approval_policy(review.is_some()),
-        "sandboxPolicy": {"type": "readOnly", "networkAccess": false}
+        "sandboxPolicy": sandbox
     });
     if review.is_some() {
         params["approvalsReviewer"] = json!("user");
@@ -822,13 +853,59 @@ mod tests {
                 "model":"fixture","modelProvider":"openai","approvalPolicy":"never","sandbox":{"type":"readOnly"}}}),
             ],
         );
-        let opened = open_thread(&mut transport, &root, None, "never").unwrap();
+        let opened = open_thread(&mut transport, &root, None, "never", false).unwrap();
         assert_eq!(opened.mcp_startup.len(), 1);
         assert_eq!(opened.mcp_startup[0].name, "configured-mcp");
         assert_eq!(opened.mcp_startup[0].state, crate::McpStartupState::Ready);
         assert!(!serde_json::to_string(&opened.mcp_startup)
             .unwrap()
             .contains("synthetic private detail"));
+    }
+
+    #[test]
+    fn full_access_requires_matching_native_policy_without_fallback() {
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path().canonicalize().unwrap();
+        for (requested, returned, accepted) in [
+            (true, "dangerFullAccess", true),
+            (true, "readOnly", false),
+            (false, "dangerFullAccess", false),
+        ] {
+            let mut input = Vec::new();
+            let mut transport = frames(&mut input, &[json!({"id":1,"result":{
+                "thread":{"id":"fixture-thread","cwd":root},"cwd":root,"model":"fixture",
+                "modelProvider":"openai","approvalPolicy":"never","sandbox":{"type":returned}
+            }})]);
+            let opened = open_thread(&mut transport, &root, None, "never", requested);
+            assert_eq!(opened.is_ok(), accepted);
+            if !accepted {
+                assert!(matches!(opened, Err(ProbeError::Policy)));
+            }
+            drop(transport);
+            let request: Value = serde_json::from_slice(&input).unwrap();
+            assert_eq!(request["params"]["approvalPolicy"], "never");
+            assert_eq!(request["params"]["sandbox"],
+                if requested { "danger-full-access" } else { "read-only" });
+        }
+    }
+
+    #[test]
+    fn full_access_turn_uses_native_policy_and_does_not_auto_accept_requests() {
+        let mut input = Vec::new();
+        let mut connection = frames(&mut input, &[
+            turn_reply("inProgress"),
+            completed("completed", Value::Null),
+        ]);
+        assert_eq!(run_turn(
+            &mut connection, "fixture-thread", Path::new("."), json!([]),
+            TurnControl::full_access(&AtomicBool::new(false)),
+            UsageTracker::new(false, None, None), &mut |_| Ok(()),
+        ).unwrap(), TextTurnOutcome::Completed);
+        drop(connection);
+        let request: Value = serde_json::from_slice(&input).unwrap();
+        assert_eq!(request["params"]["approvalPolicy"], "never");
+        assert_eq!(request["params"]["sandboxPolicy"], json!({"type":"dangerFullAccess"}));
+        assert!(request["params"].get("approvalsReviewer").is_none());
     }
 
     #[test]
@@ -997,7 +1074,7 @@ mod tests {
         command.args(["-c", "features.hooks=false"]);
         run_server(command, |transport| {
             initialize(transport, &home)?;
-            let started = open_thread(transport, &project, None, "never")?;
+            let started = open_thread(transport, &project, None, "never", false)?;
             assert!(!started.model.is_empty());
             Ok(())
         })

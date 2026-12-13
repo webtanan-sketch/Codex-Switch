@@ -137,6 +137,7 @@ export interface StudioSubmissionOptions {
   attachmentIds: string[];
   shareExternal: boolean;
   reviewChanges: boolean;
+  fullAccess?: boolean;
   skillIds: string[];
   shareExternalSkills: boolean;
   tokenBudget: number | null;
@@ -192,6 +193,7 @@ export interface StudioChatSnapshot {
   commandsLimited: boolean;
   commandLogProblem: boolean;
   reviewChanges: boolean;
+  fullAccess?: boolean;
   approval: {id: number; files: {
     path: string; operation: "add" | "update" | "delete"; moveTo: string | null; diff: string;
   }[]} | null;

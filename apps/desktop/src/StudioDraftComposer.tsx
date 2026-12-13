@@ -37,9 +37,10 @@ function readFile(file: File): Promise<{name: string; data: string}> {
   });
 }
 
-export function StudioDraftComposer({projectId, profileId, threadId, disabled, sendDisabled = false, stopControl, onSend, onBusyChange, t, renew}: {
+export function StudioDraftComposer({projectId, profileId, threadId, disabled, sendDisabled = false, stopControl, fullAccess, onFullAccessChange, onSend, onBusyChange, t, renew}: {
   projectId: string; profileId: string; threadId: string | null; disabled: boolean;
   sendDisabled?: boolean; stopControl?: ReactNode;
+  fullAccess: boolean; onFullAccessChange: (enabled: boolean) => void;
   onSend: (prompt: string, options: StudioSubmissionOptions) => Promise<boolean>;
   onBusyChange: (busy: boolean) => void; t: (message: string) => string; renew?: () => void;
 }) {
@@ -162,7 +163,8 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, s
     setError("");
     try {
       await persist(prompt);
-      const accepted = await onSend(prompt, {attachmentIds: files.map(file => file.id), shareExternal: consent, reviewChanges,
+      const accepted = await onSend(prompt, {attachmentIds: files.map(file => file.id), shareExternal: consent, reviewChanges: !fullAccess && reviewChanges,
+        ...(fullAccess ? {fullAccess:true} : {}),
         skillIds: skills.map(skill => skill.id), shareExternalSkills, tokenBudget, retainCommandLogs});
       if (accepted) setRetainCommandLogs(false);
     } catch (problem) {
@@ -226,7 +228,7 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, s
         {t("دستورالعمل مهارت‌های انتخاب‌شدهٔ بیرون از پروژه همراه پیام برای Codex ارسال شود.")}
       </label>}
       <label className="studio-attachment-consent">
-        <input type="checkbox" checked={reviewChanges} disabled={locked} onChange={event => setReviewChanges(event.target.checked)}/>
+        <input type="checkbox" checked={!fullAccess && reviewChanges} disabled={locked || fullAccess} onChange={event => setReviewChanges(event.target.checked)}/>
         {t("تغییرات پیشنهادی فایل‌ها را در این پیام برای تأیید نشان بده")}
       </label>
       <label className="studio-attachment-consent">
@@ -245,6 +247,20 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, s
     {(error || tooLong || badBudget) && <p className="usage-error" role="status">{
       t(tooLong ? "یک پیام کوتاه‌تر وارد کنید." : badBudget ? "سقف توکن باید یک عدد صحیح مثبت باشد." : error)}</p>}
     {sendDisabled && <p className="hint" role="status">{t("در زمان اجرا می‌توانید پیش‌نویس بعدی را آماده کنید؛ ارسال پس از پایان پاسخ فعال می‌شود.")}</p>}
+    <div className={fullAccess ? "studio-access-control is-full-access" : "studio-access-control"}>
+      <label>
+        <input id="studio-full-access" type="checkbox" checked={fullAccess} disabled={locked || sendDisabled}
+          aria-describedby="studio-access-warning"
+          onChange={event => {
+            if (event.target.checked) setReviewChanges(false);
+            onFullAccessChange(event.target.checked);
+          }}/>
+        {t("دسترسی کامل (Full Access)")}
+      </label>
+      <p id="studio-access-warning" className={fullAccess ? "studio-access-warning" : "sr-only"}>
+        {t("بدون Sandbox و تأیید موردی: ایجنت می‌تواند فایل‌ها، اطلاعات ورود و شبکهٔ قابل دسترس کاربر ویندوز را بخواند یا تغییر دهد. فقط برای کار مورداعتماد فعال کنید. این گزینه مجوز مدیر سیستم یا سازمان را تغییر نمی‌دهد.")}
+      </p>
+    </div>
     <div className="studio-composer-toolbar">
       <button className="studio-attach-action" type="button" disabled={locked || files.length >= MAX_FILE_BATCH}
         onClick={() => void changeFiles(() => invoke<StudioDraft | null>("choose_studio_attachments",

@@ -46,7 +46,7 @@ const problems: Record<string, string> = {
   input: "یک پیام کوتاه‌تر وارد کنید.",
   "login-busy": "یک ورود Codex در جریان است. ابتدا آن را کامل کنید یا پنجره‌اش را ببندید.",
   missing: "فایل اجرایی Codex پیدا نشد. مسیر آن را در تنظیمات بررسی کنید.",
-  policy: "Codex اجرای این درخواست را با سیاست فقط‌خواندنی تأیید نکرد.",
+  policy: "Codex سطح دسترسی درخواست‌شده را تأیید نکرد. تنظیمات یا سیاست سازمانی را بررسی کنید.",
   profile: "حساب انتخاب‌شده در دسترس نیست.",
   scope: "نشست‌های این حساب و پروژه قابل تأیید نبودند.",
   timeout: "Codex در زمان تعیین‌شده پاسخ نداد. دوباره امتحان کنید.",
@@ -72,6 +72,9 @@ export function StudioChat({projectId, profileId, selectedThread, disabled, onBu
   const [initializing, setInitializing] = useState(selectedThread !== null || restoreActiveRun === true);
   const [busy, setBusy] = useState(false);
   const [composerBusy, setComposerBusy] = useState(false);
+  // Deliberately not persisted. A new/remounted conversation is read-only
+  // until the user explicitly opts in again. Never inherit a prior run's grant.
+  const [fullAccess, setFullAccess] = useState(false);
   const [error, setError] = useState("");
   const [history, setHistory] = useState<StudioThreadHistory>();
   const [historyError, setHistoryError] = useState("");
@@ -238,7 +241,8 @@ export function StudioChat({projectId, profileId, selectedThread, disabled, onBu
   return <section className="studio-chat" aria-labelledby="studio-chat-title">
     <h3 id="studio-chat-title">{t("گفت‌وگو با Codex")}</h3>
     <div className="studio-chat-toolbar">
-      <p className="hint">{t(running && snapshot.reviewChanges ? "تغییر فایل با تأیید موردی" : "دسترسی فقط‌خواندنی")}
+      <p className="hint">{t(running ? (snapshot.fullAccess ? "دسترسی کامل (بدون Sandbox)" : snapshot.reviewChanges ? "تغییر فایل با تأیید موردی" : "دسترسی فقط‌خواندنی")
+        : fullAccess ? "دسترسی کامل برای پیام بعدی" : "دسترسی فقط‌خواندنی")}
         {snapshot?.model && <> · <bdi>{snapshot.model}</bdi></>}
       </p>
       {!following && <button className="studio-jump-latest" type="button" onClick={jumpToLatest}>{t("رفتن به آخرین پیام")}</button>}
@@ -346,6 +350,7 @@ export function StudioChat({projectId, profileId, selectedThread, disabled, onBu
       projectId={projectId} profileId={profileId} threadId={threadId}
       disabled={disabled || busy || historyBusy || initializing || Boolean(running && !snapshot?.turnId)}
       sendDisabled={Boolean(running)}
+      fullAccess={fullAccess} onFullAccessChange={setFullAccess}
       stopControl={running ? <button className="studio-stop-action" ref={stopButton} type="button" disabled={busy || snapshot.state === "stopping"} onClick={() => void stop()}>
         <StudioIcon name="stop"/>{t("توقف پاسخ")}
       </button> : undefined}

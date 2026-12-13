@@ -233,7 +233,8 @@
       }
       if (command === 'start_studio_chat') {
         if (nextStudioDispatchFailure) { nextStudioDispatchFailure = false; throw 'turn-busy'; }
-        const {projectId,profileId,prompt,threadId,options: {attachmentIds,shareExternal,reviewChanges,skillIds,shareExternalSkills,tokenBudget,retainCommandLogs}} = args;
+        const {projectId,profileId,prompt,threadId,options: {attachmentIds,shareExternal,reviewChanges,skillIds,shareExternalSkills,tokenBudget,retainCommandLogs,fullAccess = false}} = args;
+        if (fullAccess && reviewChanges) throw 'policy';
         if (!projectScopes.has(`${projectId}/${profileId}`) || studioLogins.get(profileId) !== 'ready') throw 'account';
         const draft = getDraft(args);
         const selected = attachmentIds.map(id=>draft.attachments.find(file=>file.id===id));
@@ -244,7 +245,7 @@
         if (!shareExternalSkills && chosen.some(skill=>skill.external)) throw 'skill-consent';
         const snapshot = {id:String((studioChat ? Number(studioChat.snapshot.id) : 0) + 1),revision:1,prompt,threadId,turnId:null,
           model:null,messages:[],attachmentNames:selected.map(file=>file.name),truncated:false,state:'starting',problem:null,
-          approval:null,reviewChanges,commands:[],commandsLimited:false,commandLogProblem:false,skillNames:chosen.map(skill=>skill.name),mcpStartup:[],
+          approval:null,reviewChanges,fullAccess,commands:[],commandsLimited:false,commandLogProblem:false,skillNames:chosen.map(skill=>skill.name),mcpStartup:[],
           usage:null,tokenBudget,usageStorageProblem:false};
         studioChat = {projectId,profileId,snapshot,draft,attachmentIds,retainCommandLogs};
         return structuredClone(snapshot);
