@@ -751,3 +751,11 @@ footer > span:last-child { margin-inline-start: auto; }
 .studio-memory-fields label { display:grid;gap:6px;min-inline-size:0;font-size:12px; }
 .studio-memory-fields textarea { width:100%;box-sizing:border-box;resize:vertical;min-inline-size:0; }
 .studio-memory-fields small { color:var(--muted);text-align:end; }
+
+.studio-memory-context { display:grid;gap:8px;border:1px solid var(--line);border-radius:9px;padding:9px;min-inline-size:0; }
+.studio-memory-context>button { justify-self:start; }
+.studio-memory-context-fields { display:grid;gap:8px;min-inline-size:0;border:0;padding:0;margin:0; }
+.studio-memory-context-fields label { display:grid;gap:5px;border:1px solid var(--line);border-radius:7px;padding:7px;min-inline-size:0; }
+.studio-memory-context-fields label>span { display:flex;align-items:center;gap:7px;flex-wrap:wrap; }
+.studio-memory-context-fields input { width:auto;min-height:0; }
+.studio-memory-context-fields pre { margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:12px; }

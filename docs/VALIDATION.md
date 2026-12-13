@@ -1,5 +1,11 @@
 # Validation record
 
+## V2 course correction — explicitly selected memory context (2026-12-13)
+
+The scheduler now supports on-demand local project memory loading, role-based field suggestions (no default selection), verbatim field preview, and explicit inclusion or removal. Inclusion re-reads memory and compares the entire snapshot and revision; a changed snapshot clears selections and requires review. Selection carries project, plan revision, task ID and memory revision. All packet variants include the same selected fields as unverified JSON data and enforce the existing complete packet limits. No automatic send, account changes, additional provider calls, or memory writes. Prepared text is a point-in-time preview, not a live lock; cross-window edits after the read may make it stale. A new preparation/task/plan or report refresh invalidates selection. Added a synthetic Moli scenario (not run).
+
+Local Node 22.16.0 tests: 24/24 passed (7 new, 17 prior); TypeScript 5.8.3 strict noEmit for pure helper modules passed. Tested blobs: memory context 0243e45667e59e041de0906b93daaf3778dbfec4, handoff 71988ad370b006659cec1693d16e00df6756a27a, test 7ba06c5fdedb33b3d1b81df93e6995fd2961e946. Full desktop and Windows/Rust integration remains unverified.
+
 ## V2 course correction — project memory (2026-12-13)
 
 Schema v13 adds one DPAPI-protected note envelope per project, with a separate monotonic revision and compare-and-swap write. Four bounded fields (architecture, constraints, evidence, open issues) are manual, unverified notes. The envelope binds project and revision; clearing preserves the revision. The project dialog loads/saves explicitly, retains edits on conflict, guards unsaved close/reload, and never attaches notes to chat, skills, or agent execution. Notes are shared within the local project, not a profile-specific memory; no automatic cross-account sharing or inference. Logical overwrite does not securely wipe prior disk pages. Four Rust tests (one Windows-only) and a synthetic IPC fixture added. Native compile/DPAPI and integrated desktop tests remain unexecuted.

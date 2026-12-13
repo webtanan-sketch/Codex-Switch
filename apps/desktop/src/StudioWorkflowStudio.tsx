@@ -3,6 +3,8 @@ import {invoke} from "@tauri-apps/api/core";
 import {buildTaskBrief} from "./studio-role-contract";
 import {StudioWorkflowHandoffs} from "./StudioWorkflowHandoffs";
 import {StudioWorkflowArchive} from "./StudioWorkflowArchive";
+import {StudioMemoryContext} from "./StudioMemoryContext";
+import type {MemorySelection} from "./studio-memory-context";
 import {summarizeHandoffs,planNextTasks,prepareScheduledPacket,type HandoffStatus,type WorkflowHandoff} from "./studio-handoff";
 import {measurePrompt,MAX_PROMPT_BYTES,MAX_PROMPT_CODE_UNITS,type PreparedPacket} from "./studio-context";
 import {analyzeWorkflow,createTask,removeTask,setDependency,starterWorkflow,
@@ -53,7 +55,8 @@ export function StudioWorkflowStudio({projectId,projectName,onDismiss,t}:{
   const [snapshot,setSnapshot]=useState<{key:string;rows:WorkflowHandoff[]}|null>(null);
   const [reportError,setReportError]=useState<string|null>(null);
   const [schedulerPaused,setSchedulerPaused]=useState(false);
-  const [prepared,setPrepared]=useState<{key:string;taskId:string;packet:PreparedPacket|null}|null>(null);
+  const [prepared,setPrepared]=useState<{key:string;taskId:string;generation:number;packet:PreparedPacket|null}|null>(null);
+  const preparationGeneration=useRef(0);
   const [packetMode,setPacketMode]=useState<"standard"|"compact"|"deduplicated">("standard");
   const reportKey=!dirty&&!conflict&&revision!==null&&revision>0?JSON.stringify([projectId,revision]):null;
   const reports=reportKey!==null&&snapshot?.key===reportKey?snapshot.rows:null;
@@ -130,7 +133,14 @@ export function StudioWorkflowStudio({projectId,projectName,onDismiss,t}:{
     const brief=buildTaskBrief(tasks,id);
     const packet=brief?prepareScheduledPacket(projectId,revision,tasks,reports,id,brief):null;
     selectTask(id);
-    setPacketMode("standard");setPrepared({key:reportKey,taskId:id,packet});
+    setPacketMode("standard");setPrepared({key:reportKey,taskId:id,generation:++preparationGeneration.current,packet});
+  }
+  function applyMemory(selection:MemorySelection|null){
+    if(!currentPrepared||!reportKey||revision===null||!reports||!selected||handoffPending.current)return;
+    const generation=currentPrepared.generation;
+    const brief=buildTaskBrief(tasks,selected.id);
+    const packet=brief?prepareScheduledPacket(projectId,revision,tasks,reports,selected.id,brief,selection??undefined):null;
+    setPacketMode("standard");setPrepared(previous=>previous?.generation===generation?{...previous,packet}:previous);
   }
   const brief=analysis.ok && selected ? buildTaskBrief(tasks,selected.id) : null;
   const title=(task:WorkflowTask)=>task.title.trim()||t(labels[task.role]);
@@ -234,6 +244,8 @@ export function StudioWorkflowStudio({projectId,projectName,onDismiss,t}:{
           "هیچ وظیفهٔ آماده‌ای وجود ندارد؛ مشخصات و پیش‌نیازها را بررسی کنید.")}</p>}
       {currentPrepared&&<div className="studio-scheduler-packet">
         <strong>{t("دستور آمادهٔ بررسی")} · <bdi>{currentPrepared.taskId}</bdi></strong>
+        {revision!==null&&selected&&<StudioMemoryContext key={currentPrepared.generation} projectId={projectId}
+          revision={revision} taskId={currentPrepared.taskId} role={selected.role} disabled={locked} onApply={applyMemory} t={t}/>}
         {currentPrepared.packet&&<div className="studio-context-variants">
           <span>{t("حجم نسخهٔ عادی")} · <bdi>{currentPrepared.packet.standardBytes.toLocaleString()}</bdi> {t("بایت")}</span>
           {(currentPrepared.packet.compact!==null||currentPrepared.packet.deduplicated!==null)&&

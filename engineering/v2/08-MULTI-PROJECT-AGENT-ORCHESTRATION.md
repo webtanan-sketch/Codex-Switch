@@ -109,3 +109,7 @@ A third optional packet format pools exact repeated nonempty report values. Task
 ### Project memory — manual notes
 
 Schema v13 adds a separately revisioned and encrypted project note document. Architecture decisions, constraints, reported evidence and open issues are explicitly maintained by the user. Notes are not verified facts, instructions, or execution grants. They never automatically enter the model context. Future context selection requires an explicit preview, scope binding and current-revision checks. Clearing leaves a revision tombstone; no secure disk erase claim.
+
+### Explicit memory selection in prepared context
+
+Role-based suggestions prioritize nonempty fields but never select them automatically. The user reviews and chooses fields, and a fresh native read must match the reviewed memory before inclusion. The selected note subset is bound to the project, saved plan revision, task and memory revision, then serialized as unverified data into each packet format. No field is silently clipped or inserted into a live conversation. The preview is a point-in-time read, not execution authorization; later dispatch must revalidate the scope and revisions.
