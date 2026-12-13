@@ -2,6 +2,7 @@ import {useEffect,useRef,useState} from "react";
 import {invoke} from "@tauri-apps/api/core";
 import {buildTaskBrief} from "./studio-role-contract";
 import {StudioWorkflowHandoffs} from "./StudioWorkflowHandoffs";
+import {StudioWorkflowArchive} from "./StudioWorkflowArchive";
 import {summarizeHandoffs,planNextTasks,prepareScheduledBrief,type HandoffStatus,type WorkflowHandoff} from "./studio-handoff";
 import {analyzeWorkflow,createTask,removeTask,setDependency,starterWorkflow,
   ROLES,POLICIES,ROLE_POLICY,MAX_TASKS,MAX_TITLE,MAX_OBJECTIVE,
@@ -235,6 +236,9 @@ export function StudioWorkflowStudio({projectId,projectName,onDismiss,t}:{
           :<p className="usage-error" role="alert">{t("بستهٔ وظیفه نامعتبر یا بزرگ‌تر از ظرفیت پیام است؛ گزارش‌ها را بررسی کنید.")}</p>}
       </div>}
     </section>
+    {reportKey!==null&&revision!==null&&<StudioWorkflowArchive
+      key={JSON.stringify([projectId,revision,reportReload])} projectId={projectId} revision={revision}
+      onBusyChange={changeHandoffBusy} t={t}/>}
     <div className="studio-workflow-tools">
       <label>{t("نقش وظیفهٔ جدید")}
         <select value={addRole} onChange={event=>setAddRole(event.target.value as AgentRole)}>

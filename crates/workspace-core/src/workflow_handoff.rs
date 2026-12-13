@@ -35,6 +35,22 @@ pub struct WorkflowHandoff {
     pub report: HandoffInput,
 }
 
+#[derive(Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct HandoffArchiveEntry {
+    pub revision: u32,
+    pub count: u32,
+}
+
+#[derive(Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct HandoffArchive {
+    pub current_revision: u32,
+    pub total: u32,
+    pub capacity: u32,
+    pub revisions: Vec<HandoffArchiveEntry>,
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Envelope {
@@ -110,6 +126,71 @@ impl Catalog {
             reports.push(envelope.handoff);
         }
         Ok(reports)
+    }
+
+    /// Metadata only; decrypt a single selected revision separately.
+    pub fn workflow_handoff_archive(&self, project:&str, expected_current:u32) -> Result<HandoffArchive,WorkspaceError> {
+        self.workflow_handoff_archive_with(project,expected_current,&Dpapi)
+    }
+    fn workflow_handoff_archive_with(&self, project:&str, expected_current:u32, protector:&impl Protector)
+        -> Result<HandoffArchive,WorkspaceError>
+    {
+        let project=project_id(project)?;
+        let mut connection=self.connect()?;
+        let tx=connection.transaction_with_behavior(TransactionBehavior::Deferred)?;
+        project_folder(&tx,&project)?;
+        let plan=Self::read_workflow_on(&tx,&project,protector)?;
+        if plan.revision!=expected_current { return Err(WorkspaceError::DraftConflict); }
+        let mut total=0u32;
+        let mut revisions=Vec::new();
+        {
+            let mut query=tx.prepare(
+                "SELECT plan_revision,COUNT(*) FROM studio_workflow_handoffs
+                 WHERE project_id=?1 GROUP BY plan_revision ORDER BY plan_revision DESC LIMIT 97")?;
+            let mut rows=query.query([&project])?;
+            while let Some(row)=rows.next()? {
+                let revision:u32=row.get(0)?;
+                let count:u32=row.get(1)?;
+                total=total.checked_add(count).ok_or(WorkspaceError::Storage)?;
+                if revision==0 || revision>plan.revision || count==0 || count>12 || total>MAX_REPORTS as u32 {
+                    return Err(WorkspaceError::Storage);
+                }
+                revisions.push(HandoffArchiveEntry{revision,count});
+            }
+        }
+        tx.commit()?;
+        Ok(HandoffArchive{current_revision:expected_current,total,capacity:MAX_REPORTS as u32,revisions})
+    }
+
+    /// Explicit deletion of an entire historical revision. Check the current
+    /// plan revision and displayed count again under a write transaction.
+    /// No active reports, plan data, or other projects can be affected.
+    pub fn prune_workflow_handoffs(&self, project:&str, expected_current:u32, archived:u32, expected_count:u32)
+        -> Result<u32,WorkspaceError>
+    {
+        self.prune_workflow_handoffs_with(project,expected_current,archived,expected_count,&Dpapi)
+    }
+    fn prune_workflow_handoffs_with(&self, project:&str, expected_current:u32, archived:u32, expected_count:u32,
+        protector:&impl Protector) -> Result<u32,WorkspaceError>
+    {
+        if archived==0 || archived>=expected_current || expected_count==0 || expected_count>12 {
+            return Err(WorkspaceError::DraftConflict);
+        }
+        let project=project_id(project)?;
+        let mut connection=self.connect()?;
+        let tx=connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        project_folder(&tx,&project)?;
+        let plan=Self::read_workflow_on(&tx,&project,protector)?;
+        if plan.revision!=expected_current { return Err(WorkspaceError::DraftConflict); }
+        let count:u32=tx.query_row(
+            "SELECT COUNT(*) FROM studio_workflow_handoffs WHERE project_id=?1 AND plan_revision=?2",
+            params![project,archived],|row|row.get(0))?;
+        if count!=expected_count { return Err(WorkspaceError::DraftConflict); }
+        let deleted=tx.execute("DELETE FROM studio_workflow_handoffs WHERE project_id=?1 AND plan_revision=?2",
+            params![project,archived])?;
+        if deleted!=expected_count as usize { return Err(WorkspaceError::DraftConflict); }
+        tx.commit()?;
+        Ok(expected_count)
     }
 
     pub fn record_workflow_handoff(&self, project: &str, revision: u32, task_id: &str, report: HandoffInput)
@@ -213,6 +294,37 @@ mod tests {
         assert!(reopened.workflow_handoffs_with(&id,2,&p).unwrap().is_empty());
         assert_eq!(reopened.record_workflow_handoff_with(&id,1,"task-1",report(),&p),Err(WorkspaceError::DraftConflict));
         assert_eq!(reopened.workflow_handoffs_with(&id,1,&p).unwrap().len(),2);
+    }
+    #[test]
+    fn archive_index_and_explicit_prune_are_project_and_revision_scoped() {
+        let tmp=tempfile::tempdir().unwrap();
+        let catalog=Catalog::new(tmp.path());
+        let a=tmp.path().join("a"); let b=tmp.path().join("b");
+        std::fs::create_dir(&a).unwrap(); std::fs::create_dir(&b).unwrap();
+        let a=catalog.add_folder(&a).unwrap().project.id;
+        let b=catalog.add_folder(&b).unwrap().project.id;
+        let p=Fixture;
+        for id in [&a,&b] {
+            catalog.save_workflow_with(id,0,plan(),&p).unwrap();
+            catalog.record_workflow_handoff_with(id,1,"task-1",report(),&p).unwrap();
+            catalog.save_workflow_with(id,1,plan(),&p).unwrap();
+            catalog.record_workflow_handoff_with(id,2,"task-1",report(),&p).unwrap();
+        }
+        let index=catalog.workflow_handoff_archive_with(&a,2,&p).unwrap();
+        assert_eq!(index.total,2);
+        assert_eq!(index.capacity,96);
+        assert_eq!(index.revisions,vec![HandoffArchiveEntry{revision:2,count:1},HandoffArchiveEntry{revision:1,count:1}]);
+        assert_eq!(catalog.workflow_handoff_archive_with(&a,1,&p),Err(WorkspaceError::DraftConflict));
+        assert_eq!(catalog.prune_workflow_handoffs_with(&a,2,2,1,&p),Err(WorkspaceError::DraftConflict));
+        assert_eq!(catalog.prune_workflow_handoffs_with(&a,2,1,2,&p),Err(WorkspaceError::DraftConflict));
+        assert_eq!(catalog.prune_workflow_handoffs_with(&a,3,1,1,&p),Err(WorkspaceError::DraftConflict));
+        assert_eq!(catalog.prune_workflow_handoffs_with(&a,2,1,1,&p),Ok(1));
+        assert_eq!(catalog.prune_workflow_handoffs_with(&a,2,1,1,&p),Err(WorkspaceError::DraftConflict));
+        let reopened=Catalog::new(tmp.path());
+        assert_eq!(reopened.workflow_handoff_archive_with(&a,2,&p).unwrap().total,1);
+        assert_eq!(reopened.workflow_handoff_archive_with(&b,2,&p).unwrap().total,2);
+        assert_eq!(reopened.current_workflow_handoffs_with(&a,2,&p).unwrap().len(),1);
+        assert!(reopened.workflow_handoffs_with(&a,1,&p).unwrap().is_empty());
     }
     #[test]
     fn report_bounds_require_explicit_test_and_limitation_notes() {

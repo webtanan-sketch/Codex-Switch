@@ -137,6 +137,21 @@
         if (!run || !['starting','running','stopping'].includes(run.state)) return [];
         return [{projectId:studioChat.projectId,profileId:studioChat.profileId,id:run.id,state:run.state,awaitingApproval:Boolean(run.approval)}];
       }
+      if (command === 'list_studio_workflow_archive' || command === 'prune_studio_workflow_archive') {
+        const plan=workflowPlans.get(args.projectId);
+        if(!plan||plan.revision!==args.revision)throw 'draft-conflict';
+        const prefix=args.projectId+"/";
+        if(command==='prune_studio_workflow_archive'){
+          const key=prefix+args.archived;
+          const rows=workflowHandoffs.get(key)??[];
+          if(args.archived<1||args.archived>=plan.revision||!rows.length||rows.length!==args.expectedCount)throw 'draft-conflict';
+          workflowHandoffs.delete(key);
+          return rows.length;
+        }
+        const revisions=[...workflowHandoffs.entries()].filter(([key,rows])=>key.startsWith(prefix)&&rows.length)
+          .map(([key,rows])=>({revision:Number(key.slice(prefix.length)),count:rows.length})).sort((a,b)=>b.revision-a.revision);
+        return {currentRevision:plan.revision,total:revisions.reduce((sum,row)=>sum+row.count,0),capacity:96,revisions};
+      }
       if (command === 'list_studio_workflow_handoffs' || command === 'current_studio_workflow_handoffs') {
         if (![firstProject.id,secondProject.id].includes(args.projectId)) throw 'unknown';
         if(command==='current_studio_workflow_handoffs'&&workflowPlans.get(args.projectId)?.revision!==args.revision)throw 'draft-conflict';

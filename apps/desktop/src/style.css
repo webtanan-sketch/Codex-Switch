@@ -722,3 +722,14 @@ footer > span:last-child { margin-inline-start: auto; }
 .studio-scheduler-candidates small { color:var(--muted);font-size:11px; }
 .studio-scheduler-packet { display:grid;gap:6px;min-inline-size:0; }
 .studio-scheduler-packet textarea { box-sizing:border-box;width:100%;font-family:monospace;font-size:11px;resize:vertical; }
+
+.studio-workflow-archive { display:grid;gap:8px;padding:12px;border:1px solid var(--line);border-radius:11px;margin-block:12px;min-inline-size:0; }
+.studio-workflow-archive>button { justify-self:start; }
+.studio-archive-capacity,.studio-archive-revisions { display:flex;gap:8px;align-items:center;flex-wrap:wrap; }
+.studio-archive-capacity strong { font-size:19px;font-variant-numeric:tabular-nums; }
+.studio-workflow-archive progress { width:100%;height:8px;accent-color:var(--accent); }
+.studio-archive-revisions button[aria-pressed="true"] { border-color:var(--accent); }
+.studio-archive-preview { display:grid;gap:7px;min-inline-size:0; }
+.studio-archive-preview textarea { box-sizing:border-box;width:100%;resize:vertical;font-family:monospace;font-size:11px; }
+.studio-archive-confirm { border:1px solid #8c615d;border-radius:8px;padding:8px;display:flex;flex-wrap:wrap;gap:8px; }
+.studio-archive-confirm p { flex-basis:100%;margin:0; }

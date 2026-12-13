@@ -31,7 +31,7 @@ pub use token_ledger::{TokenLedger, TokenTally, TurnTokenRecord};
 
 pub use workflow::{valid_workflow, WorkflowPlan, WorkflowTask};
 
-pub use workflow_handoff::{HandoffInput, WorkflowHandoff};
+pub use workflow_handoff::{HandoffArchive, HandoffArchiveEntry, HandoffInput, WorkflowHandoff};
 
 const SCHEMA_VERSION: i64 = 12;
 const RECENT_LIMIT: u8 = 32;

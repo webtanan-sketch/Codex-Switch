@@ -93,3 +93,7 @@ A revision-keyed local snapshot feeds the graph, selected task report editor and
 ### Workflow scheduler — manual preparation increment
 
 The native current-revision read transaction checks the saved plan and encrypted reports consistently. A stale revision must be reloaded. Local candidate ordering is dependency layer then plan order, based on report availability, not verified execution success. The user can pause preparation and explicitly create a bounded, copyable role brief with direct prerequisite data. Prepared text carries project/revision/task references and is invalidated on edit, refresh, pause or task selection. No automatic dispatch or retry; later runtime execution needs an atomic intent and independently authorized scope. A preview is not a reservation.
+
+### Historical handoff archive
+
+The archive groups existing reports by revision and exposes the 96-report capacity. The current revision is protected. Historical reports are copyable as explicitly marked JSON data without original plan snapshots. A separate confirmation can prune one older revision; native compare-and-delete checks project, current revision and expected count transactionally. No automatic pruning, live dependency changes or execution authorization. Earlier plan graphs cannot be reconstructed reliably from task IDs alone.
