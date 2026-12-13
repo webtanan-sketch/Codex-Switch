@@ -70,11 +70,13 @@ function problemText(error: unknown) {
   return studioDraftError(error) ?? (Object.hasOwn(problems, code) ? problems[code] : problems.connection);
 }
 
-export function StudioChat({projectId, profileId, selectedThread, disabled, onBusyChange, onRenew, onDeferred, t, restoreActiveRun, restoreRunId}: {
+export function StudioChat({projectId, profileId, selectedThread, disabled, onBusyChange, onRenew, onDeferred, t, restoreActiveRun, restoreRunId,workflowTransfer,workflowDestination,onWorkflowImported}: {
   projectId: string; profileId: string; selectedThread: string | null | undefined;
   disabled: boolean; restoreActiveRun?: boolean; restoreRunId?: string | null;
   onBusyChange: (busy: boolean, running: boolean, id: string | null, thread: string | null) => void;
   onRenew: () => void; onDeferred: () => void; t: (message: string) => string;
+  workflowTransfer:import("./studio-workflow-transfer").WorkflowTransfer|null;workflowDestination:string;
+  onWorkflowImported:(value:import("./studio-workflow-transfer").WorkflowTransfer)=>void;
 }) {
   const [snapshot, setSnapshot] = useState<StudioChatSnapshot>();
   const [initializing, setInitializing] = useState(selectedThread !== null || restoreActiveRun === true);
@@ -461,6 +463,7 @@ export function StudioChat({projectId, profileId, selectedThread, disabled, onBu
     </section>}
     <StudioDraftComposer key={JSON.stringify([threadId, acknowledgedTurn])}
       projectId={projectId} profileId={profileId} threadId={threadId}
+      workflowTransfer={workflowTransfer} workflowDestination={workflowDestination} onWorkflowImported={onWorkflowImported}
       disabled={disabled || busy || historyBusy || initializing || Boolean(running && !snapshot?.turnId)}
       sendDisabled={Boolean(running)} sendBlocked={steeringBlocked || steeringSending}
       onSteer={canSteer ? steer : undefined} onDeferred={onDeferred}

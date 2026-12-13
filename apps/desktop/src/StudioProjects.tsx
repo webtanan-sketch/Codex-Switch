@@ -9,6 +9,7 @@ import {StudioActiveRuns} from "./StudioActiveRuns";
 import {StudioResources} from "./StudioResources";
 import {StudioWorkflowStudio} from "./StudioWorkflowStudio";
 import {StudioProjectMemory} from "./StudioProjectMemory";
+import type {WorkflowTransfer} from "./studio-workflow-transfer";
 
 const errors: Record<string, string> = {
   busy: "پنجرهٔ انتخاب پوشه باز است.",
@@ -34,6 +35,7 @@ export function StudioProjects({language, profiles, t}: {
   const [error, setError] = useState("");
   const [workflowOpen,setWorkflowOpen]=useState(false);
   const [memoryOpen,setMemoryOpen]=useState(false);
+  const [transfer,setTransfer]=useState<WorkflowTransfer|null>(null);
 
   useEffect(() => {
     let active = true;
@@ -105,6 +107,7 @@ export function StudioProjects({language, profiles, t}: {
       projectId={current.project.id} projectName={current.project.name} onDismiss={()=>setMemoryOpen(false)} t={t}/>}
     {current && workflowOpen && <StudioWorkflowStudio key={current.project.id}
       projectId={current.project.id} projectName={current.project.name}
+      transferPending={transfer!==null} onTransfer={value=>{setTransfer(previous=>previous??value);setWorkflowOpen(false);}}
       onDismiss={()=>setWorkflowOpen(false)} t={t}/>}
     {current && <details className="studio-project-context">
       <summary>{t("جزئیات پروژه")}</summary>
@@ -120,7 +123,14 @@ export function StudioProjects({language, profiles, t}: {
         <dt>{t("مجوز اجرای فرمان")}</dt><dd>{t("داده نشده")}</dd>
       </dl>
     </details>}
-    {current ? <StudioSessionScope key={current.project.id} projectId={current.project.id} profiles={profiles} t={t}/>
+    {transfer&&<section className="studio-workflow-transfer" aria-label={t("دستور گردش کار در انتظار انتقال")}>
+      <div><strong>{t("دستور گردش کار در انتظار انتقال")}</strong> · <bdi>{transfer.projectName} / {transfer.source.taskId} / v{transfer.source.planRevision}</bdi></div>
+      <p className="hint">{t("در همان پروژه، حساب مقصد و گفت‌وگوی جدید را انتخاب کنید. هنوز هیچ پیامی ارسال نشده است.")}</p>
+      <button type="button" onClick={()=>setTransfer(null)}>{t("لغو انتقال دستور")}</button>
+    </section>}
+    {current ? <StudioSessionScope key={current.project.id} projectId={current.project.id} profiles={profiles}
+      workflowTransfer={transfer?.source.projectId===current.project.id?transfer:null}
+      onWorkflowImported={value=>setTransfer(previous=>previous===value?null:previous)} t={t}/>
       : <section className="studio-workspace-empty">
         <div className="studio-empty-mark" aria-hidden="true">⌘</div>
         <h2>{t("پروژه‌ای برای شروع انتخاب کن")}</h2>

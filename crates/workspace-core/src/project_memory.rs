@@ -1,7 +1,7 @@
 //! Explicitly maintained project notes, not agent instructions or permissions.
 use super::{project_folder, project_id, Catalog, WorkspaceError};
 use profile_vault::{Dpapi, Protector};
-use rusqlite::{params, OptionalExtension, TransactionBehavior};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
@@ -47,6 +47,9 @@ impl Catalog {
         let project=project_id(project)?;
         let connection=self.connect()?;
         project_folder(&connection,&project)?;
+        Self::read_project_memory_on(&connection,&project,protector)
+    }
+    pub(super) fn read_project_memory_on(connection:&Connection,project:&str,protector:&impl Protector)->Result<ProjectMemory,WorkspaceError>{
         let row:Option<(u32,Vec<u8>)>=connection.query_row(
             "SELECT revision,payload FROM studio_project_memory WHERE project_id=?1",
             [&project],|row|Ok((row.get(0)?,row.get(1)?))).optional()?;
@@ -65,7 +68,7 @@ impl Catalog {
     pub fn save_project_memory(&self,project:&str,expected:u32,notes:ProjectNotes)->Result<u32,WorkspaceError>{
         self.save_project_memory_with(project,expected,notes,&Dpapi)
     }
-    fn save_project_memory_with(&self,project:&str,expected:u32,notes:ProjectNotes,protector:&impl Protector)->Result<u32,WorkspaceError>{
+    pub(super) fn save_project_memory_with(&self,project:&str,expected:u32,notes:ProjectNotes,protector:&impl Protector)->Result<u32,WorkspaceError>{
         if !notes.valid(){return Err(WorkspaceError::Storage);}
         let project=project_id(project)?;
         let revision=expected.checked_add(1).ok_or(WorkspaceError::DraftConflict)?;

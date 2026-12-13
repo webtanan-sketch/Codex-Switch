@@ -18,6 +18,7 @@ mod token_ledger;
 mod workflow;
 mod workflow_handoff;
 mod project_memory;
+mod workflow_stage;
 pub use command_logs::{CommandLogPage, RetainedCommandLog, StoredCommandLog};
 pub use deferred_queue::DeferredDraft;
 pub use draft::{
@@ -35,6 +36,7 @@ pub use workflow::{valid_workflow, WorkflowPlan, WorkflowTask};
 pub use workflow_handoff::{HandoffArchive, HandoffArchiveEntry, HandoffInput, WorkflowHandoff};
 
 pub use project_memory::{ProjectMemory, ProjectNotes};
+pub use workflow_stage::WorkflowDraftSource;
 
 const SCHEMA_VERSION: i64 = 13;
 const RECENT_LIMIT: u8 = 32;

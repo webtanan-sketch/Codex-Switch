@@ -102,7 +102,7 @@ impl Catalog {
         Ok(reports)
     }
 
-    fn read_handoffs_on(connection:&Connection, project:&str, revision:u32, protector:&impl Protector)
+    pub(super) fn read_handoffs_on(connection:&Connection, project:&str, revision:u32, protector:&impl Protector)
         -> Result<Vec<WorkflowHandoff>, WorkspaceError>
     {
         let mut query = connection.prepare(

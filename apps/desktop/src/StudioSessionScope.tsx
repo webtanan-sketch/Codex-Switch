@@ -6,6 +6,7 @@ import {StudioCompatibility} from "./StudioCompatibility";
 import {StudioCodexHistory} from "./StudioCodexHistory";
 import {StudioIcon} from "./StudioIcon";
 import {StudioDeferredQueue} from "./StudioDeferredQueue";
+import type {WorkflowTransfer} from "./studio-workflow-transfer";
 
 type Translate = (message: string) => string;
 type ConversationView = {key: string; thread: string | null; native: boolean; title?: string};
@@ -48,8 +49,9 @@ function recoveryDate(createdAt: number) {
   return Number.isFinite(date.getTime()) ? date : null;
 }
 
-export function StudioSessionScope({projectId, profiles, t}: {
+export function StudioSessionScope({projectId, profiles, workflowTransfer, onWorkflowImported, t}: {
   projectId: string; profiles: readonly Profile[]; t: Translate;
+  workflowTransfer:WorkflowTransfer|null;onWorkflowImported:(value:WorkflowTransfer)=>void;
 }) {
   const [selectedId, setSelectedId] = useState("");
   const [bindingLoading, setBindingLoading] = useState(true);
@@ -93,6 +95,7 @@ export function StudioSessionScope({projectId, profiles, t}: {
     {bindingLoading ? <p role="status">{t("در حال بررسی نشست‌ها…")}</p> :
     profile ? <StudioProjectSessions key={profile.id} projectId={projectId} profileId={profile.id}
       profiles={available} selectedId={selectedId} selectingProfile={selectingProfile}
+      workflowTransfer={workflowTransfer} onWorkflowImported={onWorkflowImported}
       onSelectProfile={id => void chooseProfile(id)} t={t}/> :
       <div className="studio-session-layout">
         <div className="studio-thread-sidebar">
@@ -115,9 +118,10 @@ export function StudioSessionScope({projectId, profiles, t}: {
   </section>;
 }
 
-function StudioProjectSessions({projectId, profileId, profiles, selectedId, selectingProfile, onSelectProfile, t}: {
+function StudioProjectSessions({projectId, profileId, profiles, selectedId, selectingProfile, onSelectProfile, workflowTransfer, onWorkflowImported, t}: {
   projectId: string; profileId: string; profiles: readonly Profile[]; selectedId: string; selectingProfile: boolean;
   onSelectProfile: (id: string) => void; t: Translate;
+  workflowTransfer:WorkflowTransfer|null;onWorkflowImported:(value:WorkflowTransfer)=>void;
 }) {
   const [status, setStatus] = useState<StudioScopeStatus>();
   const [busy, setBusy] = useState(true);
@@ -527,6 +531,8 @@ function StudioProjectSessions({projectId, profileId, profiles, selectedId, sele
         {!selectedView.native && (
           <StudioChat key={selectedView.key} projectId={projectId} profileId={profileId}
             selectedThread={selectedView.thread} disabled={configurationBusy || catalogLoading || Boolean(activeRun && activeRun.viewKey !== selectedView.key)}
+            workflowTransfer={workflowTransfer} onWorkflowImported={onWorkflowImported}
+            workflowDestination={profiles.find(profile=>profile.id===profileId)?.name??profileId}
             onBusyChange={onChatBusyChange} onDeferred={onDeferred} restoreActiveRun={activeRun?.viewKey === selectedView.key}
             restoreRunId={activeRun?.viewKey === selectedView.key ? activeRun.id : null} t={t}
             onRenew={() => { if (!busy && !configurationBusy) void load("begin_studio_login", true); }}/>

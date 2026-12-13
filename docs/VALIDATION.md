@@ -1,5 +1,9 @@
 # Validation record
 
+## V2 course correction — explicit workflow-to-chat draft bridge (2026-12-13)
+
+A reviewed workflow packet can be staged in memory in the project view, then explicitly imported into a new empty draft under a user-selected ready account. Native staging uses one immediate transaction to check project/scope ownership, current saved plan, report prerequisites, optional memory revision, expected draft revision, empty prompt/attachments, deferred slot and unresolved turn intents. It stores text with DPAPI and never dispatches or creates a turn intent. The draft is then ordinary editable chat text; the existing explicit send path is unchanged. The pending transfer is local UI state, only one at a time, not persisted before import. No automatic account choice, access/skill grants, scheduler execution, or run/task linkage. Staging freshness applies at import, not subsequent manual sends. Added three Rust fixture tests, four TypeScript helper tests and synthetic IPC support; full UI/native validation remains outstanding.
+
 ## V2 course correction — explicitly selected memory context (2026-12-13)
 
 The scheduler now supports on-demand local project memory loading, role-based field suggestions (no default selection), verbatim field preview, and explicit inclusion or removal. Inclusion re-reads memory and compares the entire snapshot and revision; a changed snapshot clears selections and requires review. Selection carries project, plan revision, task ID and memory revision. All packet variants include the same selected fields as unverified JSON data and enforce the existing complete packet limits. No automatic send, account changes, additional provider calls, or memory writes. Prepared text is a point-in-time preview, not a live lock; cross-window edits after the read may make it stale. A new preparation/task/plan or report refresh invalidates selection. Added a synthetic Moli scenario (not run).

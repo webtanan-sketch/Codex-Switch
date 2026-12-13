@@ -567,6 +567,8 @@ fn main() {
             #[cfg(feature = "studio-v2")]
             studio_draft::save_studio_draft,
             #[cfg(feature = "studio-v2")]
+            studio_draft::stage_studio_workflow_draft,
+            #[cfg(feature = "studio-v2")]
             studio_draft::defer_studio_draft,
             #[cfg(feature = "studio-v2")]
             studio_draft::list_studio_deferred_drafts,

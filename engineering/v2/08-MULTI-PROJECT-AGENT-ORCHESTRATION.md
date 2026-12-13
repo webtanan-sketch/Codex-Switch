@@ -113,3 +113,7 @@ Schema v13 adds a separately revisioned and encrypted project note document. Arc
 ### Explicit memory selection in prepared context
 
 Role-based suggestions prioritize nonempty fields but never select them automatically. The user reviews and chooses fields, and a fresh native read must match the reviewed memory before inclusion. The selected note subset is bound to the project, saved plan revision, task and memory revision, then serialized as unverified data into each packet format. No field is silently clipped or inserted into a live conversation. The preview is a point-in-time read, not execution authorization; later dispatch must revalidate the scope and revisions.
+
+### Explicit workflow-to-chat bridge
+
+A prepared packet may be handed to the existing new-chat composer as an explicit, project-bound pending transfer. Native staging verifies scope, saved plan, current handoffs, optional memory revision and an empty nonqueued draft atomically before encrypting the text. The user selects the destination account and reviews the ordinary draft before using the existing Send action. No execution receipt, persistent task/run reservation, automatic retry or account routing is implied. Editing the draft or sending later is the ordinary chat path; future structured execution requires revision revalidation at dispatch and durable task/turn linkage.

@@ -6,6 +6,7 @@ import {StudioModelCatalog} from "./StudioModelCatalog";
 import {classifyDraft, recommendRoute, type ModelPolicy} from "./studio-model-policy";
 import {StudioIcon} from "./StudioIcon";
 import {measurePrompt,MAX_PROMPT_BYTES,MAX_PROMPT_CODE_UNITS} from "./studio-context";
+import {canImportWorkflow,type WorkflowTransfer} from "./studio-workflow-transfer";
 
 const MAX_FILE_BATCH = 4;
 const MAX_BROWSER_BYTES = 8 * 1024 * 1024;
@@ -39,7 +40,7 @@ function readFile(file: File): Promise<{name: string; data: string}> {
   });
 }
 
-export function StudioDraftComposer({projectId, profileId, threadId, disabled, sendDisabled = false, sendBlocked = false, stopControl, fullAccess, onFullAccessChange, onSend, onSteer, onDeferred, onBusyChange, t, renew}: {
+export function StudioDraftComposer({projectId, profileId, threadId, disabled, sendDisabled = false, sendBlocked = false, stopControl, fullAccess, onFullAccessChange, onSend, onSteer, onDeferred, onBusyChange, t, renew,workflowTransfer,workflowDestination,onWorkflowImported}: {
   projectId: string; profileId: string; threadId: string | null; disabled: boolean;
   sendDisabled?: boolean; sendBlocked?: boolean; stopControl?: ReactNode;
   onSteer?: (revision: number) => Promise<void>;
@@ -47,6 +48,7 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, s
   fullAccess: boolean; onFullAccessChange: (enabled: boolean) => void;
   onSend: (prompt: string, options: StudioSubmissionOptions) => Promise<boolean>;
   onBusyChange: (busy: boolean) => void; t: (message: string) => string; renew?: () => void;
+  workflowTransfer:WorkflowTransfer|null;workflowDestination:string;onWorkflowImported:(value:WorkflowTransfer)=>void;
 }) {
   const target: StudioDraftTarget = useMemo(() => ({projectId, profileId, threadId}), [profileId, projectId, threadId]);
   const [prompt, setPrompt] = useState("");
@@ -68,6 +70,7 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, s
   const [error, setError] = useState("");
   const [dragging, setDragging] = useState(false);
   const [deferredNotice, setDeferredNotice] = useState("");
+  const [workflowNotice,setWorkflowNotice]=useState("");
   const revision = useRef(0);
   const savedPrompt = useRef("");
   const writeQueue = useRef(Promise.resolve());
@@ -140,6 +143,24 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, s
     }, 350);
     return () => { active = false; clearTimeout(timer); };
   }, [loaded, prompt, target, tooLong, busy]);
+
+  const canImport=canImportWorkflow(workflowTransfer,projectId,threadId,prompt,savedPrompt.current,files.length,skills.length,
+    locked||sendDisabled||sendBlocked||fullAccess||reviewChanges||skillsLoading||modelLoading);
+  async function importWorkflow(){
+    if(!workflowTransfer||!canImport||submitting.current)return;
+    const transfer=workflowTransfer;
+    submitting.current=true;setBusy(true);setError("");setWorkflowNotice("");
+    try{
+      await writeQueue.current;
+      if(savedPrompt.current!=="")throw Error("draft-conflict");
+      const next=await invoke<number>("stage_studio_workflow_draft",{target,source:transfer.source,revision:revision.current,prompt:transfer.prompt});
+      if(next!==revision.current+1)throw Error("draft-conflict");
+      revision.current=next;savedPrompt.current=transfer.prompt;setPrompt(transfer.prompt);
+      onWorkflowImported(transfer);setWorkflowNotice("دستور در پیش‌نویس ذخیره شد؛ برای اجرا آن را بررسی و ارسال کنید.");
+    }catch{
+      setError("انتقال دستور انجام نشد؛ نسخه‌ها، پیش‌نیازها و خالی بودن پیش‌نویس را بررسی کنید.");
+    }finally{submitting.current=false;setBusy(false);}
+  }
 
   async function changeFiles(operation: () => Promise<StudioDraft | null>) {
     if (locked) return;
@@ -280,6 +301,13 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, s
     }}
     onDrop={drop} onPaste={paste}>
     {renew && <button type="button" disabled={locked} onClick={renew}>{t("تمدید ورود Studio")}</button>}
+    {workflowTransfer&&<div className="studio-workflow-transfer">
+      <strong>{t("انتقال دستور به پیش‌نویس")}</strong>
+      <small>{t("حساب مقصد:")} <bdi>{workflowDestination}</bdi> · <bdi>{workflowTransfer.source.taskId}</bdi></small>
+      <p className="hint">{t("فقط گفت‌وگوی جدید با پیش‌نویس کاملاً خالی، بدون پیوست، مهارت یا دسترسی کامل. انتقال به معنی اجرا نیست.")}</p>
+      <button type="button" disabled={!canImport} onClick={()=>void importWorkflow()}>{t("انتقال و ذخیرهٔ دستور")}</button>
+    </div>}
+    {workflowNotice&&<p className="hint" role="status">{t(workflowNotice)}</p>}
     <label className="sr-only" htmlFor="studio-prompt">{t("پیام شما")}</label>
     <textarea id="studio-prompt" rows={2} dir="auto" value={prompt} maxLength={MAX_PROMPT_CODE_UNITS}
       aria-describedby="studio-compose-help studio-compose-keys studio-prompt-footprint"

@@ -5,6 +5,7 @@ import {StudioWorkflowHandoffs} from "./StudioWorkflowHandoffs";
 import {StudioWorkflowArchive} from "./StudioWorkflowArchive";
 import {StudioMemoryContext} from "./StudioMemoryContext";
 import type {MemorySelection} from "./studio-memory-context";
+import {makeWorkflowTransfer,type WorkflowTransfer} from "./studio-workflow-transfer";
 import {summarizeHandoffs,planNextTasks,prepareScheduledPacket,type HandoffStatus,type WorkflowHandoff} from "./studio-handoff";
 import {measurePrompt,MAX_PROMPT_BYTES,MAX_PROMPT_CODE_UNITS,type PreparedPacket} from "./studio-context";
 import {analyzeWorkflow,createTask,removeTask,setDependency,starterWorkflow,
@@ -37,8 +38,9 @@ const problems:Record<GraphProblem,string> = {
 const handoffLabels:Record<HandoffStatus,string>={
   reported:"گزارش دریافت شده",ready:"آمادهٔ ثبت گزارش",waiting:"منتظر گزارش پیش‌نیاز",incomplete:"مشخصات ناقص",
 };
-export function StudioWorkflowStudio({projectId,projectName,onDismiss,t}:{
+export function StudioWorkflowStudio({projectId,projectName,onDismiss,t,transferPending,onTransfer}:{
   projectId:string;projectName:string;onDismiss:()=>void;t:(value:string)=>string;
+  transferPending:boolean;onTransfer:(value:WorkflowTransfer)=>void;
 }) {
   const [tasks,setTasks]=useState<WorkflowTask[]>([]);
   const [revision,setRevision]=useState<number|null>(null);
@@ -55,7 +57,7 @@ export function StudioWorkflowStudio({projectId,projectName,onDismiss,t}:{
   const [snapshot,setSnapshot]=useState<{key:string;rows:WorkflowHandoff[]}|null>(null);
   const [reportError,setReportError]=useState<string|null>(null);
   const [schedulerPaused,setSchedulerPaused]=useState(false);
-  const [prepared,setPrepared]=useState<{key:string;taskId:string;generation:number;packet:PreparedPacket|null}|null>(null);
+  const [prepared,setPrepared]=useState<{key:string;taskId:string;generation:number;packet:PreparedPacket|null;memoryRevision:number|null}|null>(null);
   const preparationGeneration=useRef(0);
   const [packetMode,setPacketMode]=useState<"standard"|"compact"|"deduplicated">("standard");
   const reportKey=!dirty&&!conflict&&revision!==null&&revision>0?JSON.stringify([projectId,revision]):null;
@@ -124,6 +126,12 @@ export function StudioWorkflowStudio({projectId,projectName,onDismiss,t}:{
     && !schedulerPaused&&schedule?.candidates.some(candidate=>candidate.id===prepared.taskId)?prepared:null;
   const preparedText=currentPrepared?.packet?.[packetMode]??null;
   const preparedSize=preparedText?measurePrompt(preparedText):null;
+  function transferPrepared(){
+    if(locked||dirty||conflict||transferPending||!currentPrepared||!preparedText||revision===null)return;
+    const transfer=makeWorkflowTransfer({projectId,planRevision:revision,taskId:currentPrepared.taskId,
+      memoryRevision:currentPrepared.memoryRevision},preparedText,projectName);
+    if(transfer)onTransfer(transfer);
+  }
   function selectTask(id:string) {
     if(handoffPending.current)return;
     setPrepared(null);setSelectedId(id);setProblem(null);
@@ -133,14 +141,14 @@ export function StudioWorkflowStudio({projectId,projectName,onDismiss,t}:{
     const brief=buildTaskBrief(tasks,id);
     const packet=brief?prepareScheduledPacket(projectId,revision,tasks,reports,id,brief):null;
     selectTask(id);
-    setPacketMode("standard");setPrepared({key:reportKey,taskId:id,generation:++preparationGeneration.current,packet});
+    setPacketMode("standard");setPrepared({key:reportKey,taskId:id,generation:++preparationGeneration.current,packet,memoryRevision:null});
   }
   function applyMemory(selection:MemorySelection|null){
     if(!currentPrepared||!reportKey||revision===null||!reports||!selected||handoffPending.current)return;
     const generation=currentPrepared.generation;
     const brief=buildTaskBrief(tasks,selected.id);
     const packet=brief?prepareScheduledPacket(projectId,revision,tasks,reports,selected.id,brief,selection??undefined):null;
-    setPacketMode("standard");setPrepared(previous=>previous?.generation===generation?{...previous,packet}:previous);
+    setPacketMode("standard");setPrepared(previous=>previous?.generation===generation?{...previous,packet,memoryRevision:selection?.memoryRevision??null}:previous);
   }
   const brief=analysis.ok && selected ? buildTaskBrief(tasks,selected.id) : null;
   const title=(task:WorkflowTask)=>task.title.trim()||t(labels[task.role]);
@@ -274,7 +282,9 @@ export function StudioWorkflowStudio({projectId,projectName,onDismiss,t}:{
             <span><bdi>{preparedSize.codeUnits.toLocaleString()} / {MAX_PROMPT_CODE_UNITS.toLocaleString()}</bdi> {t("واحد UTF-16")}</span>
           </div>
           <textarea readOnly dir="ltr" rows={10} value={preparedText} aria-label={t("دستور آمادهٔ بررسی")}
-            onFocus={event=>event.currentTarget.select()}/></>
+            onFocus={event=>event.currentTarget.select()}/>
+          <button type="button" disabled={locked||transferPending} onClick={transferPrepared}>{t("آمادهٔ انتقال به گفت‌وگوی جدید")}</button>
+          {transferPending&&<p className="hint">{t("ابتدا دستور قبلی را منتقل یا لغو کنید.")}</p>}</>
           :<p className="usage-error" role="alert">{t("بستهٔ وظیفه نامعتبر یا بزرگ‌تر از ظرفیت پیام است؛ گزارش‌ها را بررسی کنید.")}</p>}
       </div>}
     </section>

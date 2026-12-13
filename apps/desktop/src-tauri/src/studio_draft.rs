@@ -76,6 +76,18 @@ pub(super) async fn save_studio_draft(
     .map_err(|_| "draft-storage")?
 }
 
+#[tauri::command]
+pub(super) async fn stage_studio_workflow_draft(handle:tauri::AppHandle,target:DraftTarget,
+    source:workspace_core::WorkflowDraftSource,revision:u32,prompt:String)->Result<u32,&'static str>{
+    tauri::async_runtime::spawn_blocking(move||{
+        if target.thread_id.is_some(){return Err("draft-conflict");}
+        let app=handle.state::<App>();
+        let (profile,scope,catalog)=target.resolve(&app)?;
+        ensure_unchanged(&app,&target.project_id,&profile,&scope)?;
+        catalog.stage_workflow_draft(&scope,&source,revision,&prompt).map_err(project_error)
+    }).await.map_err(|_|"draft-storage")?
+}
+
 // Queue references are local metadata only. They are never execution grants.
 #[tauri::command]
 pub(super) async fn defer_studio_draft(

@@ -759,3 +759,6 @@ footer > span:last-child { margin-inline-start: auto; }
 .studio-memory-context-fields label>span { display:flex;align-items:center;gap:7px;flex-wrap:wrap; }
 .studio-memory-context-fields input { width:auto;min-height:0; }
 .studio-memory-context-fields pre { margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:12px; }
+
+.studio-workflow-transfer { display:grid;gap:6px;border:1px solid var(--line);border-inline-start:3px solid var(--accent);border-radius:9px;padding:9px;margin-block:8px;overflow-wrap:anywhere; }
+.studio-workflow-transfer button { justify-self:start; }
