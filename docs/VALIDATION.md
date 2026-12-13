@@ -1,5 +1,14 @@
 # Validation record
 
+## V2 Windows GNU core tests — 2026-12-12
+
+Recorded on `feat/v2-codex-runtime`, code commit `8ac9240` (`test(runtime): fix scoped history reply id`). To get executable Windows coverage without Visual Studio C++ Build Tools, Rust 1.100.1 GNU and a portable GCC/MinGW x64 SEH/MSVCRT toolchain were placed under ignored `target/`; no system PATH or account data changed.
+
+- `cargo test -p account-core -p codex-auth -p codex-runtime -p profile-vault -p vscode-ipc -p workspace-core --target x86_64-pc-windows-gnu --locked --offline` passed: 132 tests passed, 9 ignored because they require an installed Codex executable or a specific sandbox. This ran on Windows and included the Windows DPAPI vault tests. Test temp files were placed outside the repository so Git discovery did not contaminate the synthetic project tests.
+- The run exposed a stale fake response ID in the direct `verify_current_account_thread` test. The helper sends request ID 1; the fixture now replies to ID 1 and asserts the correlation. No production behavior changed.
+- `cargo fmt --all -- --check` and `git diff --check` passed.
+- This uses the GNU target only. The MSVC linker/Windows SDK are still absent and C: has no free space. It does not validate Tauri desktop compilation, Windows 10/11 install/upgrade/uninstall, NSIS/standalone/VSIX packaging, real Codex account acceptance, signing, or performance. Those release gates remain open.
+
 ## V2 conversation keyboard switching — 2026-12-12
 
 Recorded on `feat/v2-codex-runtime`, code commit `f787b64` (`feat(studio): add conversation keyboard switching`). Conversation tabs now support `Ctrl+PageUp` and `Ctrl+PageDown`, with a visible hint and tab focus movement. The shortcuts do not fire while typing in form fields or during configuration/account work, and they skip native Codex tabs while a Studio turn is active.
