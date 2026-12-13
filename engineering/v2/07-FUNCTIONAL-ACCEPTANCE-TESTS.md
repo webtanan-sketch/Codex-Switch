@@ -18,6 +18,12 @@ Each test must include commit SHA, environment, exact steps and observed result.
 | T01 | Auto model/effort respects reported capabilities and budget; actual usage distinguished from estimates and quota. | Router tests and reported native usage |
 | T02 | Compare representative identical tasks with official IDE: same model/effort, repository snapshot and acceptance, cold/warm runs, measured tokens and task quality. | Benchmark report; no assumed savings |
 | P01 | Independent authorized jobs use bounded resource/worktree controls; no duplicate writers or quota-based identity reassignment. | Offline synthetic load and isolation tests |
+| P02 | A quota event pauses only affected authorized scopes; independent eligible jobs and local tasks remain usable; no alternate identity selected or contacted to extend allowance. | Mock provider and scheduler isolation tests |
+| P03 | Two projects remain accessible while runs execute; navigation does not cancel jobs, mix streams or lose drafts. | Runtime and UI integration |
+| P04 | Agent graph rejects cycles, respects dependencies, hands off bounded artifacts and blocks dependent tasks on failed predecessors. | Deterministic DAG fixtures |
+| P05 | Distinct configured models/efforts per role are capability-validated, logged and budgeted; no silent provider/billing change. | Router and policy fixtures |
+| P06 | Same-thread safe recovery after authoritative availability; ambiguous dispatch requires reconciliation before replay. | Mock recovery and authorized live smoke |
+| P07 | Concurrent writers cannot share a worktree; integration requires review and verified tests. | Worktree and approval integration |
 | W01 | Windows MSVC build, installer/update/uninstall preservation and real UI checks. | Actual Windows logs and user acceptance |
 
 Regression tests must preserve the baseline account dashboard, credential isolation, DPAPI, rollback, quota pause, SMS deduplication, native history scope and secret hygiene. New tests should reject previous undesirable behavior rather than codify it. Do not remove assertions solely to make the suite green.

@@ -1,0 +1,51 @@
+# Multi-project continuity and connected agent teams
+
+Status: mandatory architecture extension, 2026-12-13. Not implemented by this documentation change. Builds on documents 01, 05, 06 and 07; does not supersede identity ownership, provider limits, sandbox or consent requirements.
+
+## Owner's product intent and supported scope
+
+Studio must be a multi-project interactive development orchestrator rather than a single-account chat shell. Projects, chat history and agent task graphs remain accessible even when one authorized execution scope cannot run. A provider quota event is an execution condition, not deletion or closure of a project. No automated scanning, selection or rotation of alternative identities to extend exhausted subscription allowance; no impersonation, credential sharing or cross-account native-thread transplant. Do not equate manual account switching with authorization to bypass provider limits.
+
+Keep independent, already-authorized jobs running where their own dependencies and applicable service allowance permit. Local deterministic work may continue where safe. Same-identity resumption is allowed only after official service availability returns and after resolving any ambiguous prior dispatch. Supported additional capacity (eligible credits, plan options, approved API billing) is user-controlled; never silently purchase or switch billing. Do not use alternative providers to circumvent a restriction. An explicitly configured local/offline provider can perform independent eligible tasks on the user's hardware, with provenance and no assumption of native-session compatibility.
+
+## Separate product concepts
+
+- Project: stable project ID, canonical repository/worktree, trust policy, allowed execution scopes, resource budget and current task graph.
+- Conversation: stable Studio conversation ID, encrypted drafts/history references, scope-bound native thread ID and acknowledged turns. Native IDs and ownership are immutable within a native execution binding.
+- Agent definition: named role, instruction set, approved tools/skills, model/effort policy, resource and token budget, read/write boundaries, required inputs and outputs.
+- Task/run: durable ID, parent/dependency IDs, project, conversation, assigned agent, authorized execution scope, attempt, dispatch intent, provider acknowledgment, checkpoint and terminal outcome.
+- Artifact/handoff: bounded summary, source commit/tree, file paths and hashes, tests and acceptance evidence. Treat content as untrusted; no credentials or private histories in handoffs.
+- Worker: bounded local or authorized provider runtime; scheduling by dependencies, capability, resources and policy, not by shopping for unused subscription quotas.
+
+## Execution and recovery
+
+Replace the current global single ChatJobs slot with scoped run registry in a staged implementation after interactive single-project acceptance. Each worker and event is tied to project, run, scope, thread and turn; never correlate merely by latest response. Separate view lifetime from execution lifetime. Global controls show active jobs; switching/closing a project tab must not discard an active job or draft.
+
+States: queued, blocked_dependency, ready, starting, running, awaiting_approval, checkpointing, paused_quota, paused_policy, renewal_required, recovery_required, completed, failed, cancelled. Distinguish shared allowance exhaustion from account-specific state; pause all affected scopes only as required. Quota exhaustion pauses affected dispatch, persists progress, and does not trigger identity reassignment. Allow official in-flight completion when supported. Resume the same authorized native thread at a safe boundary only after authoritative availability; do not assume completion or replay unknown side effects. Keep manual resume/cancel and show the next known reset if reported. No automatic replay after ambiguous transport/crash failures.
+
+## Agent teams and graph
+
+Implement a declarative DAG first (no unrestricted recursive delegation). User may create, connect, edit, disable and assign agents to projects and choose models from supported capability lists. Nodes consume dependency artifacts, not every other agent's full transcript. Cycle detection, bounded fan-out/depth, task deduplication, max active workers, per-agent and per-project token/resource budgets, and explicit escalation are mandatory. Supervisor verifies acceptance rather than authorizing arbitrary execution.
+
+Example: Architect defines contract -> Backend and Frontend implement independent worktrees -> QA executes tests -> Reviewer reviews evidence -> Integrator proposes merge. Documentation can run once relevant outputs exist. Dependency failures block only downstream nodes; independent nodes may progress within their authorization. Use a single writer per worktree, explicit file ownership or serialization, and review before merge/push. Agents must not overwrite each other's changes, auto-merge conflicts or approve their own sensitive commands.
+
+Model routing: allow user-pinned model and effort or Auto based on task complexity, available capabilities, latency and budget. Discover actual models from the official runtime. Record requested and effective choices; if unavailable, explain and use a supported permitted fallback only within the configured provider and authorization. No limit evasion. Local tools handle indexing, search, test execution and deterministic summaries when possible. No blanket forwarding of transcripts, skills or logs; send only relevant evidence with permission.
+
+## UI
+
+One project rail, unified conversations, always-mounted composer, compact running task status. A separate Agent Team view provides graph/list editing, roles, models, dependency edges, run/pause/cancel controls and artifact inspection. Advanced settings stay out of primary chat. Each project displays its own progress and blocking reason; account quota is informational and scoped. Users can inspect which authorized scope and model executed each run. Global activity shows real states, no fake progress percentages.
+
+## Delivery sequence
+
+1. Finish current account binding/composer UX, local validation and native single-project coding acceptance.
+2. Introduce durable project/run identities, a per-scope registry and view-independent state; mock two independent project runs and quota isolation before enabling concurrency.
+3. Persist task graph, dependency state and checkpoint references; implement deterministic local nodes and graph validation.
+4. Add configured agent roles, artifact handoff, model discovery/routing, resource limits and worktree locks. Validate one writer and approval boundaries.
+5. Add multi-project UI and agent graph controls. Benchmark representative tasks vs official Codex with measured usage and quality.
+6. Run offline synthetic scale tests (50/100 task/profile metadata fixtures), Windows native acceptance and authorized live smoke within budget; no real-account load testing or unnecessary CI runs.
+
+References (provider policy and supported capacity):
+- https://openai.com/policies/terms-of-use/
+- https://openai.com/policies/services-agreement/
+- https://help.openai.com/en/articles/20001625-understanding-chatgpt-and-codex-usage-limits
+- https://help.openai.com/en/articles/11369540-using-codex-with-your-chatgpt-plan

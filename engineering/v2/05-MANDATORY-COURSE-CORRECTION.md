@@ -26,3 +26,7 @@ Owner-authorized engineering baseline — 2026-12-13. Reviewed main at f7baa3175
 Make small, reviewable commits against current main with no force push. Update tasks/validation evidence per increment. Run meaningful local tests; record exact commands, outputs and blockers. Do not label unrun tests as passed. If native Windows tooling is unavailable, state that explicitly and keep acceptance open. Avoid unnecessary GitHub Actions; docs-only commits use skip ci. Do not create releases, change visibility, publish credentials or expose private diagnostics. No unrelated features until chat and single-user coding workflow satisfy the acceptance contract.
 
 Do not mistake UI fixtures for functional completion. The next agent must reconcile this document with HEAD, list outstanding requirements, and continue the earliest unfinished step.
+
+## Multi-project and agent-team extension
+
+Read `08-MULTI-PROJECT-AGENT-ORCHESTRATION.md` for the required run registry, independent project continuity, durable task graph, role-specific models, artifact handoffs and quota-scoped pause/recovery. Maintain the blocking delivery order: single-project coding acceptance precedes parallel dispatch. No automatic quota-based identity rotation.
