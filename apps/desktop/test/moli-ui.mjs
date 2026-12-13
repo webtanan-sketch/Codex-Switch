@@ -224,7 +224,7 @@ try {
   // Reopen the project before login: authorization persists the binding, but
   // never skips login or selects another identity.
   await click('Close active project', "document.querySelector('.studio-project-actions')");
-  await evaluate("(()=>{const list=document.querySelector('.studio-project-recents');list.open=true;list.querySelector('.studio-project-list li:last-child button').click();})()");
+  await evaluate("(()=>{const list=document.querySelector('.studio-project-recents');list.open=true;[...list.querySelectorAll('.studio-project-list button')].find(button=>button.textContent.includes('پروژهٔ فارسی')).click();})()");
   await waitFor(`${studioScope}.querySelector('select')?.value==='b' && ${studioScope}.textContent.includes('Sign in once')`);
   assert.equal(await evaluate("window.testCalls.filter(call=>call.command==='authorize_studio_scope').length"),1);
   await click('Sign in with Codex', studioScope);
@@ -364,6 +364,12 @@ try {
   console.log('PASS: picker, clipboard, file drop, preview, removal, draft restoration and explicit attachment consent');
   await evaluate("window.streamStudioChat('پاسخ Codex <b>safe</b>')");
   await waitFor("document.querySelector('.studio-chat .studio-chat-transcript')?.textContent.includes('پاسخ Codex <b>safe</b>')");
+  await waitFor("document.querySelector('#studio-prompt')?.disabled===false");
+  assert.equal(await evaluate("document.querySelector('.studio-composer button[type=submit]').disabled"),true);
+  const nextDraft = 'Prepare follow-up while the response runs';
+  await evaluate(`(()=>{const input=document.querySelector('#studio-prompt');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,${JSON.stringify(nextDraft)});input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+  await waitFor(`window.testCalls.some(call=>call.command==='save_studio_draft' && call.args.prompt===${JSON.stringify(nextDraft)})`);
+  assert.equal(await evaluate("window.testCalls.filter(call=>call.command==='start_studio_chat').length"),1);
   await evaluate("window.streamStudioMcp('failed',true)");
   await waitFor("document.querySelector('.studio-mcp-startup')?.textContent.includes('MCP sign-in required')");
   await evaluate("window.streamStudioCommand('inProgress','live <b>safe</b>')");
@@ -403,7 +409,8 @@ try {
     await click('Return to running conversation', studioScope);
   }
   await waitFor("Array.from(document.querySelectorAll('.studio-chat button')).some(button=>button.textContent.includes('Stop response'))");
-  console.log('PASS: switch to saved chat and return while a response keeps running');
+  await waitFor(`document.querySelector('#studio-prompt')?.value===${JSON.stringify(nextDraft)}`);
+  console.log('PASS: switch to saved chat and return while a response keeps running; next draft retained');
   await click('Stop response', "document.querySelector('.studio-chat')");
   await waitFor("document.querySelector('.studio-chat')?.textContent.includes('Stopping Codex')");
   await evaluate("window.streamStudioChat('پاسخ متوقف شد', 'interrupted')");

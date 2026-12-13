@@ -201,6 +201,8 @@ export const english: Record<string,string> = {
   "نشست‌های Codex": "Codex sessions",
   "حساب Studio": "Studio account",
   "انتخاب حساب": "Select an account",
+  "دستور یا پیام خود را بنویسید…": "Write your instruction or message…",
+  "در زمان اجرا می‌توانید پیش‌نویس بعدی را آماده کنید؛ ارسال پس از پایان پاسخ فعال می‌شود.": "Prepare the next draft while Codex runs; sending becomes available when the response ends.",
   "ابتدا یک حساب فعال در بخش حساب‌ها اضافه کنید.": "Add an enabled account on the Accounts page first.",
   "برای دیدن نشست‌ها، این حساب را برای پروژه تأیید کنید.": "Authorize this account for the project to see its sessions.",
   "برای استفاده از این حساب در Studio، یک‌بار در پنجرهٔ رسمی Codex وارد شوید.": "Sign in once through the official Codex window to use this account in Studio.",

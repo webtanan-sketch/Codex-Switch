@@ -1,4 +1,4 @@
-import {useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type FormEvent} from "react";
+import {useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type FormEvent, type ReactNode} from "react";
 import {invoke} from "@tauri-apps/api/core";
 import type {StudioDraft, StudioDraftAttachment, StudioDraftTarget, StudioSkill, StudioSubmissionOptions} from "@codex-manager/shared-types";
 import {StudioSkillPicker} from "./StudioSkillPicker";
@@ -36,8 +36,9 @@ function readFile(file: File): Promise<{name: string; data: string}> {
   });
 }
 
-export function StudioDraftComposer({projectId, profileId, threadId, disabled, onSend, onBusyChange, t, renew}: {
+export function StudioDraftComposer({projectId, profileId, threadId, disabled, sendDisabled = false, stopControl, onSend, onBusyChange, t, renew}: {
   projectId: string; profileId: string; threadId: string | null; disabled: boolean;
+  sendDisabled?: boolean; stopControl?: ReactNode;
   onSend: (prompt: string, options: StudioSubmissionOptions) => Promise<void>;
   onBusyChange: (busy: boolean) => void; t: (message: string) => string; renew?: () => void;
 }) {
@@ -153,7 +154,7 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, o
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (locked || skillsLoading || tooLong || badBudget || shareBlocked || (!prompt.trim() && !files.length)) return;
+    if (sendDisabled || locked || skillsLoading || tooLong || badBudget || shareBlocked || (!prompt.trim() && !files.length)) return;
     setBusy(true);
     setError("");
     try {
@@ -181,6 +182,14 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, o
     {renew && <button type="button" disabled={locked} onClick={renew}>{t("تمدید ورود Studio")}</button>}
     <label htmlFor="studio-prompt">{t("پیام شما")}</label>
     <textarea id="studio-prompt" rows={3} dir="auto" value={prompt} maxLength={8192}
+      placeholder={t("دستور یا پیام خود را بنویسید…")}
+      onKeyDown={event => {
+        if (event.key !== "Enter" || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey
+          || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+        event.preventDefault();
+        if (!sendDisabled && !locked && !skillsLoading && !tooLong && !badBudget && !shareBlocked
+          && (prompt.trim() || files.length)) event.currentTarget.form?.requestSubmit();
+      }}
       disabled={!loaded || disabled || busy} onChange={event => setPrompt(event.target.value)}
       onBlur={() => {
         if (loaded && !tooLong) {
@@ -207,7 +216,7 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, o
     </label>}
     <details className="studio-composer-options">
       <summary>{t("گزینه‌های پیام")}</summary>
-      <StudioSkillPicker projectId={projectId} profileId={profileId} disabled={locked} selected={skills}
+      <StudioSkillPicker projectId={projectId} profileId={profileId} disabled={locked || sendDisabled} selected={skills}
         onChange={selection => {setSkills(selection); setShareExternalSkills(false);}} onLoading={setSkillsLoading} t={t}/>
       {hasExternalSkills && <label className="studio-attachment-consent">
         <input type="checkbox" checked={shareExternalSkills} disabled={locked || skillsLoading}
@@ -233,9 +242,13 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, o
     </details>
     {(error || tooLong || badBudget) && <p className="usage-error" role="status">{
       t(tooLong ? "یک پیام کوتاه‌تر وارد کنید." : badBudget ? "سقف توکن باید یک عدد صحیح مثبت باشد." : error)}</p>}
-    <button className="primary" type="submit"
-      disabled={locked || skillsLoading || tooLong || badBudget || shareBlocked || (!prompt.trim() && !files.length)}>
-      {threadId ? t("ارسال پیام در همین نشست") : t("شروع گفت‌وگوی تازه")}
-    </button>
+    {sendDisabled && <p className="hint" role="status">{t("در زمان اجرا می‌توانید پیش‌نویس بعدی را آماده کنید؛ ارسال پس از پایان پاسخ فعال می‌شود.")}</p>}
+    <div className="studio-composer-actions">
+      {stopControl}
+      <button className="primary" type="submit"
+        disabled={sendDisabled || locked || skillsLoading || tooLong || badBudget || shareBlocked || (!prompt.trim() && !files.length)}>
+        {threadId ? t("ارسال پیام در همین نشست") : t("شروع گفت‌وگوی تازه")}
+      </button>
+    </div>
   </form>;
 }

@@ -314,7 +314,8 @@ footer > span:last-child { margin-inline-start: auto; }
 .studio-chat > h3 { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .studio-chat form { display: grid; gap: 8px; justify-items: stretch; }
 .studio-composer > button[type="button"] { justify-self: start; }
-.studio-composer > button[type="submit"] { justify-self: end; min-width: 128px; }
+.studio-composer-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.studio-composer-actions > button[type="submit"] { min-width: 128px; }
 .studio-composer-options { width: 100%; padding-block: 6px; border-block: 1px solid var(--line); }
 .studio-composer-options > summary { cursor: pointer; color: var(--muted); font-size: 12px; }
 .studio-composer-options[open] > summary { margin-block-end: 10px; color: #eef4f3; }

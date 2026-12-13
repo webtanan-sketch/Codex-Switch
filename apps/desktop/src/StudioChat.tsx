@@ -74,6 +74,7 @@ export function StudioChat({projectId, profileId, selectedThread, disabled, onBu
   const [historyBusy, setHistoryBusy] = useState(false);
   const [pageCursor, setPageCursor] = useState<string | null>(null);
   const [acceptedThread, setAcceptedThread] = useState<string>();
+  const [acknowledgedTurn, setAcknowledgedTurn] = useState("");
   const cursor = useRef<StudioChatSnapshot | undefined>(undefined);
   const stopButton = useRef<HTMLButtonElement>(null);
   const running = snapshot?.state === "starting" || snapshot?.state === "running" || snapshot?.state === "stopping";
@@ -99,7 +100,10 @@ export function StudioChat({projectId, profileId, selectedThread, disabled, onBu
   function apply(value: StudioChatSnapshot) {
     if (cursor.current?.id === value.id && cursor.current.revision >= value.revision) return;
     cursor.current = value;
-    if (value.turnId && value.threadId) setAcceptedThread(value.threadId);
+    if (value.turnId && value.threadId) {
+      setAcceptedThread(value.threadId);
+      setAcknowledgedTurn(value.turnId);
+    }
     setSnapshot(value);
   }
 
@@ -264,10 +268,13 @@ export function StudioChat({projectId, profileId, selectedThread, disabled, onBu
         <button className="primary" type="button" disabled={busy} onClick={() => void decide(true)}>{t("تأیید همین تغییرات")}</button>
       </div>
     </section>}
-    {running ? <button ref={stopButton} type="button" disabled={busy || snapshot.state === "stopping"} onClick={() => void stop()}>
-      {t("توقف پاسخ")}
-    </button> : !initializing && <StudioDraftComposer key={threadId ?? "new"}
-      projectId={projectId} profileId={profileId} threadId={threadId} disabled={disabled || busy || historyBusy}
-      onBusyChange={setComposerBusy} onSend={send} renew={snapshot?.state === "sign-in-required" ? onRenew : undefined} t={t}/>}
+    <StudioDraftComposer key={JSON.stringify([threadId, acknowledgedTurn])}
+      projectId={projectId} profileId={profileId} threadId={threadId}
+      disabled={disabled || busy || historyBusy || initializing || Boolean(running && !snapshot?.turnId)}
+      sendDisabled={Boolean(running)}
+      stopControl={running ? <button ref={stopButton} type="button" disabled={busy || snapshot.state === "stopping"} onClick={() => void stop()}>
+        {t("توقف پاسخ")}
+      </button> : undefined}
+      onBusyChange={setComposerBusy} onSend={send} renew={snapshot?.state === "sign-in-required" ? onRenew : undefined} t={t}/>
   </section>;
 }

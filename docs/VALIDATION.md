@@ -1,5 +1,11 @@
 # Validation record
 
+## V2 course correction — composer continuity increment (2026-12-13)
+
+Keep the composer visible during a running turn. Once the native turn is acknowledged and the submitted draft is consumed, reload the correct thread's draft; text and supported attachments can be prepared while sending stays explicitly disabled. Stop remains beside Send. Enter submits only when safe; Shift+Enter and IME composition retain normal input behavior. No queue or steering request is dispatched yet. Do not mark U02 complete.
+
+Added a synthetic UI assertion for drafting while running, blocked duplicate dispatch, and draft restoration on switching away/back. Corrected the project-reopen fixture to locate the project by name rather than stale list order. Native application and Moli tests remain unexecuted in the remote editing environment. A separate in-memory SQLite smoke test of the v7 migration and consent-gated upsert passed with synthetic project/profile rows; it does not establish Rust/Tauri integration or Windows acceptance.
+
 ## V2 course correction — project binding increment (2026-12-13)
 
 Implementation: schema v7 introduces a non-secret per-project default linked to an authorized runtime scope. Migration restores only a single previously authorized scope; ambiguous projects still need a one-time choice. Explicit account selection/authorization records the default; reopening reads it without a quota check or identity substitution. Existing thread ownership and official login checks are unchanged.
