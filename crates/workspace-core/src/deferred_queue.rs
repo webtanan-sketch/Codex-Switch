@@ -1,7 +1,7 @@
-//! Durable, bounded references to deferred text drafts. This module has no
-//! dispatch operation. It never grants access, starts a turn, or clears a
-//! draft. A future executor must revalidate all policy and atomically record
-//! a turn intent before dispatch; an unchanged revision is not permission.
+//! Durable, bounded references to deferred text drafts. This module can
+//! atomically consume an explicitly chosen reference and record a turn
+//! intent. It never launches a process or grants access. The caller must
+//! validate identity, policy, budget and admission before claiming a row.
 use super::{Catalog, RuntimeScope, WorkspaceError};
 use rusqlite::{params, OptionalExtension, TransactionBehavior};
 use serde::Serialize;
@@ -61,7 +61,7 @@ RETURNING id"#,
         WHERE a.scope_id = q.scope_id AND a.slot = q.slot)
     THEN 1 ELSE 0 END,
   EXISTS(SELECT 1 FROM turn_intents t
-    WHERE t.scope_id = q.scope_id AND t.finished_status IS NULL),
+    WHERE t.scope_id = q.scope_id AND (t.finished_status IS NULL OR t.finished_status='review-required')),
   EXISTS(SELECT 1 FROM studio_steer_intents s
     JOIN turn_intents t ON t.id = s.turn_intent_id
     WHERE t.scope_id = q.scope_id AND t.native_thread_id = q.slot
@@ -82,6 +82,40 @@ WHERE q.scope_id = ?1 ORDER BY q.id"#,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Atomically consume exactly one queued revision and record the intent
+    /// before any native dispatch. No automatic retries. If the process
+    /// crashes after commit, normal turn recovery owns reconciliation.
+    pub fn claim_deferred_draft(
+        &self, scope: &RuntimeScope, id: i64, slot: &str, revision: u32,
+    ) -> Result<Option<i64>, WorkspaceError> {
+        let mut connection = self.connect()?;
+        let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let removed = tx.execute(
+            "DELETE FROM studio_deferred_drafts
+             WHERE id=?1 AND scope_id=?2 AND slot=?3 AND draft_revision=?4
+               AND EXISTS(SELECT 1 FROM studio_drafts d
+                   WHERE d.scope_id=?2 AND d.slot=?3 AND d.revision=?4 AND d.prompt IS NOT NULL)
+               AND NOT EXISTS(SELECT 1 FROM studio_draft_attachments a
+                   WHERE a.scope_id=?2 AND a.slot=?3)
+               AND (?3='' OR EXISTS(SELECT 1 FROM turn_intents t
+                   WHERE t.scope_id=?2 AND t.native_thread_id=?3))
+               AND NOT EXISTS(SELECT 1 FROM turn_intents t WHERE t.scope_id=?2
+                   AND (t.finished_status IS NULL OR t.finished_status='review-required'))
+               AND NOT EXISTS(SELECT 1 FROM studio_steer_intents s
+                   JOIN turn_intents t ON t.id=s.turn_intent_id
+                   WHERE t.scope_id=?2 AND t.native_thread_id=?3
+                     AND s.status IN ('pending','unknown'))",
+            params![id,scope.id,slot,revision],
+        )?;
+        if removed != 1 { return Ok(None); }
+        let intent = tx.query_row(
+            "INSERT INTO turn_intents(scope_id) VALUES (?1) RETURNING id",
+            [&scope.id], |row| row.get::<_, i64>(0),
+        )?;
+        tx.commit()?;
+        Ok(Some(intent))
     }
 
     /// Cancel only the queue reference. The encrypted draft is untouched.
@@ -164,6 +198,43 @@ mod tests {
         catalog.finish_turn_intent(run,"completed").unwrap();
         let item = catalog.deferred_drafts(&a).unwrap().pop().unwrap();
         assert!(!item.scope_has_unfinished_turn && item.thread_has_unresolved_steering);
+    }
+
+    #[test]
+    fn explicit_claim_is_atomic_and_survives_reopen_without_replay() {
+        let (temp,catalog,a,b)=fixture();
+        put(&catalog,&a,"",1);
+        let id:i64=catalog.defer_text_draft(&a,"",1).unwrap().unwrap().parse().unwrap();
+        assert_eq!(catalog.claim_deferred_draft(&b,id,"",1).unwrap(),None);
+        assert_eq!(catalog.claim_deferred_draft(&a,id,"",2).unwrap(),None);
+        let intent=catalog.claim_deferred_draft(&a,id,"",1).unwrap().unwrap();
+        let reopened=Catalog::new(temp.path());
+        assert!(reopened.deferred_drafts(&a).unwrap().is_empty());
+        assert_eq!(reopened.claim_deferred_draft(&a,id,"",1).unwrap(),None);
+        assert_eq!(reopened.pending_turn_recoveries(&a,None).unwrap()[0].intent_id,intent.to_string());
+        let present:bool=reopened.connect().unwrap().query_row(
+            "SELECT prompt IS NOT NULL FROM studio_drafts WHERE scope_id=?1 AND slot=''",
+            [&a.id],|row|row.get(0)).unwrap();
+        assert!(present);
+    }
+
+    #[test]
+    fn changed_draft_and_unreviewed_run_block_claim_without_consuming_reference() {
+        let (_temp,catalog,a,_b)=fixture();
+        put(&catalog,&a,"",1);
+        let id:i64=catalog.defer_text_draft(&a,"",1).unwrap().unwrap().parse().unwrap();
+        put(&catalog,&a,"",2);
+        assert_eq!(catalog.claim_deferred_draft(&a,id,"",1).unwrap(),None);
+        assert_eq!(catalog.claim_deferred_draft(&a,id,"",2).unwrap(),None);
+        catalog.cancel_deferred_draft(&a,id).unwrap();
+        let id:i64=catalog.defer_text_draft(&a,"",2).unwrap().unwrap().parse().unwrap();
+        let previous=catalog.record_turn_intent(&a).unwrap();
+        assert_eq!(catalog.claim_deferred_draft(&a,id,"",2).unwrap(),None);
+        catalog.finish_turn_intent(previous,"review-required").unwrap();
+        assert!(catalog.deferred_drafts(&a).unwrap()[0].scope_has_unfinished_turn);
+        assert_eq!(catalog.claim_deferred_draft(&a,id,"",2).unwrap(),None);
+        catalog.mark_turn_recovery_reviewed(&a,previous).unwrap();
+        assert!(catalog.claim_deferred_draft(&a,id,"",2).unwrap().is_some());
     }
 
     #[test]

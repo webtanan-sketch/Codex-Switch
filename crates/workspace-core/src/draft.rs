@@ -278,6 +278,10 @@ pub struct DraftSubmission {
     revision: u32,
 }
 
+impl DraftSubmission {
+    pub fn revision(&self) -> u32 { self.revision }
+}
+
 fn read_prompt(
     connection: &Connection,
     scope: &RuntimeScope,

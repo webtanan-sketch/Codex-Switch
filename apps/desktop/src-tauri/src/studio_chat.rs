@@ -237,7 +237,14 @@ pub(super) async fn start_studio_chat(
             share_external_skills,
             token_budget,
             retain_command_logs,
+            deferred_id,
         } = options;
+        // Queued execution is explicit and text-only in this increment.
+        // Never inherit a queued access or skill grant.
+        if deferred_id.is_some() && (full_access || review_changes || share_external
+            || share_external_skills || !attachment_ids.is_empty() || !skill_ids.is_empty()) {
+            return Err("queue-invalid");
+        }
         if full_access && review_changes {
             return Err("policy");
         }
@@ -275,7 +282,20 @@ pub(super) async fn start_studio_chat(
             )
             .map_err(project_error)?;
         let files = TurnFiles::new(&catalog, &submission)?;
-        let intent = catalog.record_turn_intent(&scope).map_err(project_error)?;
+        let intent = if let Some(id) = deferred_id {
+            let id = id.parse::<i64>().map_err(|_| "queue-invalid")?;
+            let slot = thread_id.as_deref().unwrap_or("");
+            let draft = catalog.read_draft(&scope, slot).map_err(project_error)?;
+            if draft.prompt != prompt || draft.revision != submission.revision()
+                || !draft.attachments.is_empty() {
+                return Err("queue-invalid");
+            }
+            ensure_unchanged(&app, &project_id, &profile, &scope)?;
+            catalog.claim_deferred_draft(&scope, id, slot, submission.revision())
+                .map_err(project_error)?.ok_or("queue-invalid")?
+        } else {
+            catalog.record_turn_intent(&scope).map_err(project_error)?
+        };
         let snapshot = ChatSnapshot {
             id: intent.to_string(),
             thread_id: thread_id.clone(),
@@ -592,6 +612,7 @@ pub(super) struct StudioSubmissionOptions {
     token_budget: Option<u64>,
     #[serde(default)]
     retain_command_logs: bool,
+    deferred_id: Option<String>,
 }
 
 #[tauri::command]

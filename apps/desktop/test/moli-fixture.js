@@ -247,7 +247,7 @@
       }
       if (command === 'start_studio_chat') {
         if (nextStudioDispatchFailure) { nextStudioDispatchFailure = false; throw 'turn-busy'; }
-        const {projectId,profileId,prompt,threadId,options: {attachmentIds,shareExternal,reviewChanges,skillIds,shareExternalSkills,tokenBudget,retainCommandLogs,fullAccess = false}} = args;
+        const {projectId,profileId,prompt,threadId,options: {attachmentIds,shareExternal,reviewChanges,skillIds,shareExternalSkills,tokenBudget,retainCommandLogs,fullAccess = false,deferredId}} = args;
         if (fullAccess && reviewChanges) throw 'policy';
         if (!projectScopes.has(`${projectId}/${profileId}`) || studioLogins.get(profileId) !== 'ready') throw 'account';
         const draft = getDraft(args);
@@ -257,6 +257,14 @@
         const chosen = skillIds.map(id=>skills.find(skill=>skill.id===id && skill.available && skill.enabled));
         if (chosen.some(skill=>!skill)) throw 'skill-unavailable';
         if (!shareExternalSkills && chosen.some(skill=>skill.external)) throw 'skill-consent';
+        if (deferredId !== undefined) {
+          const index=deferredDrafts.findIndex(item=>item.id===deferredId && item.projectId===projectId &&
+            item.profileId===profileId && item.threadId===threadId && item.draftRevision===draft.revision);
+          if (index<0 || draft.prompt!==prompt || draft.attachments.length || fullAccess || reviewChanges ||
+              shareExternal || shareExternalSkills || skillIds.length || attachmentIds.length ||
+              ['starting','running','stopping'].includes(studioChat?.snapshot.state)) throw 'queue-invalid';
+          deferredDrafts.splice(index,1);
+        }
         const snapshot = {id:String((studioChat ? Number(studioChat.snapshot.id) : 0) + 1),revision:1,prompt,threadId,turnId:null,
           model:null,messages:[],steeredMessages:[],attachmentNames:selected.map(file=>file.name),truncated:false,state:'starting',problem:null,
           approval:null,reviewChanges,fullAccess,commands:[],commandsLimited:false,commandLogProblem:false,skillNames:chosen.map(skill=>skill.name),mcpStartup:[],

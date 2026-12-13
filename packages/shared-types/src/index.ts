@@ -142,6 +142,7 @@ export interface StudioSubmissionOptions {
   shareExternalSkills: boolean;
   tokenBudget: number | null;
   retainCommandLogs: boolean;
+  deferredId?: string;
 }
 
 export interface StudioTokenCounts {

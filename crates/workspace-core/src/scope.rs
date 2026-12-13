@@ -96,7 +96,7 @@ impl Catalog {
         let mut query = connection.prepare(
             "SELECT id, created_at, native_thread_id, native_turn_id
              FROM turn_intents
-             WHERE scope_id = ?1 AND finished_status IS NULL
+             WHERE scope_id = ?1 AND (finished_status IS NULL OR finished_status='review-required')
                AND (?2 IS NULL OR id <> ?2)
              ORDER BY id DESC LIMIT 32",
         )?;
@@ -121,7 +121,7 @@ impl Catalog {
         }
         let updated = self.connect()?.execute(
             "UPDATE turn_intents SET finished_status = 'recovery-reviewed'
-             WHERE id = ?1 AND scope_id = ?2 AND finished_status IS NULL",
+             WHERE id = ?1 AND scope_id = ?2 AND (finished_status IS NULL OR finished_status='review-required')",
             params![intent, scope.id],
         )?;
         if updated != 1 {

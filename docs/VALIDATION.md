@@ -1,5 +1,11 @@
 # Validation record
 
+## V2 course correction — explicit queued draft dispatch (2026-12-13)
+
+Added a manually initiated text-only read-only queued-draft action to the composer. It uses the existing authorized desktop start path, current token budget and admission gate. Native code verifies the persisted prompt/revision, rejects attachments, skills and write/access grants, and atomically consumes the exact queue reference and records a turn intent. The encrypted draft is not deleted by the claim; only the existing native acknowledgement path may clear the submitted revision. If startup fails after claim, the reference is consumed and the draft remains available for explicit requeue; a crash before dispatch leaves a recoverable intent, not an automatically replayable task. Pending and review-required turn outcomes are shown as unresolved and can be explicitly reconciled. The current scheduler remains manual; there is no timer, automatic dispatch, identity change or increased concurrency.
+
+Added two Rust catalog tests for atomic claim, repeated claim, wrong scope, revision changes, and recovery gating. Synthetic Moli backend supports the new option. Full Rust, desktop UI and native Windows tests were not run in this editing environment. No live release claim.
+
 ## V2 course correction — independent project admission rules (2026-12-13)
 
 Added a typed admission check to the actual desktop start path under the run registry lock. Protected active/settling jobs count against the shared CURRENT_DISPATCH_LIMIT (still one). The check rejects a shared scope/home, the same project or overlapping canonical directory components (including nested projects and cross-project/private-home overlaps), and concurrent write-capable or Full Access claims. Windows case variants are compared conservatively. Distinct busy/conflict messages are translated. The worker revalidates its authorized profile/scope immediately before native launch, in addition to the existing thread checkpoint. No account selection, quota routing, automatic queue dispatch or new concurrency is enabled. This check is not filesystem containment: hardlinks, shared Git metadata, path mutations and OS-wide writers require separate validation.

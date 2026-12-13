@@ -61,3 +61,7 @@ All native App Server operations routed through ServerConnection now require an 
 ### Independent-work admission rules
 
 The desktop start path uses a shared typed admission check while holding the registry lock. Active and settling claims are protected. Same project, overlapping canonical folder or private home, and shared runtime scope are conflicts. Any write-capable or Full Access claim requires exclusive execution; different directories alone do not sandbox a process. Only future explicitly authorized disjoint read-only jobs may be eligible for a greater capacity after native acceptance, with no identity reassignment or quota-based scheduling. The actual limit remains one, shared with the resource panel. Repeat identity/scope checks before native startup. Hardlinks, common Git metadata and external processes are outside this path-component check and require explicit isolation.
+
+### Explicit queue dispatch increment
+
+The composer can explicitly start an unchanged queued text draft in read-only mode. Admission, current authorization and existing policy are checked before a SQLite transaction consumes the exact queue reference and creates a turn intent. Native acknowledgement still controls clearing the draft; an unknown outcome requires review and is never replayed. A failed launch after claim requires explicit requeue. This is not a background FIFO dispatcher: unattended execution, durable task policies, scheduling and concurrent turns remain separate acceptance work.

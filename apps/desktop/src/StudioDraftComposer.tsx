@@ -1,6 +1,6 @@
 import {useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type FormEvent, type ReactNode} from "react";
 import {invoke} from "@tauri-apps/api/core";
-import type {StudioDraft, StudioDraftAttachment, StudioDraftTarget, StudioSkill, StudioSubmissionOptions} from "@codex-manager/shared-types";
+import type {StudioDeferredDraft, StudioDraft, StudioDraftAttachment, StudioDraftTarget, StudioSkill, StudioSubmissionOptions} from "@codex-manager/shared-types";
 import {StudioSkillPicker} from "./StudioSkillPicker";
 import {StudioIcon} from "./StudioIcon";
 
@@ -186,6 +186,34 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, s
     }
   }
 
+  async function runDeferred() {
+    if (submitting.current || !canSubmit || sendDisabled || fullAccess || reviewChanges
+      || files.length || skills.length || !prompt.trim()) return;
+    submitting.current = true;
+    setBusy(true);
+    setError("");
+    setDeferredNotice("");
+    try {
+      await persist(prompt);
+      const items = await invoke<StudioDeferredDraft[]>("list_studio_deferred_drafts", {projectId,profileId});
+      const item = items.find(row => row.threadId === threadId && row.draftRevision === revision.current
+        && row.unchangedTextOnly && !row.scopeHasUnfinishedTurn && !row.threadHasUnresolvedSteering);
+      if (!item) {
+        setError("پیش‌نویس آمادهٔ اجرا در صف پیدا نشد؛ وضعیت صف را بررسی کنید.");
+        return;
+      }
+      const accepted = await onSend(prompt, {attachmentIds:[],shareExternal:false,reviewChanges:false,
+        skillIds:[],shareExternalSkills:false,tokenBudget,retainCommandLogs,deferredId:item.id});
+      if (accepted) setRetainCommandLogs(false);
+    } catch (problem) {
+      setError(studioDraftError(problem) ?? messages["draft-storage"]);
+    } finally {
+      onDeferred();
+      submitting.current = false;
+      setBusy(false);
+    }
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (submitting.current || !canSubmit) return;
@@ -318,6 +346,10 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, s
       <div className="studio-composer-actions">
         <button className="studio-defer-action" type="button" disabled={locked || tooLong || !prompt.trim() || files.length > 0 || skills.length > 0}
           title={t("فقط ثبت پیش‌نویس متنی؛ بدون ارسال خودکار")} onClick={() => void defer()}>{t("افزودن به صف")}</button>
+        {!sendDisabled && <button className="studio-defer-action studio-run-deferred" type="button"
+          disabled={!canSubmit || fullAccess || reviewChanges || !prompt.trim() || files.length>0 || skills.length>0}
+          title={t("فقط اجرای صریح نسخهٔ ثبت‌شده در صف با دسترسی فقط‌خواندنی")}
+          onClick={() => void runDeferred()}>{t("اجرای پیش‌نویس صف")}</button>}
         {stopControl}
         <button className="primary studio-send-action" type="submit"
           disabled={!canSubmit}>
