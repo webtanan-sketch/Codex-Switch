@@ -53,3 +53,7 @@ References (provider policy and supported capacity):
 ### Deferred draft queue foundation
 
 Schema v9 introduces a bounded FIFO metadata index pointing at exact encrypted text draft revisions. It is not a dispatch queue yet: edits, attachments, unknown receipts and unfinished runs are surfaced for review, and cancellation preserves the draft. Later explicit dispatch must revalidate the authorized scope, policy, pending turn state, revision and budget in the same transaction that records the new intent. Never persist an inherited Full Access grant or auto-replay an uncertain submission. Resource hints are advisory and cannot authorize additional provider work.
+
+### Managed App Server connection admission
+
+All native App Server operations routed through ServerConnection now require an exclusive process-local lease on the canonical private home and one of four connection slots. This is a limit on connection creation, not the number of inference turns. The existing single-turn desktop gate remains. Never acquire a second connection to inspect a busy home; surface a busy state or defer the inspection. Before persistent reuse, add explicit idle/retirement policy, credential/configuration invalidation and native process cleanup acceptance. External tools and login processes require separate coordination; this lease does not promise OS-wide exclusion.

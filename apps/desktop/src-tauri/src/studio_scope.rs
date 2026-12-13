@@ -142,7 +142,7 @@ pub(super) fn runtime_error(error: ProbeError) -> &'static str {
         ProbeError::Policy | ProbeError::ServerRequest => "policy",
         ProbeError::Input => "input",
         ProbeError::Checkpoint => "checkpoint",
-        ProbeError::ThreadBusy => "turn-busy",
+        ProbeError::ThreadBusy | ProbeError::RuntimeBusy => "turn-busy",
         ProbeError::SkillUnavailable => "skill-unavailable",
         ProbeError::SkillConsent => "skill-consent",
         _ => "connection",

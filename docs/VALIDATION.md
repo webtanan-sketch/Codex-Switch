@@ -1,5 +1,11 @@
 # Validation record
 
+## V2 course correction — bounded App Server connection admission (2026-12-13)
+
+Added a dependency-free process-local lease manager used before launching each managed native App Server. It accepts only an explicit canonical absolute CODEX_HOME directory, rejects overlapping connections to the same canonical home, and caps managed connections at four (including probes, history, skills and configuration reads). Lease ownership is attached to ServerConnection and released after child/transport shutdown, including early failed starts and unwinding. Busy admission is mapped to the existing busy response. No account selection, quota changes, automatic retries or new inference concurrency; the desktop turn gate remains one. This is not a cross-process file lock, child-tree job object, measured resource budget, or enabled persistent pool. Login and external CLI/IDE processes are not managed by this lease.
+
+Four pure Rust tests cover same-home exclusivity, capacity, unwind cleanup and simultaneous admission. Native Rust and Windows tests have not run in this editing environment. Verify process shutdown and interactions with separately launched tools before enabling reuse or independent parallel turns.
+
 ## V2 course correction — non-reusable queue IDs (2026-12-13)
 
 Schema v10 migrates the v9 deferred-reference table to INTEGER PRIMARY KEY AUTOINCREMENT, preserving existing IDs, scope, revision and ordering. The old table is rebuilt in the existing migration transaction. IDs allocated under v10 cannot be reused after cancellation, so stale cancellation of a removed reference cannot remove a later row. No dispatch, provider or access policy changes. Added Rust tests for migration preservation and cancellation/reopen ID monotonicity. Native Rust and Windows builds remain unexecuted.

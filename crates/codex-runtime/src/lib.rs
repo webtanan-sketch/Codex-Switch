@@ -6,6 +6,7 @@ mod command_output;
 mod compatibility;
 mod history;
 mod resources;
+mod server_slots;
 mod skills;
 mod steer;
 mod test_output;
@@ -71,6 +72,8 @@ pub enum ProbeError {
     Checkpoint,
     #[error("The saved conversation already has an active turn.")]
     ThreadBusy,
+    #[error("A managed App Server already uses this home, or local connection capacity is full.")]
+    RuntimeBusy,
     #[error("The selected skill is unavailable or has changed.")]
     SkillUnavailable,
     #[error("Sharing a skill from outside the project requires consent.")]
@@ -309,10 +312,31 @@ struct ServerConnection {
     server: Option<AppServer>,
     transport: Option<Transport<ChildStdin>>,
     reader: Option<thread::JoinHandle<()>>,
+    // Declared last so the child/transport/reader are released first.
+    _lease: server_slots::ServerLease<'static>,
 }
 
 impl ServerConnection {
     fn open(mut command: Command) -> Result<Self, ProbeError> {
+        // Every managed caller (probe, history, skills, configuration, chat)
+        // declares CODEX_HOME explicitly. Do not infer it from ambient env.
+        let home = command.get_envs()
+            .find(|(key, _)| *key == std::ffi::OsStr::new("CODEX_HOME"))
+            .and_then(|(_, value)| value)
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+            .ok_or(ProbeError::Home)?;
+        let home = fs::canonicalize(home).map_err(|_| ProbeError::Home)?;
+        if !home.is_dir() {
+            return Err(ProbeError::Home);
+        }
+        let lease = server_slots::SERVER_SLOTS.acquire(home).map_err(|error| {
+            match error {
+                server_slots::AdmissionError::HomeBusy | server_slots::AdmissionError::Capacity =>
+                    ProbeError::RuntimeBusy,
+                server_slots::AdmissionError::Poisoned => ProbeError::Launch,
+            }
+        })?;
         let mut server = AppServer(
             command
                 .stdin(Stdio::piped())
@@ -342,6 +366,7 @@ impl ServerConnection {
             server: Some(server),
             transport: Some(Transport::new(input, receiver)),
             reader: Some(reader),
+            _lease: lease,
         })
     }
 
