@@ -1,4 +1,4 @@
-import {validReport,type WorkflowHandoff} from "./studio-handoff";
+import {validReport,type WorkflowHandoff} from "./studio-handoff.ts";
 
 export type ArchiveEntry={revision:number;count:number};
 export type ArchiveIndex={currentRevision:number;total:number;capacity:number;revisions:ArchiveEntry[]};
