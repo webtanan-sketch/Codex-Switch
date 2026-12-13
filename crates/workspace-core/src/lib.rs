@@ -12,6 +12,7 @@ mod draft;
 mod git_review;
 mod scope;
 mod search;
+mod steering;
 mod token_ledger;
 pub use command_logs::{CommandLogPage, RetainedCommandLog, StoredCommandLog};
 pub use draft::{
@@ -21,9 +22,10 @@ pub use draft::{
 pub use git_review::{GitReview, GitReviewError, ProjectChanges, ReviewPatch};
 pub use scope::{AccountStatus, RecoveryIntent, RuntimeScope};
 pub use search::{ProjectSearchResults, SearchError, SearchMode, SearchQuery};
+pub use steering::{SteeringIntent, SteeringOutcome};
 pub use token_ledger::{TokenLedger, TokenTally, TurnTokenRecord};
 
-const SCHEMA_VERSION: i64 = 7;
+const SCHEMA_VERSION: i64 = 8;
 const RECENT_LIMIT: u8 = 32;
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -208,6 +210,19 @@ impl Catalog {
                     INSERT INTO project_default_profiles (project_id, profile_id)
                     SELECT project_id, MIN(profile_id) FROM runtime_scopes
                     GROUP BY project_id HAVING COUNT(*) = 1;",
+                )?;
+            }
+            if current < 8 {
+                migration.execute_batch(
+                    "CREATE TABLE studio_steer_intents (
+                        id INTEGER PRIMARY KEY,
+                        turn_intent_id INTEGER NOT NULL REFERENCES turn_intents(id),
+                        draft_revision INTEGER NOT NULL CHECK(draft_revision >= 0),
+                        status TEXT NOT NULL DEFAULT 'pending'
+                            CHECK(status IN ('pending','accepted','rejected','unsupported','not-sent','unknown','reviewed')),
+                        created_at INTEGER NOT NULL DEFAULT (unixepoch())
+                    ) STRICT;
+                    CREATE INDEX studio_steer_parent ON studio_steer_intents(turn_intent_id, status);",
                 )?;
             }
             migration.pragma_update(None, "user_version", SCHEMA_VERSION)?;

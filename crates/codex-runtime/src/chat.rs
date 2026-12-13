@@ -506,7 +506,17 @@ fn run_turn(
             }
         }
         if let Some(pending) = pending_steer.as_mut() {
-            pending.check_timeout();
+            if pending.check_timeout() {
+                steering_closed = true;
+            }
+        }
+        if steering_closed || stopping || review.is_some() {
+            // Do not leave an unsent request waiting for the end of a long turn.
+            if let Some(requests) = steering {
+                if let Ok(request) = requests.try_recv() {
+                    drop(request);
+                }
+            }
         }
         // Only an acknowledged, live turn can receive user steering. Keep one
         // wire request in flight. Do not change sandbox, model or account.

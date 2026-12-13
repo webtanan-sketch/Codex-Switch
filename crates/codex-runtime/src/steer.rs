@@ -78,10 +78,13 @@ impl PendingSteer {
         }
     }
 
-    pub(super) fn check_timeout(&mut self) {
+    pub(super) fn check_timeout(&mut self) -> bool {
         if self.sent_at.elapsed() >= TIMEOUT {
             // Keep the wire ID to correlate a late response. Do not retry.
             self.report(SteerResult::Unknown);
+            true
+        } else {
+            false
         }
     }
 

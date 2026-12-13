@@ -1,5 +1,11 @@
 # Validation record
 
+## V2 course correction — durable steering intent journal (2026-12-13)
+
+Workspace schema v8 adds a metadata-only steering journal. An intent is bound to an exact authorized active parent turn, native thread, native turn and persisted text-only draft revision. Unknown/pending outcomes block another steering intent in that thread until explicit reconciliation after the parent run closes. Only matching native acceptance can atomically mark the intent accepted and clear the original draft revision; a newer draft, rejection or uncertain outcome is preserved. No prompt plaintext, credentials, or auto-replay. Also close steering for the remainder of a turn after an acknowledgement timeout; discard unsent requests when stopping or unsupported. This is core infrastructure, not wired to desktop IPC yet.
+
+Added three catalog tests for scope isolation, durable unknown-state recovery, stale revisions and duplicate acknowledgement. Rust tests and full application integration remain unexecuted in this environment. No claim of live acceptance. Old-version migration fixtures now drop the v8 journal before simulating earlier versions.
+
 ## V2 course correction — native steering transport increment (2026-12-13)
 
 Added optional text-only steering to the active App Server turn loop using the documented turn/steer method, threadId and expectedTurnId, with one outstanding wire request. It is not connected to desktop IPC or UI yet. Steering is disabled in individual review mode in this increment, never overrides account/model/sandbox and is not dispatched before acknowledgement, during stopping or after terminal status. Matching turnId is required before reporting accepted; unsupported, explicit rejection, not-sent and ambiguous outcomes are distinct. Timeout and lost/late acknowledgement never trigger automatic resend. A caller must retain its draft and reconcile history before replaying an uncertain submission.
