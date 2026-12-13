@@ -150,6 +150,38 @@ pub(super) fn runtime_error(error: ProbeError) -> &'static str {
 }
 
 #[tauri::command]
+pub(super) async fn read_studio_project_profile(
+    handle: tauri::AppHandle,
+    project_id: String,
+) -> Result<Option<String>, &'static str> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let app = handle.state::<App>();
+        catalog(&app)
+            .project_default_profile(&project_id)
+            .map_err(project_error)
+    })
+    .await
+    .map_err(|_| "storage")?
+}
+
+#[tauri::command]
+pub(super) async fn remember_studio_project_profile(
+    handle: tauri::AppHandle,
+    project_id: String,
+    profile_id: String,
+) -> Result<bool, &'static str> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let app = handle.state::<App>();
+        let profile = enabled_profile(&app, &profile_id)?;
+        catalog(&app)
+            .remember_project_profile(&project_id, &profile.id)
+            .map_err(project_error)
+    })
+    .await
+    .map_err(|_| "storage")?
+}
+
+#[tauri::command]
 pub(super) async fn studio_scope_status(
     handle: tauri::AppHandle,
     project_id: String,
@@ -184,9 +216,16 @@ pub(super) async fn authorize_studio_scope(
         let app = handle.state::<App>();
         let mut login = app.studio_login.try_lock().map_err(|_| "busy")?;
         let profile = enabled_profile(&app, &profile_id)?;
-        let scope = catalog(&app)
+        let catalog = catalog(&app);
+        let scope = catalog
             .authorize_scope(&project_id, &profile.id)
             .map_err(project_error)?;
+        if !catalog
+            .remember_project_profile(&project_id, &profile.id)
+            .map_err(project_error)?
+        {
+            return Err("scope");
+        }
         if login.pending()? == Some(profile.id.as_str()) {
             return Ok(ScopeStatus::SigningIn);
         }

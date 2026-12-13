@@ -223,6 +223,43 @@ impl Catalog {
         }))
     }
 
+    /// Restore only the explicitly bound identity (or a single migrated consent).
+    /// Never select another identity based on quota, readiness, or availability.
+    pub fn project_default_profile(&self, project: &str) -> Result<Option<String>, WorkspaceError> {
+        let project = project_id(project)?;
+        let connection = self.connect()?;
+        project_folder(&connection, &project)?;
+        let profile = connection
+            .query_row(
+                "SELECT profile_id FROM project_default_profiles WHERE project_id = ?1",
+                [&project],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()?;
+        profile.map(|id| profile_id(&id)).transpose()
+    }
+
+    /// Change the default only after an explicit selection and existing project consent.
+    /// This does not change any thread ownership or authentication files.
+    pub fn remember_project_profile(
+        &self,
+        project: &str,
+        profile: &str,
+    ) -> Result<bool, WorkspaceError> {
+        let project = project_id(project)?;
+        let profile = profile_id(profile)?;
+        let connection = self.connect()?;
+        project_folder(&connection, &project)?;
+        let changed = connection.execute(
+            "INSERT INTO project_default_profiles (project_id, profile_id)
+             SELECT project_id, profile_id FROM runtime_scopes
+             WHERE project_id = ?1 AND profile_id = ?2
+             ON CONFLICT(project_id) DO UPDATE SET profile_id = excluded.profile_id",
+            params![project, profile],
+        )?;
+        Ok(changed == 1)
+    }
+
     fn profile_home(&self, profile: &str) -> Result<PathBuf, WorkspaceError> {
         let parent = self.root.join("codex-homes");
         let home = parent.join(profile);

@@ -511,6 +511,10 @@ fn main() {
             #[cfg(feature = "studio-v2")]
             studio::list_studio_projects,
             #[cfg(feature = "studio-v2")]
+            studio_scope::read_studio_project_profile,
+            #[cfg(feature = "studio-v2")]
+            studio_scope::remember_studio_project_profile,
+            #[cfg(feature = "studio-v2")]
             studio_scope::studio_scope_status,
             #[cfg(feature = "studio-v2")]
             studio_scope::authorize_studio_scope,

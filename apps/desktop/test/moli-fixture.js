@@ -17,6 +17,7 @@
   const secondProject = {id:'project-b', name:'Release notes', path:'D:/Fixture/Release notes'};
   let projectPicks = 0;
   const projectScopes = new Set();
+  const projectDefaults = new Map();
   const studioLogins = new Map();
   const drafts = new Map();
   const commandArchives = new Map();
@@ -111,6 +112,13 @@
       if (command === 'plugin:event|listen') { const id=++nextCallback; listeners.set(id,args); return id; }
       if (command === 'plugin:event|unlisten') { listeners.delete(args.eventId); return; }
       window.testCalls.push({command,args});
+      if (command === 'read_studio_project_profile') return projectDefaults.get(args.projectId) ?? null;
+      if (command === 'remember_studio_project_profile') {
+        if (!snapshot.state.profiles.some(profile => profile.id === args.profileId && !profile.disabled)) throw 'profile';
+        if (!projectScopes.has(`${args.projectId}/${args.profileId}`)) return false;
+        projectDefaults.set(args.projectId,args.profileId);
+        return true;
+      }
       if (command === 'list_studio_projects') return [firstProject];
       if (command === 'choose_studio_project') return projectPicks++ === 0 ? fixtureProject(secondProject) : null;
       if (command === 'open_studio_project') {
@@ -144,7 +152,10 @@
         const {projectId, profileId} = args;
         const key = `${projectId}/${profileId}`;
         if (!snapshot.state.profiles.some(profile => profile.id === profileId && !profile.disabled)) throw 'profile';
-        if (command === 'authorize_studio_scope') projectScopes.add(key);
+        if (command === 'authorize_studio_scope') {
+          projectScopes.add(key);
+          projectDefaults.set(projectId,profileId);
+        }
         const status = projectScopes.has(key) ? studioLogins.get(profileId) ?? 'signed-out' : 'unbound';
         if (command === 'begin_studio_login') {
           if (status === 'unbound') throw 'scope';

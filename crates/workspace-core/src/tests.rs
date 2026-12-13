@@ -51,7 +51,7 @@ fn token_ledger_migrates_v5_and_only_updates_the_scoped_acknowledged_turn() {
     catalog
         .connect()
         .unwrap()
-        .execute_batch("DROP TABLE studio_turn_usage; PRAGMA user_version = 5;")
+        .execute_batch("DROP TABLE project_default_profiles; DROP TABLE studio_turn_usage; PRAGMA user_version = 5;")
         .unwrap();
     let catalog = Catalog::new(temp.path());
     assert!(catalog
@@ -131,7 +131,7 @@ fn turn_intent_survives_reopen_and_never_automatically_replays() {
         .connect()
         .unwrap()
         .execute_batch(
-            "DROP TABLE studio_turn_usage;
+            "DROP TABLE project_default_profiles; DROP TABLE studio_turn_usage;
          DROP INDEX turn_intents_thread;
          ALTER TABLE turn_intents DROP COLUMN native_turn_id;
          DROP TABLE studio_draft_attachments;
@@ -301,7 +301,7 @@ fn v1_catalog_keeps_recent_projects_and_requires_new_scope_consent() {
     let connection = catalog.connect().unwrap();
     connection
         .execute_batch(
-            "DROP TABLE studio_turn_usage; DROP TABLE studio_draft_attachments; DROP TABLE studio_drafts;
+            "DROP TABLE project_default_profiles; DROP TABLE studio_turn_usage; DROP TABLE studio_draft_attachments; DROP TABLE studio_drafts;
              DROP TABLE turn_intents; DROP TABLE runtime_scopes; PRAGMA user_version = 1;",
         )
         .unwrap();
@@ -569,4 +569,59 @@ fn refuses_to_retarget_a_saved_path_through_a_replacement_symlink() {
         catalog.open_recent(&saved.id).unwrap_err(),
         WorkspaceError::Moved
     );
+}
+
+
+#[test]
+fn project_default_requires_consent_and_survives_reopen_without_moving_threads() {
+    let temp = tempfile::tempdir().unwrap();
+    let catalog = Catalog::new(temp.path());
+    let a = catalog.add_folder(&folder(&temp, "a")).unwrap().project;
+    let b = catalog.add_folder(&folder(&temp, "b")).unwrap().project;
+    let first = Uuid::new_v4().to_string();
+    let second = Uuid::new_v4().to_string();
+    assert_eq!(catalog.project_default_profile(&a.id).unwrap(), None);
+    assert!(!catalog.remember_project_profile(&a.id, &first).unwrap());
+    let scope = catalog.authorize_scope(&a.id, &first).unwrap();
+    let intent = catalog.record_turn_intent(&scope).unwrap();
+    catalog.bind_turn_thread(intent, "owned-thread").unwrap();
+    assert!(catalog.remember_project_profile(&a.id, &first).unwrap());
+    assert!(!catalog.remember_project_profile(&a.id, &second).unwrap());
+    catalog.authorize_scope(&b.id, &second).unwrap();
+    assert!(catalog.remember_project_profile(&b.id, &second).unwrap());
+    let reopened = Catalog::new(temp.path());
+    assert_eq!(
+        reopened.project_default_profile(&a.id).unwrap(),
+        Some(first.clone())
+    );
+    assert_eq!(
+        reopened.project_default_profile(&b.id).unwrap(),
+        Some(second.clone())
+    );
+    let other = reopened.authorize_scope(&a.id, &second).unwrap();
+    assert!(reopened.remember_project_profile(&a.id, &second).unwrap());
+    assert!(reopened.owned_threads(&other, ["owned-thread"]).unwrap().is_empty());
+    assert!(reopened.owned_threads(&scope, ["owned-thread"]).unwrap().contains("owned-thread"));
+    assert_eq!(reopened.project_default_profile(&a.id).unwrap(), Some(second));
+}
+
+#[test]
+fn v6_migration_restores_only_unambiguous_previously_authorized_project() {
+    let temp = tempfile::tempdir().unwrap();
+    let catalog = Catalog::new(temp.path());
+    let a = catalog.add_folder(&folder(&temp, "a")).unwrap().project;
+    let b = catalog.add_folder(&folder(&temp, "b")).unwrap().project;
+    let c = catalog.add_folder(&folder(&temp, "c")).unwrap().project;
+    let first = Uuid::new_v4().to_string();
+    let second = Uuid::new_v4().to_string();
+    catalog.authorize_scope(&a.id, &first).unwrap();
+    catalog.authorize_scope(&b.id, &first).unwrap();
+    catalog.authorize_scope(&b.id, &second).unwrap();
+    catalog.connect().unwrap().execute_batch(
+        "DROP TABLE project_default_profiles; PRAGMA user_version = 6;",
+    ).unwrap();
+    let reopened = Catalog::new(temp.path());
+    assert_eq!(reopened.project_default_profile(&a.id).unwrap(), Some(first));
+    assert_eq!(reopened.project_default_profile(&b.id).unwrap(), None);
+    assert_eq!(reopened.project_default_profile(&c.id).unwrap(), None);
 }

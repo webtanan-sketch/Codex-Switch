@@ -1,5 +1,11 @@
 # Validation record
 
+## V2 course correction — project binding increment (2026-12-13)
+
+Implementation: schema v7 introduces a non-secret per-project default linked to an authorized runtime scope. Migration restores only a single previously authorized scope; ambiguous projects still need a one-time choice. Explicit account selection/authorization records the default; reopening reads it without a quota check or identity substitution. Existing thread ownership and official login checks are unchanged.
+
+Added core persistence, migration, consent and thread-isolation tests and a synthetic UI reopen scenario. These tests are **not executed in the remote editing environment**; native Windows build and user acceptance remain open. No live credentials or provider requests were used. The existing account selector remains available for explicit choices; removal from the primary ready-state layout and automatic history hydration are subsequent UX increments.
+
 ## V2 Windows GNU Tauri type check — 2026-12-12
 
 On `feat/v2-codex-runtime`, `cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml --features studio-v2 --target x86_64-pc-windows-gnu --locked` completed successfully in 24m40s. This type-checks the Tauri desktop crate and its Rust dependencies for Windows GNU using the portable toolchain under ignored `target/`.

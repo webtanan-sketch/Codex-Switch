@@ -50,22 +50,59 @@ export function StudioSessionScope({projectId, profiles, t}: {
   projectId: string; profiles: readonly Profile[]; t: Translate;
 }) {
   const [selectedId, setSelectedId] = useState("");
+  const [bindingLoading, setBindingLoading] = useState(true);
+  const [bindingError, setBindingError] = useState("");
+  const [selectingProfile, setSelectingProfile] = useState(false);
+  const [retryBinding, setRetryBinding] = useState(0);
   const available = profiles.filter(profile => !profile.disabled);
   const profile = available.find(item => item.id === selectedId);
 
+  useEffect(() => {
+    let active = true;
+    setBindingLoading(true);
+    setBindingError("");
+    void invoke<string | null>("read_studio_project_profile", {projectId})
+      .then(id => { if (active) setSelectedId(id ?? ""); })
+      .catch(problem => { if (active) setBindingError(scopeError(problem)); })
+      .finally(() => { if (active) setBindingLoading(false); });
+    return () => { active = false; };
+  }, [projectId, retryBinding]);
+
+  async function chooseProfile(id: string) {
+    if (bindingLoading || selectingProfile || !available.some(item => item.id === id)) return;
+    setSelectingProfile(true);
+    setBindingError("");
+    try {
+      // False means explicit first-time authorization is still required.
+      // Never infer consent from an available profile or from its quota.
+      await invoke<boolean>("remember_studio_project_profile", {projectId, profileId:id});
+      setSelectedId(id);
+    } catch (problem) {
+      setBindingError(scopeError(problem));
+    } finally {
+      setSelectingProfile(false);
+    }
+  }
+
   return <section className="studio-session-scope" aria-label={t("نشست‌های Codex")}>
-    {profile ? <StudioProjectSessions key={profile.id} projectId={projectId} profileId={profile.id}
-      profiles={available} selectedId={selectedId} onSelectProfile={setSelectedId} t={t}/> :
+    {bindingError && <p className="usage-error" role="status">{t(bindingError)}{" "}
+      <button type="button" disabled={bindingLoading || selectingProfile}
+        onClick={() => setRetryBinding(value => value + 1)}>{t("به‌روزرسانی")}</button></p>}
+    {bindingLoading ? <p role="status">{t("در حال بررسی نشست‌ها…")}</p> :
+    profile ? <StudioProjectSessions key={profile.id} projectId={projectId} profileId={profile.id}
+      profiles={available} selectedId={selectedId} selectingProfile={selectingProfile}
+      onSelectProfile={id => void chooseProfile(id)} t={t}/> :
       <div className="studio-session-layout">
         <div className="studio-thread-sidebar">
           <h3>{t("گفت‌وگوها")}</h3>
           <label className="studio-account-select">
             {t("حساب Studio")}
-            <select value="" disabled={available.length === 0} onChange={event => setSelectedId(event.target.value)}>
+            <select value="" disabled={available.length === 0 || selectingProfile} onChange={event => void chooseProfile(event.target.value)}>
               <option value="">{t("انتخاب حساب")}</option>
               {available.map(item => <option key={item.id} value={item.id} dir="auto">{item.name}</option>)}
             </select>
           </label>
+          {selectedId && !profile && <p className="usage-error" role="status">{t("حساب انتخاب‌شده در دسترس نیست.")}</p>}
           {available.length === 0 && <p className="hint">{t("ابتدا یک حساب فعال در بخش حساب‌ها اضافه کنید.")}</p>}
         </div>
         <section className="studio-workspace-empty">
@@ -76,8 +113,8 @@ export function StudioSessionScope({projectId, profiles, t}: {
   </section>;
 }
 
-function StudioProjectSessions({projectId, profileId, profiles, selectedId, onSelectProfile, t}: {
-  projectId: string; profileId: string; profiles: readonly Profile[]; selectedId: string;
+function StudioProjectSessions({projectId, profileId, profiles, selectedId, selectingProfile, onSelectProfile, t}: {
+  projectId: string; profileId: string; profiles: readonly Profile[]; selectedId: string; selectingProfile: boolean;
   onSelectProfile: (id: string) => void; t: Translate;
 }) {
   const [status, setStatus] = useState<StudioScopeStatus>();
@@ -264,7 +301,7 @@ function StudioProjectSessions({projectId, profileId, profiles, selectedId, onSe
       <h3 id="studio-sessions-title">{t("گفت‌وگوها")}</h3>
       <label className="studio-account-select">
         {t("حساب Studio")}
-        <select value={selectedId} disabled={profiles.length === 0 || busy || chatBusy}
+        <select value={selectedId} disabled={profiles.length === 0 || busy || chatBusy || selectingProfile}
           onChange={event => onSelectProfile(event.target.value)}>
           {profiles.map(item => <option key={item.id} value={item.id} dir="auto">{item.name}</option>)}
         </select>

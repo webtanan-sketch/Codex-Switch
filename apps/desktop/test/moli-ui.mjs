@@ -214,12 +214,19 @@ try {
   async function selectStudioAccount(id) {
     await evaluate(`(()=>{const select=${studioScope}.querySelector('select');select.value=${JSON.stringify(id)};select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
   }
+  await waitFor(`${studioScope}.querySelector('select')!==null`);
   assert.equal(await evaluate("window.testCalls.some(call=>call.command==='studio_scope_status')"), false);
   await selectStudioAccount('b');
   await waitFor(`${studioScope}.textContent.includes('Authorize this account')`);
   assert.equal(await evaluate("window.testCalls.some(call=>call.command==='authorize_studio_scope')"), false);
   await click('Authorize account for project', studioScope);
   await waitFor(`${studioScope}.textContent.includes('Sign in once')`);
+  // Reopen the project before login: authorization persists the binding, but
+  // never skips login or selects another identity.
+  await click('Close active project', "document.querySelector('.studio-project-actions')");
+  await evaluate("(()=>{const list=document.querySelector('.studio-project-recents');list.open=true;list.querySelector('.studio-project-list li:last-child button').click();})()");
+  await waitFor(`${studioScope}.querySelector('select')?.value==='b' && ${studioScope}.textContent.includes('Sign in once')`);
+  assert.equal(await evaluate("window.testCalls.filter(call=>call.command==='authorize_studio_scope').length"),1);
   await click('Sign in with Codex', studioScope);
   await waitFor(`${studioScope}.textContent.includes('Finish signing in')`);
   await evaluate("window.completeStudioLogin('b',false)");

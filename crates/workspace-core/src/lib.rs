@@ -23,7 +23,7 @@ pub use scope::{AccountStatus, RecoveryIntent, RuntimeScope};
 pub use search::{ProjectSearchResults, SearchError, SearchMode, SearchQuery};
 pub use token_ledger::{TokenLedger, TokenTally, TurnTokenRecord};
 
-const SCHEMA_VERSION: i64 = 6;
+const SCHEMA_VERSION: i64 = 7;
 const RECENT_LIMIT: u8 = 32;
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -195,6 +195,19 @@ impl Catalog {
                         PRIMARY KEY(scope_id, native_thread_id, native_turn_id)
                     ) STRICT;
                     CREATE INDEX studio_turn_usage_recent ON studio_turn_usage(scope_id, intent_id DESC);",
+                )?;
+            }
+            if current < 7 {
+                migration.execute_batch(
+                    "CREATE TABLE project_default_profiles (
+                        project_id TEXT NOT NULL PRIMARY KEY,
+                        profile_id TEXT NOT NULL,
+                        FOREIGN KEY(project_id, profile_id)
+                            REFERENCES runtime_scopes(project_id, profile_id)
+                    ) STRICT;
+                    INSERT INTO project_default_profiles (project_id, profile_id)
+                    SELECT project_id, MIN(profile_id) FROM runtime_scopes
+                    GROUP BY project_id HAVING COUNT(*) = 1;",
                 )?;
             }
             migration.pragma_update(None, "user_version", SCHEMA_VERSION)?;
