@@ -558,3 +558,11 @@ footer > span:last-child { margin-inline-start: auto; }
 .studio-diff-source .is-meta { color: var(--muted); }
 .studio-approval .studio-diff-source { max-block-size: 14rem; }
 .studio-diff-view > .hint { padding: 6px 10px; }
+
+/* Prioritize opened conversations, then undisplayed saved entries. */
+.studio-conversation-nav { margin-block-start: 10px; padding-block-start: 0; border-block-start: 0; }
+.studio-open-view-select { min-block-size: 40px; }
+.studio-open-view-select[aria-current="page"] > bdi { color: var(--accent); }
+.studio-catalog { margin-block-start: 12px; }
+.studio-catalog .studio-session-list button { min-block-size: 34px; }
+.studio-diff-row::before { white-space: pre; content: attr(data-old-line) "   " attr(data-new-line); }

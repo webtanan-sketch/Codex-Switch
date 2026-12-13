@@ -163,7 +163,9 @@ function StudioProjectSessions({projectId, profileId, profiles, selectedId, sele
   }, [selectedView.key, selectedView.thread]);
 
   function showConversation(thread: string | null, native = false, title?: string) {
-    const existing = thread ? views.find(item => item.thread === thread && item.native === native) : undefined;
+    // A project/profile has one persisted unsent draft target. Reuse its
+    // existing view instead of creating multiple tabs that edit the same draft.
+    const existing = views.find(item => item.thread === thread && item.native === native);
     const view = existing ?? {
       key: thread ? `${native ? "codex" : "studio"}:${thread}` : `studio:new:${++viewCounter.current}`,
       thread,
@@ -206,7 +208,7 @@ function StudioProjectSessions({projectId, profileId, profiles, selectedId, sele
     }).then(value => {
       if (disposed) return;
       if (value && ["starting","running","stopping"].includes(value.state)) {
-        const key = value.threadId ? `studio:${value.threadId}` : `studio:restored:${value.id}`;
+        const key = value.threadId ? `studio:${value.threadId}` : "studio:new:0";
         setViews(current => current.some(view => view.key === key)
           ? current : [...current, {key,thread:value.threadId,native:false}]);
         setSelectedViewKey(key);
@@ -361,7 +363,14 @@ function StudioProjectSessions({projectId, profileId, profiles, selectedId, sele
 
   const mayLogin = status === "signed-out" || status === "identity-mismatch" || status === "invalid-credentials";
   const statusText = busy ? t("در حال بررسی نشست‌ها…") : error ? t(error) : status ? t(notices[status]) : "";
-  const selectedLabel = selectedView.title || (selectedView.thread ? t("گفت‌وگوی ذخیره‌شده") : t("گفت‌وگوی تازه"));
+  const openStudioThreads = new Set(views.filter(view => !view.native && view.thread).map(view => view.thread));
+  const unopenedThreads = catalog?.threads.filter(thread => !openStudioThreads.has(thread.id)) ?? [];
+  function viewLabel(view: ConversationView) {
+    const catalogTitle = !view.native && view.thread
+      ? catalog?.threads.find(thread => thread.id === view.thread)?.name?.trim() : undefined;
+    return view.title || catalogTitle || (view.thread ? t("گفت‌وگوی ذخیره‌شده") : t("گفت‌وگوی تازه"));
+  }
+  const selectedLabel = viewLabel(selectedView);
   const selectedType = t(selectedView.native ? "گفت‌وگوی Codex" : "گفت‌وگوی Studio");
   const compact = sidebarCollapsed && status === "ready" && runLookup === "ready";
   return <div className={`studio-session-layout${compact ? " is-sidebar-collapsed" : ""}`}>
@@ -401,24 +410,10 @@ function StudioProjectSessions({projectId, profileId, profiles, selectedId, sele
           </label>
           <button type="submit" disabled={busy || chatBusy || configurationBusy || catalogLoading}>{t("جست‌وجو")}</button>
         </form>
-        {catalogLoading && <p className="hint" role="status">{t("در حال خواندن گفتگوهای پروژه…")}</p>}
-        {catalogError && <p className="usage-error" role="status">{t(catalogError)}</p>}
-        {catalog && <section className="studio-catalog" aria-label={t("نشست‌های Codex")}>
-          <h4>{t("نشست‌های پروژه")}</h4>
-          {catalog.threads.length > 0 ? <ul className="studio-session-list">
-            {catalog.threads.map(thread => <li key={thread.id}><button type="button" disabled={busy || localChatBusy || configurationBusy}
-              aria-current={selectedView.thread === thread.id && !selectedView.native ? "page" : undefined}
-              onClick={() => showConversation(thread.id, false, thread.name ?? undefined)}>
-              <StudioIcon name="message"/><bdi>{thread.name || t("نشست بدون عنوان")}</bdi>
-            </button></li>)}
-          </ul> : <p className="hint">{t("نشستی برای این حساب و پروژه پیدا نشد.")}</p>}
-          {catalog.nextCursor && <button type="button" disabled={busy || chatBusy || configurationBusy || catalogLoading}
-            onClick={() => void loadThreads(catalog.nextCursor, catalogQuery)}>{t("گفتگوهای بیشتر")}</button>}
-        </section>}
         <nav className="studio-conversation-nav" aria-label={t("گفت‌وگوهای باز")}>
           <h4>{t("گفت‌وگوهای باز")}</h4>
           <ul>{views.map(view => {
-            const label = view.title || (view.thread ? t("گفت‌وگوی ذخیره‌شده") : t("گفت‌وگوی تازه"));
+            const label = viewLabel(view);
             const type = t(view.native ? "گفت‌وگوی Codex" : "گفت‌وگوی Studio");
             return <li key={view.key}>
               <div className="studio-open-view">
@@ -441,6 +436,20 @@ function StudioProjectSessions({projectId, profileId, profiles, selectedId, sele
             </li>;
           })}</ul>
         </nav>
+        {catalogLoading && <p className="hint" role="status">{t("در حال خواندن گفتگوهای پروژه…")}</p>}
+        {catalogError && <p className="usage-error" role="status">{t(catalogError)}</p>}
+        {catalog && <section className="studio-catalog" aria-label={t("نشست‌های Codex")}>
+          <h4>{t("نشست‌های پروژه")}</h4>
+          {unopenedThreads.length > 0 ? <ul className="studio-session-list">
+            {unopenedThreads.map(thread => <li key={thread.id}><button type="button" disabled={busy || localChatBusy || configurationBusy}
+              aria-current={selectedView.thread === thread.id && !selectedView.native ? "page" : undefined}
+              onClick={() => showConversation(thread.id, false, thread.name ?? undefined)}>
+              <StudioIcon name="message"/><bdi>{thread.name || t("نشست بدون عنوان")}</bdi>
+            </button></li>)}
+          </ul> : <p className="hint">{t(catalog.threads.length ? "همهٔ گفتگوهای این فهرست باز هستند." : "نشستی برای این حساب و پروژه پیدا نشد.")}</p>}
+          {catalog.nextCursor && <button type="button" disabled={busy || chatBusy || configurationBusy || catalogLoading}
+            onClick={() => void loadThreads(catalog.nextCursor, catalogQuery)}>{t("گفتگوهای بیشتر")}</button>}
+        </section>}
         {views.length > 1 && <p className="hint studio-shortcut-help">
           {t("میان‌بر جابه‌جایی بین گفت‌وگوها:")} <kbd dir="ltr">Ctrl+PageUp</kbd> / <kbd dir="ltr">Ctrl+PageDown</kbd>
         </p>}

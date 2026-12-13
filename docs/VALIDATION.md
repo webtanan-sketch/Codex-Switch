@@ -1,5 +1,11 @@
 # Validation record
 
+## V2 course correction — conversation navigation and draft identity (2026-12-13)
+
+Open conversation tabs now appear before saved conversations; the saved catalog hides Studio threads already represented by open tabs. Closing a tab returns its entry to the catalog when present. Titles fall back to the loaded authorized catalog. New Conversation reuses the existing unsent draft view for that project/profile because the persisted draft target does not distinguish multiple unsent tabs. Starting-run reattachment reuses the initial draft view when no native thread exists. Native Codex history remains read-only and separate; its pagination uses the last submitted search term, rejects duplicate requests and respects history-loading guards. No account, thread ownership or dispatch policy changed.
+
+Added synthetic UI assertions for a single unsent draft view and avoiding duplicate saved/open entries. Moli and native Windows acceptance remain unexecuted; native-history pagination and fast navigation need real integration checks. This is partial navigation consolidation, not a fully unified cross-source history.
+
 ## V2 course correction — shared diff review (2026-12-13)
 
 Git review and file-approval previews now share a read-only diff component with displayed addition/removal counts, old/new hunk line numbers where available, safe literal rendering, horizontal scrolling, and explicit source-text clipboard copying. Counts describe only the supplied preview; incomplete fragments are not assigned invented line numbers. No patch application, command execution or approval policy changed.

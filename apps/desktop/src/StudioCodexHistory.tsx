@@ -24,6 +24,8 @@ export function StudioCodexHistory({projectId, profileId, activeThread, onOpenTh
 }) {
   const [catalog, setCatalog] = useState<StudioProjectThreads>();
   const [query, setQuery] = useState("");
+  const [submittedQuery, setSubmittedQuery] = useState("");
+  const listing = useRef(false);
   const [listBusy, setListBusy] = useState(false);
   const [historyBusy, setHistoryBusy] = useState(false);
   const [listError, setListError] = useState("");
@@ -54,18 +56,23 @@ export function StudioCodexHistory({projectId, profileId, activeThread, onOpenTh
   }, [activeThread, profileId, projectId, t]);
 
   async function load(cursor: string | null = null) {
+    if (listing.current || disabled || historyBusy) return;
+    listing.current = true;
+    const searchTerm = cursor ? submittedQuery : query.trim();
     setListBusy(true);
     setListError("");
     try {
       const page = await invoke<StudioProjectThreads>("list_codex_threads", {
-        projectId, profileId, cursor, searchTerm: query.trim() || null,
+        projectId, profileId, cursor, searchTerm: searchTerm || null,
       });
       setCatalog(current => cursor && current
         ? {...page, threads:[...current.threads, ...page.threads.filter(item => !current.threads.some(old => old.id === item.id))]}
         : page);
+      setSubmittedQuery(searchTerm);
     } catch (problem) {
       setListError(message(problem, t));
     } finally {
+      listing.current = false;
       setListBusy(false);
     }
   }
@@ -102,7 +109,7 @@ export function StudioCodexHistory({projectId, profileId, activeThread, onOpenTh
       <label className="studio-account-select">{t("جست‌وجو در عنوان گفتگوها")}
         <input value={query} maxLength={200} onChange={event => setQuery(event.target.value)} />
       </label>
-      <button type="submit" disabled={listBusy || disabled}>{t("خواندن چت‌های Codex")}</button>
+      <button type="submit" disabled={listBusy || historyBusy || disabled}>{t("خواندن چت‌های Codex")}</button>
     </form>
     {listBusy && <p role="status">{t("در حال خواندن فهرست چت‌ها…")}</p>}
     {listError && <p className="usage-error" role="status">{listError}</p>}

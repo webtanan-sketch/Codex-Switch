@@ -365,8 +365,10 @@ try {
   await evaluate("document.querySelector('button[aria-label=\"Remove attachment drop.txt\"]').click()");
   await waitFor("document.querySelectorAll('.studio-attachments li').length===2");
   await waitFor("window.testCalls.some(call=>call.command==='save_studio_draft') && Array.from(document.querySelectorAll('.studio-session-scope button')).some(button=>button.textContent==='New conversation'&&!button.disabled)");
+  const openCountBeforeNew = await evaluate("document.querySelectorAll('.studio-conversation-nav [data-conversation-select]').length");
   await click('New conversation', studioScope);
   await waitFor("document.querySelector('#studio-prompt')?.value==='این فایل را توضیح بده' && document.querySelectorAll('.studio-attachments li').length===2");
+  assert.equal(await evaluate("document.querySelectorAll('.studio-conversation-nav [data-conversation-select]').length"),openCountBeforeNew);
   assert.equal(await evaluate("document.querySelector('.studio-chat button[type=submit]').disabled"),true);
   await evaluate("document.querySelector('.studio-attachment-consent input').click()");
   await waitFor("document.querySelector('.studio-chat button[type=submit]')?.disabled===false");
@@ -427,6 +429,8 @@ try {
   assert.equal(await evaluate("document.querySelector('.studio-chat .studio-chat-transcript b')===null"),true);
   await click('Saved project discussion', studioScope);
   await waitFor("document.querySelector('.studio-chat .studio-chat-transcript')?.textContent.includes('پاسخ ذخیره‌شده <b>safe</b>')");
+  assert.equal(await evaluate("document.querySelector('.studio-catalog')?.textContent.includes('Saved project discussion')"),false);
+  assert.equal(await evaluate("document.querySelector('.studio-conversation-nav [aria-current=page]')?.getAttribute('aria-label')?.endsWith('Saved project discussion')"),true);
   await waitFor(`${studioScope}.textContent.includes('A response is running in another conversation.')`);
   assert.equal(await evaluate("[...document.querySelectorAll('.studio-conversation-nav [data-conversation-select]')].some(button=>button.textContent.includes('Codex'))"),true);
   assert.equal(await evaluate("[...document.querySelectorAll('.studio-conversation-nav [data-conversation-select]')].filter(button=>button.textContent.includes('Codex')).every(button=>button.disabled)"),true);
