@@ -733,3 +733,11 @@ footer > span:last-child { margin-inline-start: auto; }
 .studio-archive-preview textarea { box-sizing:border-box;width:100%;resize:vertical;font-family:monospace;font-size:11px; }
 .studio-archive-confirm { border:1px solid #8c615d;border-radius:8px;padding:8px;display:flex;flex-wrap:wrap;gap:8px; }
 .studio-archive-confirm p { flex-basis:100%;margin:0; }
+
+/* Measured input size, not estimated billing or context usage. */
+.studio-prompt-footprint,.studio-context-variants { display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;font-size:11px;color:var(--muted);min-inline-size:0; }
+.studio-prompt-footprint small,.studio-context-variants small { flex-basis:100%;font-size:11px; }
+.studio-prompt-footprint[data-over-limit="true"] { color:#dc9a91; }
+.studio-context-variants { padding:8px;border:1px solid var(--line);border-radius:8px; }
+.studio-context-variants label { display:flex;align-items:center;gap:6px;flex-basis:100%; }
+.studio-context-variants input { width:auto;min-height:0; }

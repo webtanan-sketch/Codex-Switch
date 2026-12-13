@@ -5,10 +5,10 @@ import {StudioSkillPicker} from "./StudioSkillPicker";
 import {StudioModelCatalog} from "./StudioModelCatalog";
 import {classifyDraft, recommendRoute, type ModelPolicy} from "./studio-model-policy";
 import {StudioIcon} from "./StudioIcon";
+import {measurePrompt,MAX_PROMPT_BYTES,MAX_PROMPT_CODE_UNITS} from "./studio-context";
 
 const MAX_FILE_BATCH = 4;
 const MAX_BROWSER_BYTES = 8 * 1024 * 1024;
-const MAX_PROMPT_BYTES = 16 * 1024;
 
 const messages: Record<string, string> = {
   "attachment-format": "قالب فایل پشتیبانی نمی‌شود. تصویر PNG، JPEG یا WebP یا فایل متنی UTF-8 انتخاب کنید.",
@@ -73,7 +73,8 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, s
   const writeQueue = useRef(Promise.resolve());
   const submitting = useRef(false);
   const modelOptions = useRef<HTMLDetailsElement>(null);
-  const tooLong = new TextEncoder().encode(prompt).length > MAX_PROMPT_BYTES;
+  const footprint=useMemo(()=>measurePrompt(prompt),[prompt]);
+  const tooLong = !footprint.fits;
   const hasExternal = files.some(file => file.external);
   const hasExternalSkills = skills.some(skill => skill.external);
   const shareBlocked = (hasExternal && !consent) || (hasExternalSkills && !shareExternalSkills);
@@ -280,8 +281,8 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, s
     onDrop={drop} onPaste={paste}>
     {renew && <button type="button" disabled={locked} onClick={renew}>{t("تمدید ورود Studio")}</button>}
     <label className="sr-only" htmlFor="studio-prompt">{t("پیام شما")}</label>
-    <textarea id="studio-prompt" rows={2} dir="auto" value={prompt} maxLength={8192}
-      aria-describedby="studio-compose-help studio-compose-keys"
+    <textarea id="studio-prompt" rows={2} dir="auto" value={prompt} maxLength={MAX_PROMPT_CODE_UNITS}
+      aria-describedby="studio-compose-help studio-compose-keys studio-prompt-footprint"
       placeholder={t("دستور یا پیام خود را بنویسید…")}
       onKeyDown={event => {
         if (event.key !== "Enter" || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey
@@ -295,6 +296,11 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, s
           void persist(prompt).catch(problem => setError(studioDraftError(problem) ?? messages["draft-storage"]));
         }
       }}/>
+    <div id="studio-prompt-footprint" className="studio-prompt-footprint" data-over-limit={tooLong}>
+      <span>{t("حجم متن پیام")} <bdi>{footprint.bytes.toLocaleString()} / {MAX_PROMPT_BYTES.toLocaleString()}</bdi> {t("بایت")}</span>
+      <span><bdi>{footprint.codeUnits.toLocaleString()} / {MAX_PROMPT_CODE_UNITS.toLocaleString()}</bdi> {t("واحد UTF-16")}</span>
+      <small>{t("فقط متن؛ پیوست‌ها، مهارت‌ها و تاریخچه محاسبه نشده‌اند. این عدد تعداد توکن نیست.")}</small>
+    </div>
     <p id="studio-compose-help" className="sr-only">{t("فایل را اینجا رها کنید یا تصویر را از کلیپ‌بورد بچسبانید.")}</p>
     {files.length > 0 && <ul className="studio-attachments" aria-label={t("پیوست‌های پیش‌نویس")}>
       {files.map(file => <li key={file.id}>

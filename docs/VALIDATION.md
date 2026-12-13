@@ -1,5 +1,11 @@
 # Validation record
 
+## V2 course correction — measured local context sizing and lossless compact packets (2026-12-13)
+
+Added a shared UTF-8 byte/UTF-16 unit limit for composer text and scheduled packets (16 KiB and 8192 units). The composer displays the actual draft text size, excluding skills, attachments, hidden context and history. Prepared workflow packets retain the standard format by default; an explicit compact option uses named columns and rows instead of repeated report object keys. Every field and direct dependency remains intact, including Unicode, punctuation and evidence/authorization warnings. The compact option appears only if it fits both limits and saves bytes over the complete standard packet. No silent clipping, automatic send, inference, account change or token estimate. Measured byte savings do not establish model token or cost savings.
+
+Four new standalone context tests and five existing scheduler tests passed locally on Node 22.16.0; TypeScript 5.8.3 strict noEmit helper check passed. Tested helper blob beef35f32047463d5a10c1ca8f2a152bae907ba5, updated handoff blob 20a8020494be5ef6db9e5962650a0f33d26ff076 and test blob 3e36a9d1bf3957902c50b85332392d755ba1bd82. Full desktop and Rust/Windows integration remain untested here.
+
 ## V2 course correction — historical handoff archive and capacity management (2026-12-13)
 
 Added a project-scoped archive index with count and capacity, read-only historical report preview and explicitly confirmed deletion of one historical revision. Native deletion is an immediate transaction checking the actual saved plan revision, archived revision strictly older than active, and expected report count. It never deletes current reports, plans or other projects; no automatic deletion. Historic text is not restored into active readiness or scheduling. The index is metadata, the selected report envelopes are decrypted through the existing read path. Original plan snapshots were not retained by earlier schemas, so only report text and revision/task IDs are recoverable. Deletion is logical SQLite deletion, not a secure disk wipe. Added native and synthetic UI scenarios; native/desktop execution is outstanding. No schema change.

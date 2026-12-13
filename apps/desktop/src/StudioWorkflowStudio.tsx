@@ -3,7 +3,8 @@ import {invoke} from "@tauri-apps/api/core";
 import {buildTaskBrief} from "./studio-role-contract";
 import {StudioWorkflowHandoffs} from "./StudioWorkflowHandoffs";
 import {StudioWorkflowArchive} from "./StudioWorkflowArchive";
-import {summarizeHandoffs,planNextTasks,prepareScheduledBrief,type HandoffStatus,type WorkflowHandoff} from "./studio-handoff";
+import {summarizeHandoffs,planNextTasks,prepareScheduledPacket,type HandoffStatus,type WorkflowHandoff} from "./studio-handoff";
+import {measurePrompt,MAX_PROMPT_BYTES,MAX_PROMPT_CODE_UNITS,type PreparedPacket} from "./studio-context";
 import {analyzeWorkflow,createTask,removeTask,setDependency,starterWorkflow,
   ROLES,POLICIES,ROLE_POLICY,MAX_TASKS,MAX_TITLE,MAX_OBJECTIVE,
   type AgentRole,type AgentPolicy,type WorkflowTask,type GraphProblem} from "./studio-workflow";
@@ -52,7 +53,8 @@ export function StudioWorkflowStudio({projectId,projectName,onDismiss,t}:{
   const [snapshot,setSnapshot]=useState<{key:string;rows:WorkflowHandoff[]}|null>(null);
   const [reportError,setReportError]=useState<string|null>(null);
   const [schedulerPaused,setSchedulerPaused]=useState(false);
-  const [prepared,setPrepared]=useState<{key:string;taskId:string;text:string}|null>(null);
+  const [prepared,setPrepared]=useState<{key:string;taskId:string;packet:PreparedPacket|null}|null>(null);
+  const [useCompact,setUseCompact]=useState(false);
   const reportKey=!dirty&&!conflict&&revision!==null&&revision>0?JSON.stringify([projectId,revision]):null;
   const reports=reportKey!==null&&snapshot?.key===reportKey?snapshot.rows:null;
   const locked=revision===null||saving||handoffBusy;
@@ -117,6 +119,8 @@ export function StudioWorkflowStudio({projectId,projectName,onDismiss,t}:{
   const schedule=progress&&reports?planNextTasks(tasks,reports):null;
   const currentPrepared=prepared&&prepared.key===reportKey&&selected?.id===prepared.taskId
     && !schedulerPaused&&schedule?.candidates.some(candidate=>candidate.id===prepared.taskId)?prepared:null;
+  const preparedText=currentPrepared?.packet?(useCompact?currentPrepared.packet.compact:currentPrepared.packet.standard):null;
+  const preparedSize=preparedText?measurePrompt(preparedText):null;
   function selectTask(id:string) {
     if(handoffPending.current)return;
     setPrepared(null);setSelectedId(id);setProblem(null);
@@ -124,9 +128,9 @@ export function StudioWorkflowStudio({projectId,projectName,onDismiss,t}:{
   function prepareTask(id:string) {
     if(!reportKey||revision===null||!reports||!schedule||schedulerPaused||locked||handoffPending.current)return;
     const brief=buildTaskBrief(tasks,id);
-    const packet=brief?prepareScheduledBrief(projectId,revision,tasks,reports,id,brief):null;
+    const packet=brief?prepareScheduledPacket(projectId,revision,tasks,reports,id,brief):null;
     selectTask(id);
-    setPrepared({key:reportKey,taskId:id,text:packet??""});
+    setUseCompact(false);setPrepared({key:reportKey,taskId:id,packet});
   }
   const brief=analysis.ok && selected ? buildTaskBrief(tasks,selected.id) : null;
   const title=(task:WorkflowTask)=>task.title.trim()||t(labels[task.role]);
@@ -230,8 +234,21 @@ export function StudioWorkflowStudio({projectId,projectName,onDismiss,t}:{
           "هیچ وظیفهٔ آماده‌ای وجود ندارد؛ مشخصات و پیش‌نیازها را بررسی کنید.")}</p>}
       {currentPrepared&&<div className="studio-scheduler-packet">
         <strong>{t("دستور آمادهٔ بررسی")} · <bdi>{currentPrepared.taskId}</bdi></strong>
-        {currentPrepared.text?<><p className="hint">{t("این متن را پس از بررسی در گفت‌وگوی همان پروژه کپی کنید؛ ارسال خودکار انجام نمی‌شود.")}</p>
-          <textarea readOnly dir="ltr" rows={10} value={currentPrepared.text} aria-label={t("دستور آمادهٔ بررسی")}
+        {currentPrepared.packet&&<div className="studio-context-variants">
+          <span>{t("حجم نسخهٔ عادی")} · <bdi>{currentPrepared.packet.standardBytes.toLocaleString()}</bdi> {t("بایت")}</span>
+          {currentPrepared.packet.compact!==null&&currentPrepared.packet.compactBytes!==null&&<>
+            <label><input type="checkbox" checked={useCompact} onChange={event=>setUseCompact(event.target.checked)}/>
+              {t("استفاده از ساختار فشردهٔ بدون حذف اطلاعات")}</label>
+            <span>{t("کاهش حجم متن")} · <bdi>{(currentPrepared.packet.standardBytes-currentPrepared.packet.compactBytes).toLocaleString()}</bdi> {t("بایت")}</span>
+          </>}
+          <small>{t("کاهش بایت به معنی کاهش قطعی توکن نیست.")}</small>
+        </div>}
+        {preparedText&&preparedSize?<><p className="hint">{t("این متن را پس از بررسی در گفت‌وگوی همان پروژه کپی کنید؛ ارسال خودکار انجام نمی‌شود.")}</p>
+          <div className="studio-prompt-footprint">
+            <span><bdi>{preparedSize.bytes.toLocaleString()} / {MAX_PROMPT_BYTES.toLocaleString()}</bdi> {t("بایت")}</span>
+            <span><bdi>{preparedSize.codeUnits.toLocaleString()} / {MAX_PROMPT_CODE_UNITS.toLocaleString()}</bdi> {t("واحد UTF-16")}</span>
+          </div>
+          <textarea readOnly dir="ltr" rows={10} value={preparedText} aria-label={t("دستور آمادهٔ بررسی")}
             onFocus={event=>event.currentTarget.select()}/></>
           :<p className="usage-error" role="alert">{t("بستهٔ وظیفه نامعتبر یا بزرگ‌تر از ظرفیت پیام است؛ گزارش‌ها را بررسی کنید.")}</p>}
       </div>}

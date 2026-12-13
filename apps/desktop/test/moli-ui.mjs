@@ -209,6 +209,8 @@ try {
   await waitFor("document.querySelectorAll('[data-schedule-id]').length===1");
   await click('Prepare task brief', "document.querySelector('[data-schedule-id=task-1]')");
   await waitFor("document.querySelector('.studio-scheduler-packet textarea')?.value.includes('MANUAL WORKFLOW PREPARATION')");
+  assert.equal(await evaluate("document.querySelector('.studio-scheduler-packet .studio-prompt-footprint')!==null"),true);
+  assert.equal(await evaluate("document.querySelector('.studio-scheduler-packet .studio-context-variants input')===null"),true);
   await click('Pause preparation', "document.querySelector('.studio-workflow-scheduler')");
   await waitFor("document.querySelector('.studio-scheduler-packet')===null && document.querySelectorAll('[data-schedule-id]').length===0");
   await click('Resume preparation', "document.querySelector('.studio-workflow-scheduler')");

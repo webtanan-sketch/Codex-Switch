@@ -97,3 +97,7 @@ The native current-revision read transaction checks the saved plan and encrypted
 ### Historical handoff archive
 
 The archive groups existing reports by revision and exposes the 96-report capacity. The current revision is protected. Historical reports are copyable as explicitly marked JSON data without original plan snapshots. A separate confirmation can prune one older revision; native compare-and-delete checks project, current revision and expected count transactionally. No automatic pruning, live dependency changes or execution authorization. Earlier plan graphs cannot be reconstructed reliably from task IDs alone.
+
+### Local context sizing and lossless packet variants
+
+The composer and scheduler share UTF-8 and UTF-16 text limits. A prepared packet can optionally use a named-column JSON representation for its direct prerequisite reports, only when it is smaller in bytes and fits both composer limits. Standard remains the default; report fields are preserved exactly, and manual review precedes sending. The interface measures bytes rather than guessing tokens, and excludes provider history, skill bodies, attachments and hidden context. Actual native usage and task quality must be measured independently before claiming a token saving.
