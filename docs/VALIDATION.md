@@ -1,5 +1,11 @@
 # Validation record
 
+## V2 course correction — independent project admission rules (2026-12-13)
+
+Added a typed admission check to the actual desktop start path under the run registry lock. Protected active/settling jobs count against the shared CURRENT_DISPATCH_LIMIT (still one). The check rejects a shared scope/home, the same project or overlapping canonical directory components (including nested projects and cross-project/private-home overlaps), and concurrent write-capable or Full Access claims. Windows case variants are compared conservatively. Distinct busy/conflict messages are translated. The worker revalidates its authorized profile/scope immediately before native launch, in addition to the existing thread checkpoint. No account selection, quota routing, automatic queue dispatch or new concurrency is enabled. This check is not filesystem containment: hardlinks, shared Git metadata, path mutations and OS-wide writers require separate validation.
+
+Added five pure Rust policy tests (one Windows-specific). Rust toolchain and native Windows acceptance are unavailable; tests remain unexecuted. Verify integrated builds and real independent scopes before increasing the dispatch limit.
+
 ## V2 course correction — bounded wire request ledger and connection retirement (2026-12-13)
 
 Transport tracks up to eight outstanding client request IDs, removes each exactly once on a reply, rejects unknown/duplicate IDs, and marks ambiguous writes or broken/malformed receive paths tainted. A tainted transport cannot issue more commands. Successful one-shot operations have a bounded 100 ms retirement window to consume outstanding late replies, without issuing requests or approving server actions; the connection is still closed and the operation result is not replaced by a retirement error. This ledger is a prerequisite, not proof of reusable native thread state. No persistent idle pool, retries, or new inference concurrency is enabled.

@@ -22,7 +22,7 @@ pub use compatibility::{
     inspect_project_configuration, ConfigurationReport, McpStartup, McpStartupState,
 };
 pub use history::{read_current_account_project_history, read_project_history, ThreadHistory};
-pub use resources::{sample_host_resources, HostResources};
+pub use resources::{sample_host_resources, HostResources, CURRENT_DISPATCH_LIMIT};
 pub use skills::{list_project_skills, ProjectSkills, SkillOptions, SkillSummary};
 pub use steer::{SteerRequest, SteerResult};
 pub use usage::{TokenCounts, TurnUsage, MAX_STUDIO_TOKENS};

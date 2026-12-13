@@ -9,7 +9,7 @@ use crate::{
 use codex_runtime::{
     run_text_turn, ApprovalPrompt, CommandActivity, McpStartup, ProbeError, ReviewDecision,
     SkillOptions, SteerRequest, SteerResult, TextEvent, TextTurnOutcome, TurnAttachment, TurnControl, TurnInput, TurnUsage,
-    MAX_PROMPT_BYTES, MAX_STUDIO_TOKENS,
+    CURRENT_DISPATCH_LIMIT, MAX_PROMPT_BYTES, MAX_STUDIO_TOKENS,
 };
 use serde::{Deserialize, Serialize};
 use std::sync::{
@@ -26,6 +26,9 @@ use workspace_core::{
 #[path = "studio_run_registry.rs"]
 mod registry;
 use registry::ScopedRuns;
+#[path = "studio_admission.rs"]
+mod admission;
+use admission::{Access, Claim};
 
 const MAX_MESSAGES: usize = 16;
 const MAX_MESSAGE_BYTES: usize = 24 * 1024;
@@ -120,13 +123,28 @@ impl ChatJob {
 pub(super) struct ChatJobs(ScopedRuns<Arc<ChatJob>>);
 
 impl ChatJobs {
-    fn any_running(&self) -> Result<bool, &'static str> {
+    fn admit(&self, project: &str, scope: &RuntimeScope, access: Access) -> Result<(), &'static str> {
+        let mut active = Vec::new();
         for job in self.0.values() {
-            if job.blocks_replacement()? {
-                return Ok(true);
-            }
+            if !job.blocks_replacement()? { continue; }
+            let snapshot = job.snapshot()?;
+            active.push(Claim {
+                project: &job.project,
+                scope: &job.scope.id,
+                folder: &job.scope.project_folder,
+                home: &job.scope.home,
+                access: Access::from_flags(snapshot.review_changes, snapshot.full_access),
+            });
         }
-        Ok(false)
+        let requested = Claim {
+            project,
+            scope: &scope.id,
+            folder: &scope.project_folder,
+            home: &scope.home,
+            access,
+        };
+        admission::check(&requested, &active, CURRENT_DISPATCH_LIMIT)
+            .map_err(|block| block.code())
     }
 
     pub(super) fn running_for(&self, profile: &str) -> Result<bool, &'static str> {
@@ -235,13 +253,11 @@ pub(super) async fn start_studio_chat(
             return Err("login-busy");
         }
         let mut jobs = app.studio_chat.lock().map_err(|_| "storage")?;
-        // Keep the existing global dispatch gate until the independent-worker
-        // acceptance tests pass. A registry is not authorization for parallel use.
-        if jobs.any_running()? {
-            return Err("turn-busy");
-        }
         let profile = enabled_profile(&app, &profile_id)?;
         let scope = ready_scope(&app, &project_id, &profile)?;
+        // Admission and publication share the registry lock. The current
+        // limit stays one; disjoint-root policy alone cannot enable concurrency.
+        jobs.admit(&project_id, &scope, Access::from_flags(review_changes, full_access))?;
         let executable = executable(&app)?;
         let catalog = catalog(&app);
         if let Some(thread) = &thread_id {
@@ -325,6 +341,11 @@ pub(super) async fn start_studio_chat(
             let mut captured_logs = Vec::new();
             let scope = &job.scope;
             let result = files.inputs(&submission).and_then(|attachments| {
+                // A disabled/replaced account or moved project between admission
+                // and worker startup must not launch a native operation.
+                let app = worker_handle.state::<App>();
+                ensure_unchanged(&app, &job.project, &job.identity, scope)
+                    .map_err(|_| ProbeError::Scope)?;
                 let mut control = decisions
                     .as_ref()
                     .map_or_else(

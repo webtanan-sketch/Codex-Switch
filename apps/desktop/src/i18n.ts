@@ -306,6 +306,8 @@ export const english: Record<string,string> = {
   "دسترسی کامل برای پیام بعدی": "Full access for next message",
   "درخواست دسترسی کامل": "Full access requested",
   "بدون Sandbox و تأیید موردی: ایجنت می‌تواند فایل‌ها، اطلاعات ورود و شبکهٔ قابل دسترس کاربر ویندوز را بخواند یا تغییر دهد. فقط برای کار مورداعتماد فعال کنید. این گزینه مجوز مدیر سیستم یا سازمان را تغییر نمی‌دهد.": "No sandbox or per-action approval: the agent can read or change files and credentials and access the network available to your Windows user. Enable only for trusted work. This does not override OS or organization permissions.",
+  "پوشهٔ این پروژه با محیط اجرای فعال مشترک یا تو‌در‌تو است. ابتدا اجرای قبلی را تمام کنید.": "This project folder overlaps the active workspace. Finish the previous run first.",
+  "اجرای دارای دسترسی نوشتن یا Full Access به ظرفیت اختصاصی نیاز دارد. ابتدا اجرای فعال را تمام کنید.": "A write-capable or Full Access run needs exclusive capacity. Finish the active run first.",
   "Codex در پروژهٔ دیگری مشغول است. آن گفت‌وگو را کامل یا متوقف کنید.": "Codex already has an active conversation. Finish it or stop it first.",
   "این نسخهٔ Codex از اجرای گفت‌وگو پشتیبانی نمی‌کند.": "This Codex version does not support starting a conversation.",
   "بخشی از پاسخ به دلیل طول زیاد در این نما نمایش داده نشده است.": "Part of the response is too long to display here.",
