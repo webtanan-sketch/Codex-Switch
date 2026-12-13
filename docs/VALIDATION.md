@@ -1,5 +1,11 @@
 # Validation record
 
+## V2 course correction — automatic conversation catalog (2026-12-13)
+
+When an existing project scope reports ready, Studio requests its first conversation page automatically, without inference or a start-turn request. The authorized account selector collapses into a settings disclosure once ready; account changes remain explicit. Catalog loading/errors are distinct from sign-in state. Requests have a generation guard; pagination uses the last successful query rather than edited but unsubmitted search input. Opening a listed conversation keeps its name.
+
+The synthetic Moli scenario now expects automatic catalog hydration and no dispatch before user input. Tests have been edited but not executed by the remote editor. This increment does not implement native-history migration, quota-based identity reassignment, parallel dispatch, or full chat acceptance. Native Windows verification remains open.
+
 ## V2 course correction — composer continuity increment (2026-12-13)
 
 Keep the composer visible during a running turn. Once the native turn is acknowledged and the submitted draft is consumed, reload the correct thread's draft; text and supported attachments can be prepared while sending stays explicitly disabled. Stop remains beside Send. Enter submits only when safe; Shift+Enter and IME composition retain normal input behavior. No queue or steering request is dispatched yet. Do not mark U02 complete.

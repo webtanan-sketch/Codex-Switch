@@ -238,6 +238,10 @@ try {
   await evaluate("window.completeStudioLogin('b',true)");
   await click('Check sign-in status', studioScope);
   await waitFor(`${studioScope}.textContent.includes('ready to read')`);
+  await waitFor(`${studioScope}.querySelector('.studio-session-list')?.textContent.includes('Saved project discussion')`);
+  assert.equal(await evaluate("window.testCalls.filter(call=>call.command==='list_studio_threads').length"),1);
+  assert.equal(await evaluate("window.testCalls.some(call=>call.command==='start_studio_chat')"),false);
+  assert.equal(await evaluate(`${studioScope}.querySelector('.studio-account-settings').open`),false);
   await waitFor(`${studioScope}.querySelector('.studio-recovery-list')?.querySelectorAll('li').length===2`);
   assert.equal(await evaluate(`${studioScope}.textContent.includes('Studio never retries automatically.')`),true);
   assert.deepEqual(await evaluate("window.testCalls.find(call=>call.command==='list_studio_recoveries').args"),
@@ -268,7 +272,6 @@ try {
   assert.deepEqual(await evaluate("window.testCalls.find(call=>call.command==='inspect_studio_configuration').args"), {projectId:'project-a',profileId:'b'});
   await click('Codex compatibility', studioScope);
   console.log('PASS: explicit scope-bound configuration report, policy provenance, Rules, and unconfigured sandbox status');
-  await click('Read project sessions', studioScope);
   await waitFor(`${studioScope}.querySelector('.studio-session-list')?.textContent.includes('Saved project discussion')`);
   assert.deepEqual(await evaluate("window.testCalls.find(call=>call.command==='list_studio_threads').args"),
     {projectId:'project-a',profileId:'b',cursor:null,searchTerm:null});

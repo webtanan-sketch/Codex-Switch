@@ -121,6 +121,10 @@ function StudioProjectSessions({projectId, profileId, profiles, selectedId, sele
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
   const [catalog, setCatalog] = useState<StudioProjectThreads>();
+  const [catalogLoading, setCatalogLoading] = useState(false);
+  const [catalogError, setCatalogError] = useState("");
+  const catalogRequest = useRef(0);
+  const [catalogQuery, setCatalogQuery] = useState("");
   const [threadQuery, setThreadQuery] = useState("");
   const [recoveries, setRecoveries] = useState<StudioRecoveryIntent[]>([]);
   const [recoveryLoading, setRecoveryLoading] = useState(false);
@@ -251,7 +255,11 @@ function StudioProjectSessions({projectId, profileId, profiles, selectedId, sele
   async function load(command: "studio_scope_status" | "authorize_studio_scope" | "begin_studio_login", renew = false) {
     setBusy(true);
     setError("");
+    ++catalogRequest.current;
+    setCatalogLoading(false);
+    setCatalogError("");
     setCatalog(undefined);
+    setStatus(undefined);
     try {
       const args = {projectId, profileId};
       setStatus(await invoke<StudioScopeStatus>(command, command === "begin_studio_login" ? {...args, renew} : args));
@@ -262,22 +270,38 @@ function StudioProjectSessions({projectId, profileId, profiles, selectedId, sele
     }
   }
 
-  async function loadThreads(cursor: string | null = null) {
-    setBusy(true);
-    setError("");
+  const loadThreads = useCallback(async (cursor: string | null, query: string) => {
+    const request = ++catalogRequest.current;
+    setCatalogLoading(true);
+    setCatalogError("");
     try {
       const page = await invoke<StudioProjectThreads>("list_studio_threads", {
-        projectId, profileId, cursor, searchTerm: threadQuery.trim() || null,
+        projectId, profileId, cursor, searchTerm: query.trim() || null,
       });
+      if (request !== catalogRequest.current) return;
       setCatalog(current => cursor && current
         ? {...page, threads: [...current.threads, ...page.threads.filter(item => !current.threads.some(old => old.id === item.id))]}
         : page);
+      setCatalogQuery(query.trim());
     } catch (problem) {
-      setError(scopeError(problem));
+      if (request === catalogRequest.current) setCatalogError(scopeError(problem));
     } finally {
-      setBusy(false);
+      if (request === catalogRequest.current) setCatalogLoading(false);
     }
-  }
+  }, [projectId, profileId]);
+
+  // A ready authorized project loads its own existing conversations once.
+  // Never start a turn, authorize an account, or select an identity here.
+  useEffect(() => {
+    if (status === "ready") void loadThreads(null, "");
+    else {
+      ++catalogRequest.current;
+      setCatalogLoading(false);
+      setCatalog(undefined);
+      setCatalogError("");
+    }
+    return () => { ++catalogRequest.current; };
+  }, [status, loadThreads]);
 
   async function markRecoveryReviewed(intentId: string) {
     setReviewingRecovery(intentId);
@@ -299,14 +323,17 @@ function StudioProjectSessions({projectId, profileId, profiles, selectedId, sele
   return <div className="studio-session-layout">
     <aside className="studio-thread-sidebar" aria-labelledby="studio-sessions-title">
       <h3 id="studio-sessions-title">{t("گفت‌وگوها")}</h3>
-      <label className="studio-account-select">
-        {t("حساب Studio")}
-        <select value={selectedId} disabled={profiles.length === 0 || busy || chatBusy || selectingProfile}
-          onChange={event => onSelectProfile(event.target.value)}>
-          {profiles.map(item => <option key={item.id} value={item.id} dir="auto">{item.name}</option>)}
-        </select>
-      </label>
-      {statusText && <p className={`studio-scope-status ${error ? "is-error" : ""}`} role="status">{statusText}</p>}
+      <details className="studio-account-settings" open={status !== "ready" || Boolean(error)}>
+        <summary>{t("حساب Studio")} · <bdi>{profiles.find(item => item.id === selectedId)?.name}</bdi></summary>
+        <label className="studio-account-select">
+          {t("حساب Studio")}
+          <select value={selectedId} disabled={profiles.length === 0 || busy || chatBusy || catalogLoading || selectingProfile}
+            onChange={event => onSelectProfile(event.target.value)}>
+            {profiles.map(item => <option key={item.id} value={item.id} dir="auto">{item.name}</option>)}
+          </select>
+        </label>
+        {statusText && <p className={`studio-scope-status ${error ? "is-error" : ""}`} role="status">{statusText}</p>}
+      </details>
       {status === "unbound" && <button type="button" disabled={busy}
         onClick={() => void load("authorize_studio_scope")}>{t("تأیید حساب برای پروژه")}</button>}
       {mayLogin && <button className="primary" type="button" disabled={busy}
@@ -317,30 +344,32 @@ function StudioProjectSessions({projectId, profileId, profiles, selectedId, sele
         <div className="studio-sidebar-actions">
           <button className="primary" type="button" disabled={busy || localChatBusy || configurationBusy}
             onClick={() => showConversation(null)}>{t("گفت‌وگوی جدید")}</button>
-          <button type="button" disabled={busy || chatBusy || configurationBusy}
-            onClick={() => void loadThreads()}>{t("خواندن نشست‌های پروژه")}</button>
+          <button type="button" disabled={busy || chatBusy || configurationBusy || catalogLoading}
+            onClick={() => void loadThreads(null, threadQuery)}>{t("به‌روزرسانی")}</button>
         </div>
         <form className="studio-thread-search" role="search" onSubmit={event => {
           event.preventDefault();
-          void loadThreads(null);
+          if (!catalogLoading && !chatBusy) void loadThreads(null, threadQuery);
         }}>
           <label className="studio-account-select">
             {t("جست‌وجو در عنوان گفتگوها")}
             <input value={threadQuery} maxLength={200} onChange={event => setThreadQuery(event.target.value)} />
           </label>
-          <button type="submit" disabled={busy || chatBusy || configurationBusy}>{t("جست‌وجو")}</button>
+          <button type="submit" disabled={busy || chatBusy || configurationBusy || catalogLoading}>{t("جست‌وجو")}</button>
         </form>
+        {catalogLoading && <p className="hint" role="status">{t("در حال خواندن گفتگوهای پروژه…")}</p>}
+        {catalogError && <p className="usage-error" role="status">{t(catalogError)}</p>}
         {catalog && <section className="studio-catalog" aria-label={t("نشست‌های Codex")}>
           <h4>{t("نشست‌های پروژه")}</h4>
           {catalog.threads.length > 0 ? <ul className="studio-session-list">
             {catalog.threads.map(thread => <li key={thread.id}><button type="button" disabled={busy || localChatBusy || configurationBusy}
               aria-current={selectedView.thread === thread.id && !selectedView.native ? "page" : undefined}
-              onClick={() => showConversation(thread.id)}>
+              onClick={() => showConversation(thread.id, false, thread.name ?? undefined)}>
               <bdi>{thread.name || t("نشست بدون عنوان")}</bdi>
             </button></li>)}
           </ul> : <p className="hint">{t("نشستی برای این حساب و پروژه پیدا نشد.")}</p>}
-          {catalog.nextCursor && <button type="button" disabled={busy || chatBusy || configurationBusy}
-            onClick={() => void loadThreads(catalog.nextCursor)}>{t("گفتگوهای بیشتر")}</button>}
+          {catalog.nextCursor && <button type="button" disabled={busy || chatBusy || configurationBusy || catalogLoading}
+            onClick={() => void loadThreads(catalog.nextCursor, catalogQuery)}>{t("گفتگوهای بیشتر")}</button>}
         </section>}
         <nav className="studio-conversation-nav" aria-label={t("گفت‌وگوهای باز")}>
           <h4>{t("گفت‌وگوهای باز")}</h4>
@@ -425,7 +454,7 @@ function StudioProjectSessions({projectId, profileId, profiles, selectedId, sele
           onOpenThread={(thread, title) => showConversation(thread, true, title)} t={t}/>
         {!selectedView.native && (
           <StudioChat key={selectedView.key} projectId={projectId} profileId={profileId}
-            selectedThread={selectedView.thread} disabled={configurationBusy || Boolean(activeRun && activeRun.viewKey !== selectedView.key)}
+            selectedThread={selectedView.thread} disabled={configurationBusy || catalogLoading || Boolean(activeRun && activeRun.viewKey !== selectedView.key)}
             onBusyChange={onChatBusyChange} restoreActiveRun={activeRun?.viewKey === selectedView.key} t={t}
             onRenew={() => { if (!busy && !configurationBusy) void load("begin_studio_login", true); }}/>
         )}
