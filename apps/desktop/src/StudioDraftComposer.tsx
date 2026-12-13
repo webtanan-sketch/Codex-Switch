@@ -73,6 +73,8 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, s
   const [workflowNotice,setWorkflowNotice]=useState("");
   const revision = useRef(0);
   const savedPrompt = useRef("");
+  // Persist completion must trigger a render when the user clears a draft.
+  const [persistedEmpty,setPersistedEmpty]=useState(false);
   const writeQueue = useRef(Promise.resolve());
   const submitting = useRef(false);
   const modelOptions = useRef<HTMLDetailsElement>(null);
@@ -108,6 +110,7 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, s
       if (!active) return;
       revision.current = draft.revision;
       savedPrompt.current = draft.prompt;
+      setPersistedEmpty(draft.prompt==="");
       setPrompt(draft.prompt);
       setFiles(draft.attachments);
       setLoaded(true);
@@ -127,6 +130,7 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, s
       if (savedPrompt.current === text) return;
       revision.current = await invoke<number>("save_studio_draft", {target, revision: revision.current, prompt: text});
       savedPrompt.current = text;
+      setPersistedEmpty(text==="");
     });
     writeQueue.current = task.catch(() => {});
     return task;
@@ -144,7 +148,7 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, s
     return () => { active = false; clearTimeout(timer); };
   }, [loaded, prompt, target, tooLong, busy]);
 
-  const canImport=canImportWorkflow(workflowTransfer,projectId,threadId,prompt,savedPrompt.current,files.length,skills.length,
+  const canImport=canImportWorkflow(workflowTransfer,projectId,threadId,prompt,persistedEmpty?"":"nonempty",files.length,skills.length,
     locked||sendDisabled||sendBlocked||fullAccess||reviewChanges||skillsLoading||modelLoading);
   async function importWorkflow(){
     if(!workflowTransfer||!canImport||submitting.current)return;
@@ -155,7 +159,7 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, s
       if(savedPrompt.current!=="")throw Error("draft-conflict");
       const next=await invoke<number>("stage_studio_workflow_draft",{target,source:transfer.source,revision:revision.current,prompt:transfer.prompt});
       if(next!==revision.current+1)throw Error("draft-conflict");
-      revision.current=next;savedPrompt.current=transfer.prompt;setPrompt(transfer.prompt);
+      revision.current=next;savedPrompt.current=transfer.prompt;setPersistedEmpty(false);setPrompt(transfer.prompt);
       onWorkflowImported(transfer);setWorkflowNotice("دستور در پیش‌نویس ذخیره شد؛ برای اجرا آن را بررسی و ارسال کنید.");
     }catch{
       setError("انتقال دستور انجام نشد؛ نسخه‌ها، پیش‌نیازها و خالی بودن پیش‌نویس را بررسی کنید.");

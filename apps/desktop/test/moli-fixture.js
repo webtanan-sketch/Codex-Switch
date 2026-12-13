@@ -366,7 +366,8 @@
         const plan=workflowPlans.get(target.projectId);
         const task=plan?.tasks.find(row=>row.id===source.taskId);
         const reports=workflowHandoffs.get(target.projectId+"/"+source.planRevision)??[];
-        if(target.threadId!==null||target.projectId!==source.projectId||draft.revision!==revision||draft.prompt!==""||draft.attachments.length||
+        if(!projectScopes.has(`${target.projectId}/${target.profileId}`)||studioLogins.get(target.profileId)!=='ready'||
+          target.threadId!==null||target.projectId!==source.projectId||draft.revision!==revision||draft.prompt!==""||draft.attachments.length||
           !task||plan.revision!==source.planRevision||reports.some(row=>row.taskId===source.taskId)||
           !task.dependsOn.every(id=>reports.some(row=>row.taskId===id))||
           (source.memoryRevision!==null&&projectMemory.get(target.projectId)?.revision!==source.memoryRevision))throw 'draft-conflict';
