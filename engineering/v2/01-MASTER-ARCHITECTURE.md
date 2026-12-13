@@ -149,3 +149,7 @@ Use feature flags and reversible migrations; each gate has an independently revi
 - GitHub repository visibility: https://docs.github.com/en/repositories/creating-and-managing-repositories/about-repositories
 
 References checked 2026-12-10; use version-specific official schema and installed CLI for implementation. This document contains design choices, not completed functionality or a certification of compliance/security. Keep future confidential revisions and audit artifacts outside public Git history until an authorized private repository is established.
+
+## Mandatory correction precedence — 2026-12-13
+
+For ongoing V2 work, read `05-MANDATORY-COURSE-CORRECTION.md`, `06-INTERACTIVE-CHAT-UX-STANDARD.md`, and `07-FUNCTIONAL-ACCEPTANCE-TESTS.md` in this directory before implementing. Their revised delivery order and UX acceptance supersede conflicting earlier design choices. Preserve authentication, scope ownership, security, provider limits and user approval constraints; no identity rotation on quota exhaustion. The owner has authorized incremental implementation, not unrelated releases or visibility changes.

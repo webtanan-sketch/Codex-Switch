@@ -47,3 +47,7 @@ Perform **Gate 0 — baseline and compatibility audit** only. Read the accompany
 - whether any private docs or credentials were accidentally tracked (do not output contents).
 
 Do not start mass refactoring or later gates until the owner authorizes implementation. Keep private audit artifacts under the ignored local directory `private-docs/`, or in an owner-approved private repository. Do not force-add them to public Git. If local source has changed since baseline, reconcile and report rather than reverting user changes.
+
+## Mandatory correction precedence — 2026-12-13
+
+For ongoing V2 work, read `05-MANDATORY-COURSE-CORRECTION.md`, `06-INTERACTIVE-CHAT-UX-STANDARD.md`, and `07-FUNCTIONAL-ACCEPTANCE-TESTS.md` in this directory before implementing. Their revised delivery order and UX acceptance supersede conflicting earlier design choices. Preserve authentication, scope ownership, security, provider limits and user approval constraints; no identity rotation on quota exhaustion. The owner has authorized incremental implementation, not unrelated releases or visibility changes.

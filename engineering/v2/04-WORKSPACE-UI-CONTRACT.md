@@ -19,3 +19,7 @@ Make the selected local project and its conversations the main place to work. A 
 - At 1280 by 800 and at narrow widths, the active chat remains the primary surface and the conversation list stays usable.
 - Open project, choose account, load saved conversations, open native Codex history, switch an open conversation, compose, attach, review, approve, stop, and recover retain their existing behavior.
 - The English and Persian views keep labels, focus, and reading order clear.
+
+## Mandatory correction precedence — 2026-12-13
+
+For ongoing V2 work, read `05-MANDATORY-COURSE-CORRECTION.md`, `06-INTERACTIVE-CHAT-UX-STANDARD.md`, and `07-FUNCTIONAL-ACCEPTANCE-TESTS.md` in this directory before implementing. Their revised delivery order and UX acceptance supersede conflicting earlier design choices. Preserve authentication, scope ownership, security, provider limits and user approval constraints; no identity rotation on quota exhaustion. The owner has authorized incremental implementation, not unrelated releases or visibility changes.
