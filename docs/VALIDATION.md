@@ -1,5 +1,11 @@
 # Validation record
 
+## V2 course correction — native steering transport increment (2026-12-13)
+
+Added optional text-only steering to the active App Server turn loop using the documented turn/steer method, threadId and expectedTurnId, with one outstanding wire request. It is not connected to desktop IPC or UI yet. Steering is disabled in individual review mode in this increment, never overrides account/model/sandbox and is not dispatched before acknowledgement, during stopping or after terminal status. Matching turnId is required before reporting accepted; unsupported, explicit rejection, not-sent and ambiguous outcomes are distinct. Timeout and lost/late acknowledgement never trigger automatic resend. A caller must retain its draft and reconcile history before replaying an uncertain submission.
+
+Four Rust protocol tests cover matching acknowledgement, stale turn, unsupported method, terminal-before-acknowledgement and mismatched reply. Tests were added but not executed: this environment has no Rust compiler or native Codex. Persistent process lifetime, durable steering intent, desktop integration and Windows acceptance remain open. Protocol reference: https://developers.openai.com/codex/app-server (turn/steer).
+
 ## V2 course correction — access acknowledgement and live activity (2026-12-13)
 
 Full Access is shown as requested until a native turn is acknowledged. Added a negative Rust protocol fixture that injects an unexpected command approval request in Full Access and asserts that the runtime returns ServerRequest without accepting or replying to it. Added compact counts and state labels for the bounded set of reported command activities, preserving detailed output, test results and warnings. Counts are not an overall progress percentage. Synthetic Moli assertions were updated to verify running-to-failed transitions and requested-to-acknowledged Full Access. Neither the Rust nor Moli tests have been executed in this editing environment; native Windows and scratch-project Full Access validation remain open.

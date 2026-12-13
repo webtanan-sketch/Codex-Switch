@@ -6,6 +6,7 @@ use crate::{
     history::{valid_id, verify_thread},
     initialize, run_server, same_project, scoped_home, skills,
     transport::{Frame, Transport},
+    steer::{PendingSteer, SteerRequest},
     usage::{usage_update, UsageTracker, UsageUpdate, USAGE_METHOD},
     ApprovalPrompt, CapturedCommandLog, CommandActivity, McpStartup, ProbeError, ReviewDecision,
     SkillOptions, TurnUsage, MAX_STUDIO_TOKENS, TIMEOUT,
@@ -62,6 +63,7 @@ pub struct TurnControl<'a> {
     stop: &'a AtomicBool,
     review: Option<&'a mpsc::Receiver<ReviewDecision>>,
     full_access: bool,
+    steering: Option<&'a mpsc::Receiver<SteerRequest>>,
     token_budget: Option<u64>,
     command_logs: Option<&'a mut Vec<CapturedCommandLog>>,
 }
@@ -72,6 +74,7 @@ impl<'a> TurnControl<'a> {
             stop,
             review: Some(decisions),
             full_access: false,
+            steering: None,
             token_budget: None,
             command_logs: None,
         }
@@ -81,6 +84,13 @@ impl<'a> TurnControl<'a> {
     /// the process retains its OS user privileges. Never use as a fallback.
     pub fn full_access(stop: &'a AtomicBool) -> Self {
         Self { full_access: true, ..Self::from(stop) }
+    }
+
+    /// Optional text steering channel; the caller owns draft recovery and
+    /// should bound the queue. Review-mode turns do not accept steering yet.
+    pub fn with_steering(mut self, requests: &'a mpsc::Receiver<SteerRequest>) -> Self {
+        self.steering = Some(requests);
+        self
     }
 
     pub fn with_token_budget(mut self, token_budget: Option<u64>) -> Self {
@@ -100,6 +110,7 @@ impl<'a> From<&'a AtomicBool> for TurnControl<'a> {
             stop,
             review: None,
             full_access: false,
+            steering: None,
             token_budget: None,
             command_logs: None,
         }
@@ -431,6 +442,7 @@ fn run_turn(
         stop,
         review,
         full_access,
+        steering,
         command_logs,
         ..
     } = control;
@@ -455,6 +467,8 @@ fn run_turn(
     let mut acknowledged = false;
     let mut observed_turn = None;
     let mut interrupt = None;
+    let mut pending_steer: Option<PendingSteer> = None;
+    let mut steering_closed = false;
     let mut terminal = None;
     let mut approvals = review.map(|_| Reviews::new(project));
     let mut commands = Commands::new(project).with_log_capture(command_logs.is_some());
@@ -491,6 +505,20 @@ fn run_turn(
                 interrupt = Some((id, Instant::now(), false));
             }
         }
+        if let Some(pending) = pending_steer.as_mut() {
+            pending.check_timeout();
+        }
+        // Only an acknowledged, live turn can receive user steering. Keep one
+        // wire request in flight. Do not change sandbox, model or account.
+        if acknowledged && terminal.is_none() && !stopping && review.is_none()
+            && !steering_closed && pending_steer.is_none()
+        {
+            if let (Some(requests), Some(turn)) = (steering, observed_turn.as_deref()) {
+                if let Ok(request) = requests.try_recv() {
+                    pending_steer = request.dispatch(transport, thread, turn)?;
+                }
+            }
+        }
         let Some(frame) = transport.receive(STOP_CHECK)? else {
             continue;
         };
@@ -511,6 +539,19 @@ fn run_turn(
                     terminal = outcome;
                 } else if outcome.is_some() && terminal != outcome {
                     return Err(ProbeError::Protocol);
+                }
+            }
+            Frame::Result(id, value)
+                if pending_steer.as_ref().is_some_and(|pending| pending.id == id) =>
+            {
+                pending_steer.take().ok_or(ProbeError::Protocol)?.accepted(&value)?;
+            }
+            Frame::Rejected(id, code)
+                if pending_steer.as_ref().is_some_and(|pending| pending.id == id) =>
+            {
+                pending_steer.take().ok_or(ProbeError::Protocol)?.rejected(code);
+                if code == -32601 {
+                    steering_closed = true;
                 }
             }
             Frame::Result(id, value)
@@ -927,6 +968,98 @@ mod tests {
             .map(|line| serde_json::from_str(line).unwrap()).collect();
         assert_eq!(sent.len(), 1);
         assert_eq!(sent[0]["method"], "turn/start");
+    }
+
+    #[test]
+    fn steering_requires_acknowledged_turn_and_matching_wire_reply() {
+        use crate::SteerResult;
+        let (sender, receiver) = mpsc::sync_channel(1);
+        let (steer, result) = SteerRequest::new("fixture-turn".into(), "focus on tests".into());
+        sender.send(steer).unwrap();
+        let mut input = Vec::new();
+        let mut connection = frames(&mut input, &[
+            turn_reply("inProgress"),
+            json!({"id":2,"result":{"turnId":"fixture-turn"}}),
+            completed("completed", Value::Null),
+        ]);
+        assert_eq!(run_turn(
+            &mut connection, "fixture-thread", Path::new("."), json!([]),
+            TurnControl::from(&AtomicBool::new(false)).with_steering(&receiver),
+            UsageTracker::new(false, None, None), &mut |_| Ok(()),
+        ).unwrap(), TextTurnOutcome::Completed);
+        assert_eq!(result.try_recv().unwrap(), SteerResult::Accepted);
+        drop(connection);
+        let sent: Vec<Value> = String::from_utf8(input).unwrap().lines()
+            .map(|line| serde_json::from_str(line).unwrap()).collect();
+        assert_eq!(sent.len(), 2);
+        assert_eq!(sent[1], json!({"id":2,"method":"turn/steer","params":{
+            "threadId":"fixture-thread","expectedTurnId":"fixture-turn",
+            "input":[{"type":"text","text":"focus on tests","text_elements":[]}]
+        }}));
+    }
+
+    #[test]
+    fn steering_rejects_stale_turn_without_dispatch() {
+        use crate::SteerResult;
+        let (sender, receiver) = mpsc::sync_channel(1);
+        let (steer, result) = SteerRequest::new("old-turn".into(), "do not replay".into());
+        sender.send(steer).unwrap();
+        let mut input = Vec::new();
+        let mut connection = frames(&mut input, &[
+            turn_reply("inProgress"), completed("completed", Value::Null),
+        ]);
+        assert_eq!(run_turn(
+            &mut connection, "fixture-thread", Path::new("."), json!([]),
+            TurnControl::from(&AtomicBool::new(false)).with_steering(&receiver),
+            UsageTracker::new(false, None, None), &mut |_| Ok(()),
+        ).unwrap(), TextTurnOutcome::Completed);
+        assert_eq!(result.try_recv().unwrap(), SteerResult::NotSent);
+        drop(connection);
+        assert_eq!(String::from_utf8(input).unwrap().lines().count(), 1);
+    }
+
+    #[test]
+    fn steering_distinguishes_unsupported_and_unacknowledged_completion() {
+        use crate::SteerResult;
+        for (reply, expected) in [
+            (Some(json!({"id":2,"error":{"code":-32601}})), SteerResult::Unsupported),
+            (None, SteerResult::Unknown),
+        ] {
+            let (sender, receiver) = mpsc::sync_channel(1);
+            let (steer, result) = SteerRequest::new("fixture-turn".into(), "follow up".into());
+            sender.send(steer).unwrap();
+            let mut input = Vec::new();
+            let mut events = vec![turn_reply("inProgress")];
+            events.extend(reply);
+            events.push(completed("completed", Value::Null));
+            let mut connection = frames(&mut input, &events);
+            assert_eq!(run_turn(
+                &mut connection, "fixture-thread", Path::new("."), json!([]),
+                TurnControl::from(&AtomicBool::new(false)).with_steering(&receiver),
+                UsageTracker::new(false, None, None), &mut |_| Ok(()),
+            ).unwrap(), TextTurnOutcome::Completed);
+            assert_eq!(result.try_recv().unwrap(), expected);
+            drop(connection);
+            assert_eq!(String::from_utf8(input).unwrap().lines().count(), 2);
+        }
+    }
+
+    #[test]
+    fn steering_never_accepts_a_reply_for_another_turn() {
+        use crate::SteerResult;
+        let (sender, receiver) = mpsc::sync_channel(1);
+        let (steer, result) = SteerRequest::new("fixture-turn".into(), "follow up".into());
+        sender.send(steer).unwrap();
+        let mut input = Vec::new();
+        let mut connection = frames(&mut input, &[
+            turn_reply("inProgress"), json!({"id":2,"result":{"turnId":"foreign"}}),
+        ]);
+        assert_eq!(run_turn(
+            &mut connection, "fixture-thread", Path::new("."), json!([]),
+            TurnControl::from(&AtomicBool::new(false)).with_steering(&receiver),
+            UsageTracker::new(false, None, None), &mut |_| Ok(()),
+        ), Err(ProbeError::Protocol));
+        assert_eq!(result.try_recv().unwrap(), SteerResult::Unknown);
     }
 
     #[test]

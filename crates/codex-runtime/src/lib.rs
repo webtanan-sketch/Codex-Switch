@@ -6,6 +6,7 @@ mod command_output;
 mod compatibility;
 mod history;
 mod skills;
+mod steer;
 mod test_output;
 mod transport;
 mod usage;
@@ -20,6 +21,7 @@ pub use compatibility::{
 };
 pub use history::{read_current_account_project_history, read_project_history, ThreadHistory};
 pub use skills::{list_project_skills, ProjectSkills, SkillOptions, SkillSummary};
+pub use steer::{SteerRequest, SteerResult};
 pub use usage::{TokenCounts, TurnUsage, MAX_STUDIO_TOKENS};
 
 use serde::{de::IgnoredAny, Deserialize, Serialize};
