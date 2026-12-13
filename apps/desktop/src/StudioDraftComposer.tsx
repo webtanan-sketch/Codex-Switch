@@ -72,6 +72,7 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, s
   const savedPrompt = useRef("");
   const writeQueue = useRef(Promise.resolve());
   const submitting = useRef(false);
+  const modelOptions = useRef<HTMLDetailsElement>(null);
   const tooLong = new TextEncoder().encode(prompt).length > MAX_PROMPT_BYTES;
   const hasExternal = files.some(file => file.external);
   const hasExternalSkills = skills.some(skill => skill.external);
@@ -86,7 +87,13 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, s
   const effectiveModelChoice = preset
     ? recommendRoute(modelCatalog, modelChoice?.model ?? null, preset, files.some(file => file.kind === "image"))
     : modelChoice;
-  const modelBlocked = !sendDisabled && (modelLoading || (preset !== null && effectiveModelChoice === null));
+  const listedManualModel = modelCatalog?.models.find(row => row.model === modelChoice?.model);
+  const manualUnavailable = modelPolicy === "manual" && modelChoice !== null &&
+    (!listedManualModel || !listedManualModel.supportedReasoningEfforts.some(option => option.reasoningEffort === modelChoice.effort)
+      || (listedManualModel.inputModalities !== null &&
+        (!listedManualModel.inputModalities.includes("text") ||
+         (files.some(file => file.kind === "image") && !listedManualModel.inputModalities.includes("image")))));
+  const modelBlocked = !sendDisabled && (modelLoading || manualUnavailable || (preset !== null && effectiveModelChoice === null));
   const canSubmit = !sendBlocked && !locked && !skillsLoading && !tooLong && !badBudget && !shareBlocked && !modelBlocked
     && (sendDisabled ? Boolean(onSteer && prompt.trim() && !files.length && !skills.length)
       : Boolean(prompt.trim() || files.length));
@@ -303,7 +310,7 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, s
       <input type="checkbox" checked={consent} disabled={locked} onChange={event => setConsent(event.target.checked)}/>
       {t("محتوای پیوست‌های بیرون از پروژه همراه پیام برای Codex ارسال شود.")}
     </label>}
-    <details className="studio-composer-options">
+    <details ref={modelOptions} className="studio-composer-options">
       <summary><StudioIcon name="settings"/>{t("گزینه‌های پیام")}{skills.length > 0 && <span className="studio-option-count"> · {skills.length.toLocaleString()}</span>}</summary>
       <StudioModelCatalog projectId={projectId} profileId={profileId} disabled={locked || sendDisabled}
         choice={modelChoice} onChange={setModelChoice} catalog={modelCatalog} onCatalog={setModelCatalog}
@@ -355,6 +362,18 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, s
       </p>
     </div>
     {deferredNotice && <p className="hint studio-deferred-notice" role="status">{t(deferredNotice)}</p>}
+    {!sendDisabled && <div className="studio-next-model" data-unavailable={modelBlocked}>
+      <button type="button" className="studio-model-shortcut" disabled={locked || modelLoading}
+        onClick={() => { if (modelOptions.current) {modelOptions.current.open = true; modelOptions.current.querySelector<HTMLElement>("#studio-model-policy")?.focus();} }}>
+        <StudioIcon name="settings"/><span>{t("مدل پیام بعدی")}</span>
+        <bdi>{preset ? preset.toUpperCase() : t("انتخاب دستی")}</bdi>
+        <span className="studio-effective-model"><bdi>{modelLoading ? t("خواندن فهرست مدل‌ها…")
+          : modelBlocked ? t("مدل موجود نیست")
+          : effectiveModelChoice ? effectiveModelChoice.model + " · " + effectiveModelChoice.effort
+          : t("پیش‌فرض محیط Codex")}</bdi></span>
+      </button>
+      {modelBlocked && !modelLoading && <span className="hint" role="status">{t("مدل یا سطح مناسب پیدا نشد؛ فهرست را بخوانید، مدل را انتخاب کنید یا به حالت دستی برگردید.")}</span>}
+    </div>}
     <div className="studio-composer-toolbar">
       <button className="studio-attach-action" type="button" disabled={locked || files.length >= MAX_FILE_BATCH}
         onClick={() => void changeFiles(() => invoke<StudioDraft | null>("choose_studio_attachments",

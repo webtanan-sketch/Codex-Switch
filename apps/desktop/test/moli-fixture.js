@@ -253,8 +253,9 @@
       }
       if (command === 'start_studio_chat') {
         if (nextStudioDispatchFailure) { nextStudioDispatchFailure = false; throw 'turn-busy'; }
-        const {projectId,profileId,prompt,threadId,options: {attachmentIds,shareExternal,reviewChanges,skillIds,shareExternalSkills,tokenBudget,retainCommandLogs,fullAccess = false,deferredId}} = args;
+        const {projectId,profileId,prompt,threadId,options: {attachmentIds,shareExternal,reviewChanges,skillIds,shareExternalSkills,tokenBudget,retainCommandLogs,fullAccess = false,deferredId,modelChoice}} = args;
         if (fullAccess && reviewChanges) throw 'policy';
+        if (modelChoice && (modelChoice.model !== 'fixture-model' || !['low','medium'].includes(modelChoice.effort))) throw 'model-unavailable';
         if (!projectScopes.has(`${projectId}/${profileId}`) || studioLogins.get(profileId) !== 'ready') throw 'account';
         const draft = getDraft(args);
         const selected = attachmentIds.map(id=>draft.attachments.find(file=>file.id===id));
@@ -272,7 +273,7 @@
           deferredDrafts.splice(index,1);
         }
         const snapshot = {id:String((studioChat ? Number(studioChat.snapshot.id) : 0) + 1),revision:1,prompt,threadId,turnId:null,
-          model:null,messages:[],steeredMessages:[],attachmentNames:selected.map(file=>file.name),truncated:false,state:'starting',problem:null,
+          model:null,requestedReasoningEffort:modelChoice?.effort??null,messages:[],steeredMessages:[],attachmentNames:selected.map(file=>file.name),truncated:false,state:'starting',problem:null,
           approval:null,reviewChanges,fullAccess,commands:[],commandsLimited:false,commandLogProblem:false,skillNames:chosen.map(skill=>skill.name),mcpStartup:[],
           usage:null,tokenBudget,usageStorageProblem:false};
         studioChat = {projectId,profileId,snapshot,draft,attachmentIds,retainCommandLogs};

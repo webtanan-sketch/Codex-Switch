@@ -614,9 +614,15 @@ try {
   await evaluate("document.querySelector('#studio-full-access').click()");
   await waitFor("document.querySelector('.studio-access-control.is-full-access')!==null");
   assert.equal(await evaluate("document.querySelector('#studio-access-warning').textContent.includes('No sandbox')"),true);
+  await evaluate("document.querySelector('.studio-composer-options').open=true");
+  await click('Load Codex models', "document.querySelector('.studio-composer')");
+  await waitFor("document.querySelector('.studio-model-controls select')?.options.length===2");
+  await evaluate("(()=>{const s=document.querySelector('#studio-model-policy');s.value='auto';s.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('.studio-composer-options').open=false;})()");
+  await waitFor("document.querySelector('.studio-next-model')?.textContent.includes('fixture-model · medium')");
   await click('Start a new conversation', "document.querySelector('.studio-chat')");
   await waitFor("document.querySelector('.studio-chat .studio-chat-transcript')?.textContent.includes('Keep this draft after rejected dispatch')");
   assert.equal(await evaluate("window.testCalls.filter(call=>call.command==='start_studio_chat').at(-1).args.options.fullAccess"),true);
+  assert.deepEqual(await evaluate("window.testCalls.filter(call=>call.command==='start_studio_chat').at(-1).args.options.modelChoice"),{model:'fixture-model',effort:'medium'});
   assert.equal(await evaluate("window.testCalls.filter(call=>call.command==='start_studio_chat').at(-1).args.options.reviewChanges"),false);
   await waitFor("document.querySelector('.studio-chat-toolbar').textContent.includes('Full access requested')");
   await evaluate("window.streamStudioChat('Full access fixture running')");

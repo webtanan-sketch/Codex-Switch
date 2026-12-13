@@ -174,6 +174,8 @@ export const english: Record<string,string> = {
   "منابع سیستم": "System resources",
   "مدل‌ها و سطح استدلال": "Models and reasoning",
   "سیاست انتخاب استدلال": "Reasoning policy",
+  "مدل پیام بعدی": "Next message model",
+  "بازگشت به پیش‌فرض Codex": "Reset to Codex default",
   "انتخاب دستی": "Manual selection",
   "Auto — پیشنهاد محلی بر اساس وظیفه": "Auto — local task recommendation",
   "مدل یا سطح مناسب پیدا نشد؛ فهرست را بخوانید، مدل را انتخاب کنید یا به حالت دستی برگردید.": "No suitable model or effort. Load the catalog, select a model, or return to manual mode.",

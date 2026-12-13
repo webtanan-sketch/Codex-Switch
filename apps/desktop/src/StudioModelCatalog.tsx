@@ -48,6 +48,9 @@ export function StudioModelCatalog({projectId,profileId,disabled,choice,onChange
       {effective ? <span><bdi>{effective.model} · {effective.effort}</bdi></span>
         : <span>{t("مدل یا سطح مناسب پیدا نشد؛ فهرست را بخوانید، مدل را انتخاب کنید یا به حالت دستی برگردید.")}</span>}
     </div>}
+    {(choice || policy!=="manual") && <button type="button" disabled={disabled||busy} onClick={()=>{onPolicy("manual");onChange(null);}}>
+      {t("بازگشت به پیش‌فرض Codex")}
+    </button>}
     <p className="hint">{t("پیشنهاد محلی تقریبی است؛ کاهش مصرف یا کیفیت بالاتر تضمین نمی‌شود. حساب و سقف توکن تغییر نمی‌کند.")}</p>
     {busy && <p className="hint" role="status">{t("خواندن فهرست مدل‌ها…")}</p>}
     {error && <p className="usage-error" role="status">{t("فهرست مدل‌های این محیط در دسترس نیست.")}</p>}

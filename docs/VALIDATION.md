@@ -1,5 +1,11 @@
 # Validation record
 
+## V2 course correction — visible effective model and explicit fallback (2026-12-13)
+
+The next-turn model/preset and effort are now visible with advanced options closed; the compact shortcut opens the model settings and focuses the policy control. Explicit manual choices invalidated by a refresh or known modality mismatch block new sends until corrected, and a deliberate reset to the native default is always available when settings are editable. A synthetic Moli scenario verifies Auto/Balanced selection is passed to the existing start command along with independently selected access mode. No change to active steering, accounts or quotas.
+
+Verified the previous commit's exact helper and test blobs (4f6899d74ad979510e35889ec4ad905c9f9e0171 and ea4287869f7a573032bddf0e3add539b09be088f): Node 22.16.0 standalone helper tests 6/6 passed and TypeScript 5.8.3 strict noEmit passed. Full desktop, Moli, Rust and real Windows/Codex tests remain unexecuted here. These are not measured token savings.
+
 ## V2 course correction — local task-aware reasoning policies (2026-12-13)
 
 Added a dependency-free local task heuristic and Eco/Balanced/Deep presets. Auto classifies the current draft in English/Persian, prioritizes complex/security work, and defaults unknown work to Balanced; explicit complex context prevents Eco. The selected model is retained, or a unique reported default is used only for a complete catalog. Automatic choices require known input modalities and listed reasoning levels. No suitable choice blocks new send (including explicit queued execution) rather than silently reverting to native defaults. Manual selection stays independent. The preview and submission derive from the same pure function; live follow-up policy is unchanged. No account selection, quota input, extra inference, budget change, or cost/quality guarantee. Refresh preserves explicit preferences and blocks send while loading. Corrected the synthetic review-checkbox selector to target its stable ID.
