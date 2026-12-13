@@ -1,5 +1,11 @@
 # Validation record
 
+## V2 course correction — conversation layout and scroll policy (2026-12-13)
+
+Desktop chat uses a flexible available-height layout with one primary transcript viewport, a separate composer and visible approval controls. Technical conversation reports and retained command logs are grouped under a collapsed diagnostics disclosure; live budget/command information remains available. Short windows and expanded secondary panels retain outer scrolling rather than clipping controls. The scroll policy follows growing content only while the reader is near the bottom, and offers a jump-to-latest action; older history pages remain explicit.
+
+Four standalone Node tests for the scroll threshold passed, and strict TypeScript checking of the helper passed. Exact tested Git blobs: ea82dbcf5d353a05ed5e551c41819cdb8ff00a04 and 04f468b2f0e8799925fc320390c614111381c1a6. Added Moli fixture assertions for streamed long content, preserving a reader's position and jump-to-latest. The full desktop build, Moli fixture, Windows resizing, DPI and approval visibility have not been executed in this environment. No backend dispatch or account policy changed.
+
 ## V2 course correction — structured chat message rendering (2026-12-13)
 
 Assistant messages (live and saved) now render heading lines and fenced code blocks as React text nodes, with direction-isolated monospaced code and explicit clipboard controls for complete code blocks. Raw HTML, images and links remain literal text and cannot load resources. User prompts remain literal. This is intentionally a small Markdown subset, not full CommonMark compliance; full formatting is still open. No dependency added: registry access was unavailable.

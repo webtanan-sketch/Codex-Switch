@@ -1,4 +1,4 @@
-import {useEffect, useRef, useState} from "react";
+import {useEffect, useLayoutEffect, useRef, useState} from "react";
 import {invoke} from "@tauri-apps/api/core";
 import type {StudioChatSnapshot, StudioCommandActivity, StudioMcpStartup, StudioSubmissionOptions, StudioThreadHistory} from "@codex-manager/shared-types";
 import {StudioDraftComposer, studioDraftError} from "./StudioDraftComposer";
@@ -6,6 +6,7 @@ import {StudioTokenHistory, StudioTokenUsage} from "./StudioTokenUsage";
 import {StudioTestResults} from "./StudioTestResults";
 import {StudioCommandLogs} from "./StudioCommandLogs";
 import {StudioMessageBody} from "./StudioMessageBody";
+import {isNearConversationEnd} from "./studio-scroll";
 
 const operations = {add: "افزودن", update: "ویرایش", delete: "حذف"};
 const commandStates: Record<StudioCommandActivity["state"], string> = {
@@ -79,6 +80,52 @@ export function StudioChat({projectId, profileId, selectedThread, disabled, onBu
   const cursor = useRef<StudioChatSnapshot | undefined>(undefined);
   const initialRun = useRef(restoreRunId ?? null);
   const stopButton = useRef<HTMLButtonElement>(null);
+  const scrollViewport = useRef<HTMLDivElement>(null);
+  const scrollContent = useRef<HTMLDivElement>(null);
+  const followLatest = useRef(true);
+  const [following, setFollowing] = useState(true);
+
+  function jumpToLatest() {
+    followLatest.current = true;
+    setFollowing(true);
+    if (pageCursor !== null) {
+      setPageCursor(null);
+    } else if (scrollViewport.current) {
+      scrollViewport.current.scrollTop = scrollViewport.current.scrollHeight;
+    }
+  }
+
+  function showOlder(cursor: string) {
+    followLatest.current = false;
+    setFollowing(false);
+    setPageCursor(cursor);
+  }
+
+  function trackScroll() {
+    const viewport = scrollViewport.current;
+    if (!viewport || pageCursor !== null) return;
+    const near = isNearConversationEnd(viewport.scrollTop, viewport.clientHeight, viewport.scrollHeight);
+    followLatest.current = near;
+    setFollowing(near);
+  }
+
+  useLayoutEffect(() => {
+    const viewport = scrollViewport.current;
+    const content = scrollContent.current;
+    if (!viewport || !content) return;
+    const follow = () => {
+      if (followLatest.current && pageCursor === null) viewport.scrollTop = viewport.scrollHeight;
+    };
+    follow();
+    const observer = new ResizeObserver(follow);
+    observer.observe(viewport);
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, [pageCursor]);
+
+  useLayoutEffect(() => {
+    if (pageCursor !== null && history && scrollViewport.current) scrollViewport.current.scrollTop = 0;
+  }, [pageCursor, history]);
   const running = snapshot?.state === "starting" || snapshot?.state === "running" || snapshot?.state === "stopping";
   const threadId = acceptedThread ?? selectedThread ?? null;
   const finishedTurn = !running ? snapshot?.id : undefined;
@@ -140,6 +187,8 @@ export function StudioChat({projectId, profileId, selectedThread, disabled, onBu
       apply(await invoke<StudioChatSnapshot>("start_studio_chat", {
         projectId, profileId, threadId, prompt, options,
       }));
+      followLatest.current = true;
+      setFollowing(true);
       setPageCursor(null);
     } catch (problem) {
       setError(problemText(problem));
@@ -181,16 +230,27 @@ export function StudioChat({projectId, profileId, selectedThread, disabled, onBu
   const approval = snapshot?.approval;
   return <section className="studio-chat" aria-labelledby="studio-chat-title">
     <h3 id="studio-chat-title">{t("گفت‌وگو با Codex")}</h3>
-    <p className="hint">{t(running && snapshot.reviewChanges ? "تغییر فایل با تأیید موردی" : "دسترسی فقط‌خواندنی")}
-      {snapshot?.model && <> · <bdi>{snapshot.model}</bdi></>}
-    </p>
-    <StudioTokenHistory key={threadId ?? "project"} projectId={projectId} profileId={profileId} threadId={threadId} t={t}/>
+    <div className="studio-chat-toolbar">
+      <p className="hint">{t(running && snapshot.reviewChanges ? "تغییر فایل با تأیید موردی" : "دسترسی فقط‌خواندنی")}
+        {snapshot?.model && <> · <bdi>{snapshot.model}</bdi></>}
+      </p>
+      {!following && <button className="studio-jump-latest" type="button" onClick={jumpToLatest}>{t("رفتن به آخرین پیام")}</button>}
+    </div>
+    <div className="studio-chat-scroll" ref={scrollViewport} onScroll={trackScroll}
+      tabIndex={0} aria-label={t("تاریخچهٔ گفتگو")}>
+      <div className="studio-chat-scroll-content" ref={scrollContent}>
+        <details className="studio-chat-diagnostics">
+          <summary>{t("جزئیات فنی گفتگو")}</summary>
+          <StudioTokenHistory key={threadId ?? "project"} projectId={projectId} profileId={profileId} threadId={threadId} t={t}/>
+          {threadId && <StudioCommandLogs key={threadId} projectId={projectId} profileId={profileId}
+            threadId={threadId} finishedTurn={finishedTurn} t={t}/>}
+        </details>
     {threadId && <div className="studio-history">
       <div className="studio-project-tabs">
         {pageCursor && <button type="button" disabled={historyBusy || busy || running}
-          onClick={() => setPageCursor(null)}>{t("جدیدترین پیام‌ها")}</button>}
+          onClick={jumpToLatest}>{t("جدیدترین پیام‌ها")}</button>}
         {history?.nextCursor && <button type="button" disabled={historyBusy || busy || running}
-          onClick={() => setPageCursor(history.nextCursor)}>{t("پیام‌های قدیمی‌تر")}</button>}
+          onClick={() => { if (history.nextCursor) showOlder(history.nextCursor); }}>{t("پیام‌های قدیمی‌تر")}</button>}
       </div>
       {historyBusy && <p role="status">{t("در حال خواندن تاریخچه…")}</p>}
       {historyError && <p className="usage-error" role="status">{t(historyError)}</p>}
@@ -248,9 +308,9 @@ export function StudioChat({projectId, profileId, selectedThread, disabled, onBu
       {snapshot.truncated && <p className="hint">{t("بخشی از پاسخ به دلیل طول زیاد در این نما نمایش داده نشده است.")}</p>}
       </>}
     </div>}
-    {threadId && <StudioCommandLogs key={threadId} projectId={projectId} profileId={profileId}
-      threadId={threadId} finishedTurn={finishedTurn} t={t}/>}
-    <div role="status">
+      </div>
+    </div>
+    <div className="studio-chat-status" role="status">
       {snapshot && <p>{t(approval ? "Codex منتظر تصمیم شماست." : states[snapshot.state])}</p>}
       {snapshot?.commandLogProblem && <p className="usage-error">{t("ذخیرهٔ لاگ فرمان‌های این پیام انجام نشد.")}</p>}
       {(error || snapshot?.problem) && <p className="usage-error">{t(error || problemText(snapshot?.problem))}</p>}

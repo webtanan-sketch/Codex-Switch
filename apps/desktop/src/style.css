@@ -344,7 +344,17 @@ footer > span:last-child { margin-inline-start: auto; }
 .studio-skill-selection li { display: flex; align-items: center; gap: 5px; padding-inline-start: 8px; border: 1px solid var(--line); border-radius: 7px; }
 .studio-skill-selection button { min-block-size: 24px; padding: 1px 5px; border: 0; }
 .studio-chat textarea { inline-size: 100%; resize: vertical; font: inherit; color: inherit; background: #111b1b; border: 1px solid var(--line); border-radius: 7px; padding: 8px 10px; }
-.studio-chat-transcript { display: grid; gap: 8px; max-height: min(48vh, 560px); overflow: auto; padding-inline-end: 3px; }
+.studio-chat-transcript { display: grid; gap: 8px; min-inline-size: 0; padding-inline-end: 3px; }
+.studio-native-history .studio-chat-transcript { max-height: min(62vh, 720px); overflow: auto; }
+.studio-chat-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; min-height: 28px; }
+.studio-chat-toolbar .studio-jump-latest { min-height: 28px; padding: 2px 8px; font-size: 12px; }
+.studio-chat-scroll { min-inline-size: 0; }
+.studio-chat-scroll-content { min-inline-size: 0; display: flow-root; }
+.studio-chat-diagnostics { margin-block: 4px 8px; border-block-end: 1px solid var(--line); padding-block-end: 8px; }
+.studio-chat-diagnostics > summary { cursor: pointer; color: var(--muted); font-size: 12px; }
+.studio-chat-diagnostics[open] > summary { margin-block-end: 8px; }
+.studio-chat-status { font-size: 12px; color: var(--muted); }
+.studio-chat-status:empty { display: none; }
 .studio-chat-transcript article { min-inline-size: 0; padding: 14px 12px; border-block-end: 1px solid var(--line); }
 .studio-chat-transcript article > strong { display: block; font-size: 12px; color: var(--muted); margin-block-end: 6px; }
 .studio-chat-transcript article[aria-label="Your message"], .studio-chat-transcript article[aria-label="پیام شما"] {
@@ -417,4 +427,37 @@ footer > span:last-child { margin-inline-start: auto; }
 @media (min-width: 641px) and (max-width: 960px) {
   .studio-session-layout { grid-template-columns: minmax(205px, 230px) minmax(0, 1fr); }
   .studio-chat-main { padding-inline: 14px; }
+}
+
+/* Desktop conversation layout: one primary scroll viewport; composer and
+   approval controls stay outside the transcript. Expanded secondary tools can
+   scroll the outer shell, rather than clipping controls at small window sizes. */
+@media (min-width: 641px) and (min-height: 600px) {
+  .app-main-studio:has(.studio-chat) {
+    display: flex; flex-direction: column; block-size: 100dvh; overflow-y: auto;
+  }
+  .app-main-studio:has(.studio-chat) > :not(.studio-projects) { flex-shrink: 0; }
+  .studio-projects:has(.studio-chat) {
+    display: flex; flex-direction: column; flex: 1 0 0; min-block-size: 410px;
+  }
+  .studio-projects:has(.studio-chat) > :not(.studio-session-scope) { flex-shrink: 0; }
+  .studio-session-scope:has(.studio-chat) {
+    display: flex; flex-direction: column; flex: 1 0 0; min-block-size: 330px;
+  }
+  .studio-session-scope:has(.studio-chat) > .studio-session-layout {
+    flex: 1 0 0; min-block-size: 0; grid-template-rows: minmax(0, 1fr);
+  }
+  .studio-session-layout:has(.studio-chat) > .studio-thread-sidebar {
+    min-block-size: 0; max-block-size: none;
+  }
+  .studio-chat-main:has(> .studio-chat) { overflow-y: auto; min-block-size: 0; padding-block: 8px 10px; }
+  .studio-chat-main:has(> .studio-chat) > :not(.studio-chat) { flex-shrink: 0; }
+  .studio-chat-main:has(> .studio-chat) > .studio-native-history[open] { max-block-size: 220px; overflow-y: auto; }
+  .studio-chat-main > .studio-chat {
+    display: flex; flex-direction: column; gap: 8px; flex: 1 0 0; min-block-size: 290px;
+  }
+  .studio-chat > :not(.studio-chat-scroll) { flex-shrink: 0; }
+  .studio-chat-scroll { flex: 1 1 0; min-block-size: 80px; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+  .studio-chat .studio-composer { position: static; max-block-size: min(44vh, 350px); overflow-y: auto; }
+  .studio-chat > .studio-approval { max-block-size: min(28vh, 240px); overflow-y: auto; }
 }

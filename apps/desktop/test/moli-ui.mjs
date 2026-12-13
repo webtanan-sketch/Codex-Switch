@@ -328,6 +328,7 @@ try {
   console.log('PASS: list Codex chats and switch between native and Studio conversation tabs');
   const prompt = 'این فایل را توضیح بده';
   await waitFor("document.querySelector('#studio-prompt')?.disabled===false");
+  await evaluate("document.querySelector('.studio-chat-diagnostics').open=true");
   await click('Studio token report', "document.querySelector('.studio-chat')");
   await waitFor("document.querySelector('.studio-token-table tbody')?.textContent.includes('openai/fixture-model')");
   assert.deepEqual(await evaluate("window.testCalls.find(call=>call.command==='read_studio_token_ledger').args"),
@@ -371,6 +372,18 @@ try {
   await waitFor("document.querySelector('.studio-chat .studio-code-block code')?.textContent==='print(1)'");
   assert.equal(await evaluate("document.querySelector('.studio-message-heading')?.textContent"),'Result');
   assert.equal(await evaluate("document.querySelector('.studio-message-body img')===null"),true);
+  await evaluate("window.streamStudioChat('long line\\n'.repeat(240)+'initial-end')");
+  await waitFor("document.querySelector('.studio-chat .studio-chat-transcript')?.textContent.includes('initial-end')");
+  // The actual desktop fixture must have a bounded conversation viewport.
+  await waitFor("(()=>{const el=document.querySelector('.studio-chat-scroll');return el.scrollHeight>el.clientHeight+150})()");
+  await waitFor("(()=>{const el=document.querySelector('.studio-chat-scroll');return el.scrollHeight-el.clientHeight-el.scrollTop<65})()");
+  await evaluate("(()=>{const el=document.querySelector('.studio-chat-scroll');el.scrollTop=0;el.dispatchEvent(new Event('scroll'))})()");
+  await waitFor("document.querySelector('.studio-jump-latest')!==null");
+  await evaluate("window.streamStudioChat('long line\\n'.repeat(280)+'updated-end')");
+  await waitFor("document.querySelector('.studio-chat .studio-chat-transcript')?.textContent.includes('updated-end')");
+  assert.equal(await evaluate("document.querySelector('.studio-chat-scroll').scrollTop<65"),true);
+  await click('Jump to latest', "document.querySelector('.studio-chat-toolbar')");
+  await waitFor("(()=>{const el=document.querySelector('.studio-chat-scroll');return el.scrollHeight-el.clientHeight-el.scrollTop<65})()");
   await evaluate("window.streamStudioChat('پاسخ Codex <b>safe</b>')");
   await waitFor("document.querySelector('.studio-chat .studio-chat-transcript')?.textContent.includes('پاسخ Codex <b>safe</b>')");
   await waitFor("document.querySelector('#studio-prompt')?.disabled===false");
@@ -485,6 +498,7 @@ try {
   await waitFor("document.querySelector('.studio-token-usage')?.textContent.includes('Reported usage reached the token limit')");
   assert.equal(await evaluate("document.querySelector('.studio-token-usage dt').textContent"), 'Turn tokens');
   assert.equal(await evaluate("document.querySelector('.studio-token-usage dd').textContent === (125).toLocaleString()"),true);
+  await evaluate("document.querySelector('.studio-chat-diagnostics').open=true");
   await click('Studio token report', chatScope);
   await waitFor("document.querySelector('.studio-token-history p')?.textContent.includes('Logged tokens for this project and account')");
   assert.deepEqual(await evaluate("window.testCalls.filter(call=>call.command==='read_studio_token_ledger').at(-1).args"),
