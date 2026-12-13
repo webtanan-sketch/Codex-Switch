@@ -493,12 +493,24 @@ fn run_turn(
     let result = (|| loop {
         if acknowledged {
             if let Some(result) = terminal {
-                return Ok(result);
+                // A terminal notification can arrive before the reply to a
+                // steering request already on the wire. Retain the outcome
+                // and allow that reply its original bounded acknowledgement
+                // window. No new request is sent after terminal status.
+                match pending_steer.as_mut() {
+                    None => return Ok(result),
+                    Some(pending) => {
+                        if pending.check_timeout() {
+                            return Ok(result);
+                        }
+                    }
+                }
             }
         }
         let elapsed = started_at.elapsed();
         if (!acknowledged && elapsed >= TIMEOUT)
-            || interrupt.is_some_and(|(_, sent, _): (_, Instant, _)| sent.elapsed() >= TIMEOUT)
+            || (terminal.is_none()
+                && interrupt.is_some_and(|(_, sent, _): (_, Instant, _)| sent.elapsed() >= TIMEOUT))
         {
             return Err(ProbeError::Timeout);
         }
@@ -547,8 +559,16 @@ fn run_turn(
                 }
             }
         }
-        let Some(frame) = transport.receive(STOP_CHECK)? else {
-            continue;
+        let frame = match transport.receive(STOP_CHECK) {
+            Ok(Some(frame)) => frame,
+            Ok(None) => continue,
+            // A confirmed terminal result is still authoritative if the
+            // process closes while a steering acknowledgement is outstanding.
+            // PendingSteer::drop reports Unknown, not Accepted or NotSent.
+            Err(ProbeError::Disconnected) if acknowledged && terminal.is_some() => {
+                return Ok(terminal.ok_or(ProbeError::Protocol)?);
+            }
+            Err(error) => return Err(error),
         };
         match frame {
             Frame::Result(id, value) if id == request && !acknowledged => {
@@ -1111,6 +1131,53 @@ mod tests {
             drop(connection);
             assert_eq!(String::from_utf8(input).unwrap().lines().count(), 2);
         }
+    }
+
+    #[test]
+    fn terminal_notification_before_steering_ack_preserves_both_outcomes() {
+        use crate::SteerResult;
+        for (reply, expected) in [
+            (json!({"id":2,"result":{"turnId":"fixture-turn"}}), SteerResult::Accepted),
+            (json!({"id":2,"error":{"code":-32602}}), SteerResult::Rejected),
+        ] {
+            let (sender, receiver) = mpsc::sync_channel(1);
+            let (steer, result) = SteerRequest::new("fixture-turn".into(), "follow up".into());
+            sender.send(steer).unwrap();
+            let mut input = Vec::new();
+            let mut connection = frames(&mut input, &[
+                turn_reply("inProgress"), completed("completed", Value::Null), reply,
+            ]);
+            assert_eq!(run_turn(
+                &mut connection, "fixture-thread", Path::new("."), json!([]),
+                TurnControl::from(&AtomicBool::new(false)).with_steering(&receiver),
+                UsageTracker::new(false, None, None), &mut |_| Ok(()),
+            ).unwrap(), TextTurnOutcome::Completed);
+            assert_eq!(result.try_recv().unwrap(), expected);
+            drop(connection);
+            let sent: Vec<Value> = String::from_utf8(input).unwrap().lines()
+                .map(|line| serde_json::from_str(line).unwrap()).collect();
+            assert_eq!(sent.len(), 2);
+            assert_eq!(sent[1]["method"], "turn/steer");
+        }
+    }
+
+    #[test]
+    fn terminal_notification_does_not_authorize_foreign_steering_ack() {
+        use crate::SteerResult;
+        let (sender, receiver) = mpsc::sync_channel(1);
+        let (steer, result) = SteerRequest::new("fixture-turn".into(), "follow up".into());
+        sender.send(steer).unwrap();
+        let mut input = Vec::new();
+        let mut connection = frames(&mut input, &[
+            turn_reply("inProgress"), completed("completed", Value::Null),
+            json!({"id":2,"result":{"turnId":"foreign"}}),
+        ]);
+        assert_eq!(run_turn(
+            &mut connection, "fixture-thread", Path::new("."), json!([]),
+            TurnControl::from(&AtomicBool::new(false)).with_steering(&receiver),
+            UsageTracker::new(false, None, None), &mut |_| Ok(()),
+        ), Err(ProbeError::Protocol));
+        assert_eq!(result.try_recv().unwrap(), SteerResult::Unknown);
     }
 
     #[test]

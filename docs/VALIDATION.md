@@ -1,5 +1,11 @@
 # Validation record
 
+## V2 course correction — terminal and steering acknowledgement ordering (2026-12-13)
+
+When the acknowledged native turn reaches a terminal state while a steering request is still on the wire, preserve the terminal outcome and wait only within the existing steering acknowledgement deadline. No further steering, interrupt or approval request is dispatched after terminal status. A matching late acceptance or rejection is recorded separately; a disconnect after an authoritative terminal result leaves the steering result unknown without inventing a failed turn or retrying the message. A foreign/malformed response is still a protocol error. This reduces an avoidable ambiguity before future persistent connection reuse; it does not make the transport automatically reusable.
+
+Added two synthetic protocol tests for terminal-before-ack acceptance/rejection and mismatched native turn after terminal; the earlier unknown-on-disconnect fixture remains relevant. Tests are unexecuted because no Rust toolchain is available in the editing environment. Native Windows and real Codex validation remain required.
+
 ## V2 course correction — runtime connection ownership (2026-12-13)
 
 Separated ownership of the native child process, single transport and bounded output reader into a private ServerConnection. Explicit finish and Drop share an idempotent shutdown path, including early-return/unwind cleanup. Existing one-shot callers retain their spawn/initialize/operate/close behavior and existing bounded graceful-exit window. Extracted the already-initialized turn operation from the public one-shot entry point; no new account, sandbox, retry, or dispatch behavior. Added a synthetic protocol test for two operations sharing a monotonically increasing request sequence without reinitializing.
