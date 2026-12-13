@@ -97,15 +97,29 @@ impl Catalog {
         Ok(cleared)
     }
 
+    pub fn has_unresolved_steering(&self, scope: &RuntimeScope, thread: &str) -> Result<bool, WorkspaceError> {
+        Ok(self.connect()?.query_row(
+            "SELECT EXISTS(SELECT 1 FROM studio_steer_intents s
+             JOIN turn_intents p ON p.id = s.turn_intent_id
+             WHERE p.scope_id = ?1 AND p.native_thread_id = ?2 AND s.status IN ('pending','unknown'))",
+            params![scope.id, thread], |row| row.get(0),
+        )?)
+    }
+
     pub fn unresolved_steering(&self, scope: &RuntimeScope) -> Result<Vec<SteeringIntent>, WorkspaceError> {
+        self.steering_recoveries(scope, None)
+    }
+
+    pub fn steering_recoveries(&self, scope: &RuntimeScope, thread: Option<&str>) -> Result<Vec<SteeringIntent>, WorkspaceError> {
         let connection = self.connect()?;
         let mut query = connection.prepare(
             "SELECT s.id, p.native_thread_id, p.native_turn_id, s.draft_revision, s.status, s.created_at
              FROM studio_steer_intents s JOIN turn_intents p ON p.id = s.turn_intent_id
              WHERE p.scope_id = ?1 AND s.status IN ('pending','unknown')
+                 AND (?2 IS NULL OR p.native_thread_id = ?2)
              ORDER BY s.id DESC LIMIT 32",
         )?;
-        let rows = query.query_map([&scope.id], |row| Ok(SteeringIntent {
+        let rows = query.query_map(params![scope.id, thread], |row| Ok(SteeringIntent {
             id: row.get::<_, i64>(0)?.to_string(), thread_id: row.get(1)?,
             turn_id: row.get(2)?, draft_revision: row.get(3)?, status: row.get(4)?,
             created_at: row.get(5)?,
@@ -193,11 +207,17 @@ mod tests {
         assert_eq!(revision(&reopened,&a),(1,true));
         assert_eq!(reopened.unresolved_steering(&a).unwrap()[0].status,"unknown");
         assert!(reopened.unresolved_steering(&b).unwrap().is_empty());
+        assert!(reopened.has_unresolved_steering(&a,"thread").unwrap());
+        assert!(!reopened.has_unresolved_steering(&a,"other-thread").unwrap());
+        assert!(!reopened.has_unresolved_steering(&b,"thread").unwrap());
+        assert_eq!(reopened.steering_recoveries(&a,Some("thread")).unwrap().len(),1);
+        assert!(reopened.steering_recoveries(&a,Some("other-thread")).unwrap().is_empty());
         assert!(reopened.mark_steering_reviewed(&a,id).is_err());
         reopened.finish_turn_intent(run,"completed").unwrap();
         let next=parent(&reopened,&a,"next");
         assert!(reopened.begin_steering(&a,next,"thread","next",1).is_err());
         reopened.mark_steering_reviewed(&a,id).unwrap();
+        assert!(!reopened.has_unresolved_steering(&a,"thread").unwrap());
         assert!(reopened.begin_steering(&a,next,"thread","next",1).is_ok());
     }
     #[test]

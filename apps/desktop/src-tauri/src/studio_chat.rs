@@ -8,7 +8,7 @@ use crate::{
 };
 use codex_runtime::{
     run_text_turn, ApprovalPrompt, CommandActivity, McpStartup, ProbeError, ReviewDecision,
-    SkillOptions, TextEvent, TextTurnOutcome, TurnAttachment, TurnControl, TurnInput, TurnUsage,
+    SkillOptions, SteerRequest, SteerResult, TextEvent, TextTurnOutcome, TurnAttachment, TurnControl, TurnInput, TurnUsage,
     MAX_PROMPT_BYTES, MAX_STUDIO_TOKENS,
 };
 use serde::{Deserialize, Serialize};
@@ -16,10 +16,11 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
     mpsc, Arc, Mutex, MutexGuard,
 };
+use std::time::Duration;
 use tauri::Manager as _;
 use workspace_core::{
     AttachmentKind, Catalog, CommandLogPage, DraftSubmission, RecoveryIntent, RetainedCommandLog,
-    RuntimeScope, StoredCommandLog, TokenTally, TurnTokenRecord,
+    RuntimeScope, SteeringIntent, SteeringOutcome, StoredCommandLog, TokenTally, TurnTokenRecord,
 };
 
 #[path = "studio_run_registry.rs"]
@@ -28,6 +29,8 @@ use registry::ScopedRuns;
 
 const MAX_MESSAGES: usize = 16;
 const MAX_MESSAGE_BYTES: usize = 24 * 1024;
+const MAX_STEER_MESSAGES: usize = 16;
+const STEER_WAIT: Duration = Duration::from_secs(20);
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -44,6 +47,7 @@ pub(super) struct ChatSnapshot {
     turn_id: Option<String>,
     revision: u32,
     prompt: String,
+    steered_messages: Vec<Message>,
     attachment_names: Vec<String>,
     skill_names: Vec<String>,
     mcp_startup: Vec<McpStartup>,
@@ -68,6 +72,8 @@ struct ChatJob {
     profile: String,
     stop: AtomicBool,
     review: Option<mpsc::SyncSender<ReviewDecision>>,
+    steering: mpsc::SyncSender<SteerRequest>,
+    steering_in_flight: Mutex<()>,
     identity: account_core::Profile,
     scope: RuntimeScope,
     snapshot: Mutex<ChatSnapshot>,
@@ -225,6 +231,9 @@ pub(super) async fn start_studio_chat(
         let catalog = catalog(&app);
         if let Some(thread) = &thread_id {
             require_owned_thread(&catalog, &scope, thread)?;
+            if catalog.has_unresolved_steering(&scope, thread).map_err(project_error)? {
+                return Err("steering-blocked");
+            }
         }
         let submission = catalog
             .draft_submission(
@@ -242,6 +251,7 @@ pub(super) async fn start_studio_chat(
             turn_id: None,
             revision: 1,
             prompt: prompt.clone(),
+            steered_messages: Vec::new(),
             attachment_names: submission
                 .attachments
                 .iter()
@@ -270,11 +280,14 @@ pub(super) async fn start_studio_chat(
         } else {
             (None, None)
         };
+        let (steering, steering_requests) = mpsc::sync_channel(1);
         let job = Arc::new(ChatJob {
             project: project_id,
             profile: profile_id,
             stop: AtomicBool::new(false),
             review,
+            steering,
+            steering_in_flight: Mutex::new(()),
             identity: profile,
             scope,
             snapshot: Mutex::new(snapshot.clone()),
@@ -299,7 +312,8 @@ pub(super) async fn start_studio_chat(
                         },
                         |receiver| TurnControl::reviewed(&job.stop, receiver),
                     )
-                    .with_token_budget(token_budget);
+                    .with_token_budget(token_budget)
+                    .with_steering(&steering_requests);
                 if retain_command_logs {
                     control = control.with_command_logs(&mut captured_logs);
                 }
@@ -400,6 +414,8 @@ pub(super) async fn start_studio_chat(
                     },
                 )
             });
+            // Drop queued unsent requests before any potentially slow log work.
+            drop(steering_requests);
             let command_log_problem = if captured_logs.is_empty() {
                 false
             } else {
@@ -688,6 +704,137 @@ impl TurnFiles {
             })
             .collect()
     }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct StudioSteerReply {
+    status: &'static str,
+    draft_cleared: bool,
+}
+
+/// Text-only steering. Read the encrypted persisted draft rather than accepting
+/// a second copy of the message from IPC. Never hold the run registry while
+/// waiting for native acknowledgement; stop and polling stay available.
+#[tauri::command]
+pub(super) async fn steer_studio_chat(
+    handle: tauri::AppHandle,
+    project_id: String,
+    profile_id: String,
+    id: String,
+    thread_id: String,
+    turn_id: String,
+    revision: u32,
+) -> Result<StudioSteerReply, &'static str> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let app = handle.state::<App>();
+        let catalog = catalog(&app);
+        let job = {
+            let jobs = app.studio_chat.lock().map_err(|_| "storage")?;
+            jobs.0.get(&project_id, &profile_id).ok_or("scope")?.clone()
+        };
+        // One caller at a time for the lifetime of the result, not just enqueue.
+        let _in_flight = job.steering_in_flight.try_lock().map_err(|_| "busy")?;
+        let (intent, receiver, prompt) = {
+            let snapshot = job.snapshot()?;
+            if snapshot.id != id || snapshot.thread_id.as_deref() != Some(thread_id.as_str())
+                || snapshot.turn_id.as_deref() != Some(turn_id.as_str())
+                || snapshot.state != "running" || snapshot.review_changes
+                || snapshot.approval.is_some() || job.stop.load(Ordering::Relaxed)
+                || snapshot.steered_messages.len() >= MAX_STEER_MESSAGES
+                || snapshot.usage.as_ref().is_some_and(|usage| usage.budget_reached)
+            {
+                return Err("steering-unavailable");
+            }
+            ensure_unchanged(&app, &job.project, &job.identity, &job.scope)?;
+            if catalog.has_unresolved_steering(&job.scope, &thread_id).map_err(project_error)? {
+                return Err("steering-blocked");
+            }
+            let draft = catalog.read_draft(&job.scope, &thread_id).map_err(project_error)?;
+            if draft.revision != revision {
+                return Err("draft-conflict");
+            }
+            if draft.prompt.trim().is_empty() || draft.prompt.len() > MAX_PROMPT_BYTES
+                || !draft.attachments.is_empty()
+            {
+                return Err("steering-input");
+            }
+            let parent = id.parse::<i64>().map_err(|_| "scope")?;
+            let intent = catalog.begin_steering(&job.scope, parent, &thread_id, &turn_id, revision)
+                .map_err(project_error)?;
+            let (request, receiver) = SteerRequest::new(turn_id, draft.prompt.clone());
+            // On a full or disconnected channel the request is dropped without
+            // dispatch, and its own result channel reports NotSent.
+            if let Err(error) = job.steering.try_send(request) {
+                drop(error);
+            }
+            (intent, receiver, draft.prompt)
+        };
+        let result = receiver.recv_timeout(STEER_WAIT).unwrap_or(SteerResult::Unknown);
+        let (outcome, status) = match result {
+            SteerResult::Accepted => (SteeringOutcome::Accepted, "accepted"),
+            SteerResult::Rejected => (SteeringOutcome::Rejected, "rejected"),
+            SteerResult::Unsupported => (SteeringOutcome::Unsupported, "unsupported"),
+            SteerResult::NotSent => (SteeringOutcome::NotSent, "not-sent"),
+            SteerResult::Unknown => (SteeringOutcome::Unknown, "unknown"),
+        };
+        let cleared = catalog.finish_steering(&job.scope, intent, outcome)
+            .map_err(|_| "steering-unknown")?;
+        if outcome == SteeringOutcome::Accepted {
+            let mut snapshot = job.snapshot()?;
+            snapshot.steered_messages.push(Message {id: intent.to_string(), text: prompt});
+            snapshot.revision = snapshot.revision.saturating_add(1);
+        }
+        Ok(StudioSteerReply {status, draft_cleared: cleared})
+    }).await.map_err(|_| "steering-unknown")?
+}
+
+#[tauri::command]
+pub(super) async fn list_studio_steering(
+    handle: tauri::AppHandle,
+    project_id: String,
+    profile_id: String,
+    thread_id: String,
+) -> Result<Vec<SteeringIntent>, &'static str> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let app = handle.state::<App>();
+        let profile = enabled_profile(&app, &profile_id)?;
+        let scope = ready_scope(&app, &project_id, &profile)?;
+        let catalog = catalog(&app);
+        require_owned_thread(&catalog, &scope, &thread_id)?;
+        catalog.steering_recoveries(&scope, Some(&thread_id)).map_err(project_error)
+    }).await.map_err(|_| "storage")?
+}
+
+#[tauri::command]
+pub(super) async fn mark_studio_steering_reviewed(
+    handle: tauri::AppHandle,
+    project_id: String,
+    profile_id: String,
+    thread_id: String,
+    intent_id: String,
+) -> Result<(), &'static str> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let app = handle.state::<App>();
+        let profile = enabled_profile(&app, &profile_id)?;
+        let scope = ready_scope(&app, &project_id, &profile)?;
+        let catalog = catalog(&app);
+        require_owned_thread(&catalog, &scope, &thread_id)?;
+        let intent = intent_id.parse::<i64>().map_err(|_| "turn-intent")?;
+        // Use the thread-filtered recovery page to reject foreign IDs.
+        if !catalog.steering_recoveries(&scope, Some(&thread_id)).map_err(project_error)?
+            .iter().any(|item| item.id == intent_id)
+        {
+            return Err("turn-intent");
+        }
+        let jobs = app.studio_chat.lock().map_err(|_| "storage")?;
+        if jobs.0.get(&project_id, &profile_id).is_some_and(|job|
+            job.is_running().unwrap_or(true))
+        {
+            return Err("turn-busy");
+        }
+        catalog.mark_steering_reviewed(&scope, intent).map_err(project_error)
+    }).await.map_err(|_| "storage")?
 }
 
 #[tauri::command]

@@ -1,5 +1,11 @@
 # Validation record
 
+## V2 course correction — desktop steering IPC and recovery guard (2026-12-13)
+
+Added desktop IPC for a persisted text-only draft revision, using the active project/profile/run/thread/turn and existing identity verification. One bounded request channel and one in-flight caller per run; native acknowledgement is awaited without holding the registry or snapshot lock. Unsent requests expire before dispatch, and an uncertain result is journaled without retry. Only accepted native replies clear the matching original draft and appear in the run's bounded live message list (16). New normal submissions in the affected thread are blocked while an unresolved steering record exists. Scoped list/review commands allow explicit recovery after the run is closed. Review-mode turns, attachments, unsupported and stopped states are not silently converted to another submission. No changes to quota or account ownership.
+
+Extended core tests for exact thread recovery isolation. Desktop IPC, Rust tests, native Codex compatibility and UI are not yet verified by a build in this environment. UI connection is a separate increment. Review metadata contains no prompt plaintext; the existing encrypted draft store is authoritative.
+
 ## V2 course correction — durable steering intent journal (2026-12-13)
 
 Workspace schema v8 adds a metadata-only steering journal. An intent is bound to an exact authorized active parent turn, native thread, native turn and persisted text-only draft revision. Unknown/pending outcomes block another steering intent in that thread until explicit reconciliation after the parent run closes. Only matching native acceptance can atomically mark the intent accepted and clear the original draft revision; a newer draft, rejection or uncertain outcome is preserved. No prompt plaintext, credentials, or auto-replay. Also close steering for the remainder of a turn after an acknowledgement timeout; discard unsent requests when stopping or unsupported. This is core infrastructure, not wired to desktop IPC yet.

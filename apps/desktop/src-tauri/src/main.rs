@@ -547,6 +547,12 @@ fn main() {
             #[cfg(feature = "studio-v2")]
             studio_chat::read_studio_command_log,
             #[cfg(feature = "studio-v2")]
+            studio_chat::steer_studio_chat,
+            #[cfg(feature = "studio-v2")]
+            studio_chat::list_studio_steering,
+            #[cfg(feature = "studio-v2")]
+            studio_chat::mark_studio_steering_reviewed,
+            #[cfg(feature = "studio-v2")]
             studio_chat::stop_studio_chat,
             #[cfg(feature = "studio-v2")]
             studio_chat::resolve_studio_approval,

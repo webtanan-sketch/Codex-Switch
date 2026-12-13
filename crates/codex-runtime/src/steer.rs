@@ -3,7 +3,9 @@
 //! correlated by both the transport request ID and expected native turn ID.
 use crate::{chat::MAX_PROMPT_BYTES, transport::Transport, ProbeError, TIMEOUT};
 use serde_json::{json, Value};
-use std::{io::Write, sync::mpsc, time::Instant};
+use std::{io::Write, sync::mpsc, time::{Duration, Instant}};
+
+const MAX_QUEUE_AGE: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SteerResult {
@@ -19,13 +21,14 @@ pub enum SteerResult {
 pub struct SteerRequest {
     expected_turn: String,
     prompt: String,
+    queued_at: Instant,
     reply: Option<mpsc::Sender<SteerResult>>,
 }
 
 impl SteerRequest {
     pub fn new(expected_turn: String, prompt: String) -> (Self, mpsc::Receiver<SteerResult>) {
         let (reply, result) = mpsc::channel();
-        (Self { expected_turn, prompt, reply: Some(reply) }, result)
+        (Self { expected_turn, prompt, queued_at: Instant::now(), reply: Some(reply) }, result)
     }
 
     fn finish(&mut self, result: SteerResult) {
@@ -38,7 +41,7 @@ impl SteerRequest {
         mut self, transport: &mut Transport<impl Write>, thread: &str, turn: &str,
     ) -> Result<Option<PendingSteer>, ProbeError> {
         if self.expected_turn != turn || self.prompt.trim().is_empty()
-            || self.prompt.len() > MAX_PROMPT_BYTES {
+            || self.prompt.len() > MAX_PROMPT_BYTES || self.queued_at.elapsed() >= MAX_QUEUE_AGE {
             self.finish(SteerResult::NotSent);
             return Ok(None);
         }
