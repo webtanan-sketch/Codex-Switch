@@ -1,5 +1,6 @@
 import {useEffect,useRef,useState} from "react";
 import {invoke} from "@tauri-apps/api/core";
+import {buildTaskBrief} from "./studio-role-contract";
 import {analyzeWorkflow,createTask,removeTask,setDependency,starterWorkflow,
   ROLES,POLICIES,ROLE_POLICY,MAX_TASKS,MAX_TITLE,MAX_OBJECTIVE,
   type AgentRole,type AgentPolicy,type WorkflowTask,type GraphProblem} from "./studio-workflow";
@@ -75,6 +76,7 @@ export function StudioWorkflowStudio({projectId,projectName,onDismiss,t}:{
   const [problem,setProblem]=useState<GraphProblem|null>(null);
   const analysis=analyzeWorkflow(tasks);
   const selected=tasks.find(task=>task.id===selectedId)??tasks[0];
+  const brief=analysis.ok && selected ? buildTaskBrief(tasks,selected.id) : null;
   const title=(task:WorkflowTask)=>task.title.trim()||t(labels[task.role]);
   useEffect(()=>{
     const element=dialog.current;
@@ -192,6 +194,13 @@ export function StudioWorkflowStudio({projectId,projectName,onDismiss,t}:{
             <bdi>{title(task)} · {task.id}</bdi>
           </label>)}
         </fieldset>
+        <details className="studio-role-brief">
+          <summary>{t("دستور کار تخصصی ایجنت")}</summary>
+          <p className="hint">{t("پیش‌نمایش محلی به زبان انگلیسی؛ خروجی پیش‌نیازها هنوز تأیید نشده و هیچ دستوری ارسال نمی‌شود.")}</p>
+          {brief ? <textarea readOnly dir="ltr" rows={10} value={brief} aria-label={t("متن دستور کار تخصصی")}
+            onFocus={event=>event.currentTarget.select()}/>
+            : <p className="hint">{t("عنوان و هدف وظیفه و پیش‌نیازهای آن را کامل کنید.")}</p>}
+        </details>
         <button type="button" className="studio-workflow-remove"
           onClick={()=>{if(commit(removeTask(tasks,selected.id)))setSelectedId(null);}}>{t("حذف وظیفه و ارتباط‌های آن")}</button>
       </section>}

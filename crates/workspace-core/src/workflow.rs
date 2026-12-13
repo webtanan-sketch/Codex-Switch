@@ -157,6 +157,34 @@ mod tests {
         assert!(!valid_workflow(&fan));
     }
     #[test]
+    fn rejects_copied_envelope_in_other_project() {
+        let tmp=tempfile::tempdir().unwrap();
+        let catalog=Catalog::new(tmp.path());
+        let a=tmp.path().join("a"); let b=tmp.path().join("b");
+        std::fs::create_dir(&a).unwrap(); std::fs::create_dir(&b).unwrap();
+        let a=catalog.add_folder(&a).unwrap().project.id;
+        let b=catalog.add_folder(&b).unwrap().project.id;
+        catalog.save_workflow_with(&a,0,vec![task(1,vec![])],&FixtureProtector).unwrap();
+        catalog.connect().unwrap().execute(
+            "INSERT INTO studio_workflow_plans SELECT ?1,revision,payload FROM studio_workflow_plans WHERE project_id=?2",
+            params![b,a]).unwrap();
+        assert_eq!(catalog.read_workflow_with(&b,&FixtureProtector),Err(WorkspaceError::Storage));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn native_dpapi_round_trip() {
+        let tmp=tempfile::tempdir().unwrap();
+        let folder=tmp.path().join("project");
+        std::fs::create_dir(&folder).unwrap();
+        let catalog=Catalog::new(tmp.path());
+        let id=catalog.add_folder(&folder).unwrap().project.id;
+        let tasks=vec![task(1,vec![])];
+        assert_eq!(catalog.save_workflow(&id,0,tasks.clone()),Ok(1));
+        assert_eq!(Catalog::new(tmp.path()).read_workflow(&id).unwrap(),WorkflowPlan{revision:1,tasks});
+    }
+
+    #[test]
     fn persistence_conflicts_and_empty_revision_survive_reopen() {
         let tmp=tempfile::tempdir().unwrap();
         let a=tmp.path().join("a"); let b=tmp.path().join("b");

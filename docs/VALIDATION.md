@@ -1,5 +1,9 @@
 # Validation record
 
+## V2 course correction — role-specific task brief and persistence coverage (2026-12-13)
+
+Reviewed the existing v11 persistence commit 643e16c. Added a local deterministic brief for seven roles, describing expected deliverables and prerequisite references without claiming completion. The editor previews the brief in English, with user-authored fields encoded as JSON data; incomplete or ambiguous prerequisite references suppress the preview. No account selection, grants, dispatch, or inference. The graph remains the authority for plan validation. Four standalone role-brief test cases were added. Added native tests for ciphertext envelope isolation and Windows DPAPI round-trip; native tests and full desktop integration have not been executed in this environment.
+
 ## V2 course correction — durable workflow plans (2026-12-13)
 
 Workspace schema v11 stores one encrypted plan per registered project, with compare-and-swap revision updates. Empty plans retain a revision tombstone. DPAPI protects the serialized envelope (project ID, revision, tasks); native validation rechecks graph bounds, IDs, roles, policies, dependencies and cycles on save/read. Plans are not run intents or access grants. The designer loads from disk on open, offers explicit Save, prevents accidental dialog dismissal with unsaved edits, and retains edits on conflict or save failure. Closing the application without saving can still lose local edits. No account routing or dispatch. Added portable synthetic protector/catalog tests and updated migration/UI fixtures; these do not test DPAPI or real native execution. Full Rust/Windows and Moli tests remain unexecuted unless separately verified.

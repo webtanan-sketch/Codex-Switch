@@ -689,3 +689,7 @@ footer > span:last-child { margin-inline-start: auto; }
 .studio-workflow-savebar .usage-error,.studio-workflow-discard { flex-basis:100%; }
 .studio-workflow-discard { border:1px solid var(--line); border-radius:8px; padding:8px; display:flex; flex-wrap:wrap; gap:8px; }
 .studio-workflow-discard p { flex-basis:100%; margin:0; }
+
+.studio-role-brief { border:1px solid var(--line); border-radius:9px; padding:9px; min-inline-size:0; }
+.studio-role-brief summary { cursor:pointer; font-size:12px; font-weight:600; }
+.studio-role-brief textarea { margin-block-start:7px; font-family:monospace; font-size:11px; line-height:1.55; text-align:left; }

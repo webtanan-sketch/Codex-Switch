@@ -77,3 +77,7 @@ An editable project-scoped plan with seven role templates, per-task title/object
 ### Durable workflow plan storage
 
 Schema v11 replaces the in-memory project plan map with a single revisioned encrypted plan per registered project. The native validator rechecks the graph; compare-and-swap protects concurrent editors. Empty plans keep their revision. Save is explicit; unsaved drafts may be lost on application exit. The planning record neither binds a profile nor grants execution access. Execution snapshots and artifact handoffs remain separate work.
+
+### Role contracts and task brief
+
+The designer derives a local English brief from the selected task, role and planned reasoning policy. Seven roles have distinct evidence deliverables. Prerequisite titles are references only; the plan never implies verified completion. User-authored title/objective are encoded as data. The brief is not an executable task or an access grant. Future artifact handoff must bind the accepted evidence to an immutable plan revision and task identity rather than relying on this preview.
