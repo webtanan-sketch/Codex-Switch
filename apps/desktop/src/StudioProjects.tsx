@@ -8,6 +8,7 @@ import {StudioProjectSearch} from "./StudioProjectSearch";
 import {StudioActiveRuns} from "./StudioActiveRuns";
 import {StudioResources} from "./StudioResources";
 import {StudioWorkflowStudio} from "./StudioWorkflowStudio";
+import {StudioProjectMemory} from "./StudioProjectMemory";
 
 const errors: Record<string, string> = {
   busy: "پنجرهٔ انتخاب پوشه باز است.",
@@ -32,6 +33,7 @@ export function StudioProjects({language, profiles, t}: {
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
   const [workflowOpen,setWorkflowOpen]=useState(false);
+  const [memoryOpen,setMemoryOpen]=useState(false);
 
   useEffect(() => {
     let active = true;
@@ -91,6 +93,7 @@ export function StudioProjects({language, profiles, t}: {
         {current && <button type="button" className="studio-workflow-launch"
           disabled={busy}
           onClick={()=>setWorkflowOpen(true)}>{t("استودیو گردش کار ایجنت‌ها")}</button>}
+        {current && <button type="button" disabled={busy} onClick={()=>setMemoryOpen(true)}>{t("حافظهٔ پروژه و ایجنت‌ها")}</button>}
         {current && <button type="button" disabled={busy} onClick={closeProject}>{t("بستن پروژهٔ فعال")}</button>}
       </div>
     </header>
@@ -98,6 +101,8 @@ export function StudioProjects({language, profiles, t}: {
     <StudioActiveRuns projects={recent} profiles={profiles} activeId={activeId} disabled={busy}
       onOpen={id => void openProject(() => invoke<OpenedStudioProject>("open_studio_project", {id}))} t={t}/>
     <StudioResources t={t}/>
+    {current && memoryOpen && <StudioProjectMemory key={current.project.id}
+      projectId={current.project.id} projectName={current.project.name} onDismiss={()=>setMemoryOpen(false)} t={t}/>}
     {current && workflowOpen && <StudioWorkflowStudio key={current.project.id}
       projectId={current.project.id} projectName={current.project.name}
       onDismiss={()=>setWorkflowOpen(false)} t={t}/>}

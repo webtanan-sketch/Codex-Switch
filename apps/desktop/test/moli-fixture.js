@@ -33,6 +33,7 @@
   };
   let studioChat;
   const workflowPlans = new Map();
+  const projectMemory = new Map();
   const workflowHandoffs = new Map();
   const deferredDrafts = [];
   let deferredNumber = 0;
@@ -167,6 +168,15 @@
         rows.push(structuredClone({taskId:task.id,report:args.report}));
         workflowHandoffs.set(key,rows);
         return null;
+      }
+      if (command === 'read_studio_project_memory'||command === 'save_studio_project_memory') {
+        if (![firstProject.id,secondProject.id].includes(args.projectId)) throw 'unknown';
+        const saved=projectMemory.get(args.projectId)??{revision:0,notes:{architecture:"",constraints:"",evidence:"",openIssues:""}};
+        if(command==='read_studio_project_memory')return structuredClone(saved);
+        if(saved.revision!==args.revision)throw 'draft-conflict';
+        const revision=saved.revision+1;
+        projectMemory.set(args.projectId,structuredClone({revision,notes:args.notes}));
+        return revision;
       }
       if (command === 'read_studio_workflow') {
         if (![firstProject.id,secondProject.id].includes(args.projectId)) throw 'unknown';

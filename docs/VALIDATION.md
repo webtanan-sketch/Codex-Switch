@@ -1,5 +1,9 @@
 # Validation record
 
+## V2 course correction — project memory (2026-12-13)
+
+Schema v13 adds one DPAPI-protected note envelope per project, with a separate monotonic revision and compare-and-swap write. Four bounded fields (architecture, constraints, evidence, open issues) are manual, unverified notes. The envelope binds project and revision; clearing preserves the revision. The project dialog loads/saves explicitly, retains edits on conflict, guards unsaved close/reload, and never attaches notes to chat, skills, or agent execution. Notes are shared within the local project, not a profile-specific memory; no automatic cross-account sharing or inference. Logical overwrite does not securely wipe prior disk pages. Four Rust tests (one Windows-only) and a synthetic IPC fixture added. Native compile/DPAPI and integrated desktop tests remain unexecuted.
+
 ## V2 course correction — exact repeated-context elimination (2026-12-13)
 
 Added an optional dictionary representation for direct prerequisite reports. Only exact repeated nonempty strings are pooled, with literal task IDs, explicit columns and zero-based reference semantics. No fuzzy matching, trimming, history modification, report deletion, or semantic summarization. The alternative is available only when it fits both composer limits and improves on the standard and any available tabular variant, including the explanatory header overhead. The user explicitly chooses standard, tabular, or pooled format; standard remains the default. Review before sending: a lossless serialization does not establish model comprehension or token savings.

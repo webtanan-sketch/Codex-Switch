@@ -17,6 +17,7 @@ mod steering;
 mod token_ledger;
 mod workflow;
 mod workflow_handoff;
+mod project_memory;
 pub use command_logs::{CommandLogPage, RetainedCommandLog, StoredCommandLog};
 pub use deferred_queue::DeferredDraft;
 pub use draft::{
@@ -33,7 +34,9 @@ pub use workflow::{valid_workflow, WorkflowPlan, WorkflowTask};
 
 pub use workflow_handoff::{HandoffArchive, HandoffArchiveEntry, HandoffInput, WorkflowHandoff};
 
-const SCHEMA_VERSION: i64 = 12;
+pub use project_memory::{ProjectMemory, ProjectNotes};
+
+const SCHEMA_VERSION: i64 = 13;
 const RECENT_LIMIT: u8 = 32;
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -244,6 +247,9 @@ impl Catalog {
             }
             if current < 12 {
                 migration.execute_batch(include_str!("workflow_handoff.sql"))?;
+            }
+            if current < 13 {
+                migration.execute_batch(include_str!("project_memory.sql"))?;
             }
             migration.pragma_update(None, "user_version", SCHEMA_VERSION)?;
             migration.commit()?;

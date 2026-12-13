@@ -105,3 +105,7 @@ The composer and scheduler share UTF-8 and UTF-16 text limits. A prepared packet
 ### Smart context — exact repeated report text
 
 A third optional packet format pools exact repeated nonempty report values. Task IDs, field meaning and row order stay intact. The full candidate including decoding instructions must fit both limits and save bytes versus the standard and available tabular formats; otherwise it is not offered. No semantic information is discarded, no chat memory is rewritten, and the user reviews the selected representation before sending. Model fidelity and actual token consumption still need a measured benchmark.
+
+### Project memory — manual notes
+
+Schema v13 adds a separately revisioned and encrypted project note document. Architecture decisions, constraints, reported evidence and open issues are explicitly maintained by the user. Notes are not verified facts, instructions, or execution grants. They never automatically enter the model context. Future context selection requires an explicit preview, scope binding and current-revision checks. Clearing leaves a revision tombstone; no secure disk erase claim.

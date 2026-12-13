@@ -220,6 +220,23 @@ pub(super) async fn search_studio_project(
 }
 
 #[tauri::command]
+pub(super) async fn read_studio_project_memory(handle:tauri::AppHandle,project_id:String)
+    ->Result<workspace_core::ProjectMemory,&'static str>{
+    tauri::async_runtime::spawn_blocking(move||{
+        Catalog::new(&handle.state::<App>().manager.root).read_project_memory(&project_id).map_err(project_error)
+    }).await.map_err(|_|"storage")?
+}
+
+#[tauri::command]
+pub(super) async fn save_studio_project_memory(handle:tauri::AppHandle,project_id:String,
+    revision:u32,notes:workspace_core::ProjectNotes)->Result<u32,&'static str>{
+    if !notes.valid(){return Err("memory-invalid");}
+    tauri::async_runtime::spawn_blocking(move||{
+        Catalog::new(&handle.state::<App>().manager.root).save_project_memory(&project_id,revision,notes).map_err(project_error)
+    }).await.map_err(|_|"storage")?
+}
+
+#[tauri::command]
 pub(super) async fn read_studio_workflow(handle: tauri::AppHandle, project_id: String)
     -> Result<workspace_core::WorkflowPlan, &'static str> {
     tauri::async_runtime::spawn_blocking(move || {

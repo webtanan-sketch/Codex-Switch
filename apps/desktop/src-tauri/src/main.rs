@@ -583,6 +583,10 @@ fn main() {
             #[cfg(feature = "studio-v2")]
             studio::read_studio_workflow,
             #[cfg(feature = "studio-v2")]
+            studio::read_studio_project_memory,
+            #[cfg(feature = "studio-v2")]
+            studio::save_studio_project_memory,
+            #[cfg(feature = "studio-v2")]
             studio::save_studio_workflow,
             #[cfg(feature = "studio-v2")]
             studio::list_studio_workflow_handoffs,
