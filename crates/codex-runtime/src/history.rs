@@ -321,7 +321,7 @@ mod tests {
     fn native_history_requires_current_account_visibility_for_the_exact_thread() {
         let project = Path::new("C:/Project");
         let reply = json!({
-            "id":2,
+            "id":1,
             "result":{"data":[{"id":"thread-current","cwd":project}],"nextCursor":null}
         })
         .to_string()
@@ -344,6 +344,7 @@ mod tests {
                 .unwrap(),
         )
         .unwrap();
+        assert_eq!(request["id"], 1);
         assert_eq!(request["method"], "thread/list");
         assert_eq!(request["params"]["currentAccountOnly"], true);
         assert_eq!(
@@ -351,7 +352,7 @@ mod tests {
             json!(["thread-current"])
         );
 
-        let reply = b"{\"id\":2,\"result\":{\"data\":[],\"nextCursor\":null}}\n";
+        let reply = b"{\"id\":1,\"result\":{\"data\":[],\"nextCursor\":null}}\n";
         let (sender, receiver) = mpsc::channel();
         sender
             .send(read_frame(&mut Cursor::new(reply), &mut Vec::new()))
