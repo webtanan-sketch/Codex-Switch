@@ -1,6 +1,7 @@
 import {useEffect,useRef,useState} from "react";
 import {invoke} from "@tauri-apps/api/core";
 import {buildTaskBrief} from "./studio-role-contract";
+import {StudioWorkflowHandoffs} from "./StudioWorkflowHandoffs";
 import {analyzeWorkflow,createTask,removeTask,setDependency,starterWorkflow,
   ROLES,POLICIES,ROLE_POLICY,MAX_TASKS,MAX_TITLE,MAX_OBJECTIVE,
   type AgentRole,type AgentPolicy,type WorkflowTask,type GraphProblem} from "./studio-workflow";
@@ -201,6 +202,9 @@ export function StudioWorkflowStudio({projectId,projectName,onDismiss,t}:{
             onFocus={event=>event.currentTarget.select()}/>
             : <p className="hint">{t("عنوان و هدف وظیفه و پیش‌نیازهای آن را کامل کنید.")}</p>}
         </details>
+        {!dirty&&!conflict&&revision!==null&&revision>0
+          ? <StudioWorkflowHandoffs key={revision+":"+selected.id} projectId={projectId} revision={revision} task={selected} t={t}/>
+          : <p className="hint">{t("برای تحویل وظایف ابتدا طرح را ذخیره کنید.")}</p>}
         <button type="button" className="studio-workflow-remove"
           onClick={()=>{if(commit(removeTask(tasks,selected.id)))setSelectedId(null);}}>{t("حذف وظیفه و ارتباط‌های آن")}</button>
       </section>}

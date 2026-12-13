@@ -33,6 +33,7 @@
   };
   let studioChat;
   const workflowPlans = new Map();
+  const workflowHandoffs = new Map();
   const deferredDrafts = [];
   let deferredNumber = 0;
   const steeringRecovery = new Map();
@@ -135,6 +136,21 @@
         const run = studioChat?.snapshot;
         if (!run || !['starting','running','stopping'].includes(run.state)) return [];
         return [{projectId:studioChat.projectId,profileId:studioChat.profileId,id:run.id,state:run.state,awaitingApproval:Boolean(run.approval)}];
+      }
+      if (command === 'list_studio_workflow_handoffs') {
+        if (![firstProject.id,secondProject.id].includes(args.projectId)) throw 'unknown';
+        return structuredClone(workflowHandoffs.get(args.projectId+"/"+args.revision)??[]);
+      }
+      if (command === 'record_studio_workflow_handoff') {
+        const plan=workflowPlans.get(args.projectId);
+        const task=plan?.tasks.find(row=>row.id===args.taskId);
+        const key=args.projectId+"/"+args.revision;
+        const rows=workflowHandoffs.get(key)??[];
+        if (!task||plan.revision!==args.revision||rows.some(row=>row.taskId===task.id)
+            ||!task.dependsOn.every(id=>rows.some(row=>row.taskId===id))) throw 'draft-conflict';
+        rows.push(structuredClone({taskId:task.id,report:args.report}));
+        workflowHandoffs.set(key,rows);
+        return null;
       }
       if (command === 'read_studio_workflow') {
         if (![firstProject.id,secondProject.id].includes(args.projectId)) throw 'unknown';

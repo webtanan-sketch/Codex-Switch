@@ -1,5 +1,9 @@
 # Validation record
 
+## V2 course correction — manual handoff editor and dependency packet (2026-12-13)
+
+The workflow designer now exposes a revision-scoped report editor only for saved tasks. Direct prerequisites are shown as missing or manually reported; a bounded JSON packet includes only direct prerequisite reports in declared order and marks them unverified. No full conversation, automatic sharing, agent dispatch or account changes. Reports are immutable; the UI presents the saved report read-only. Unsaved report fields are local and may be lost when switching tasks, editing the plan or closing the dialog. Older records remain on disk; history UI and capacity management are still outstanding. Added four standalone helper tests and synthetic IPC fixtures; full UI/native tests remain unexecuted unless verified separately.
+
 ## V2 course correction — immutable revision-bound handoff storage (2026-12-13)
 
 Schema v12 adds manually reported, DPAPI-protected evidence envelopes scoped to a project, saved plan revision and task ID. A transaction checks the actual current encrypted plan, task completeness and existing prerequisite reports before inserting an immutable record. The reports describe user-supplied evidence, not verified tests or authorization; no agent is started. Summary, file references, check notes and limitations are bounded; checks and limitations must be explicit. Old reports remain available through the revision-specific read API but never satisfy a new revision. A conservative 96-record lifetime cap per project fails closed without silent deletion; archive management is outstanding. Added two Rust tests and migration fixture updates. Native Rust and Windows tests remain unexecuted here.

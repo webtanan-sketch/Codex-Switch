@@ -81,3 +81,7 @@ Schema v11 replaces the in-memory project plan map with a single revisioned encr
 ### Role contracts and task brief
 
 The designer derives a local English brief from the selected task, role and planned reasoning policy. Seven roles have distinct evidence deliverables. Prerequisite titles are references only; the plan never implies verified completion. User-authored title/objective are encoded as data. The brief is not an executable task or an access grant. Future artifact handoff must bind the accepted evidence to an immutable plan revision and task identity rather than relying on this preview.
+
+### Revision-bound handoffs
+
+A manually reported handoff is keyed by project, plan revision and task ID. Native persistence checks current plan identity, required reports, immutable uniqueness, bounded fields and capacity. The UI can inspect only the current saved revision and derives a compact JSON packet from direct prerequisites, not the entire chat. Reports are unverified user data, not completion or dispatch authority. Historical reports remain readable through the revision-specific IPC; history UI and lifecycle management precede scheduling. Never convert reported evidence to a verified execution receipt.
