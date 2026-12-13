@@ -1,5 +1,9 @@
 # Validation record
 
+## V2 course correction — immutable revision-bound handoff storage (2026-12-13)
+
+Schema v12 adds manually reported, DPAPI-protected evidence envelopes scoped to a project, saved plan revision and task ID. A transaction checks the actual current encrypted plan, task completeness and existing prerequisite reports before inserting an immutable record. The reports describe user-supplied evidence, not verified tests or authorization; no agent is started. Summary, file references, check notes and limitations are bounded; checks and limitations must be explicit. Old reports remain available through the revision-specific read API but never satisfy a new revision. A conservative 96-record lifetime cap per project fails closed without silent deletion; archive management is outstanding. Added two Rust tests and migration fixture updates. Native Rust and Windows tests remain unexecuted here.
+
 ## V2 course correction — role-specific task brief and persistence coverage (2026-12-13)
 
 Reviewed the existing v11 persistence commit 643e16c. Added a local deterministic brief for seven roles, describing expected deliverables and prerequisite references without claiming completion. The editor previews the brief in English, with user-authored fields encoded as JSON data; incomplete or ambiguous prerequisite references suppress the preview. No account selection, grants, dispatch, or inference. The graph remains the authority for plan validation. Four standalone role-brief test cases were added. Added native tests for ciphertext envelope isolation and Windows DPAPI round-trip; native tests and full desktop integration have not been executed in this environment.

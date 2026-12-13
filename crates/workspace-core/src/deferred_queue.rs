@@ -255,7 +255,7 @@ mod tests {
         let (temp,catalog,a,_b) = fixture();
         // Recreate the actual v9 schema; current fixtures normally use v10.
         catalog.connect().unwrap().execute_batch(
-            "DROP TABLE studio_workflow_plans; DROP TABLE studio_deferred_drafts;"
+            "DROP TABLE studio_workflow_handoffs; DROP TABLE studio_workflow_plans; DROP TABLE studio_deferred_drafts;"
         ).unwrap();
         catalog.connect().unwrap().execute_batch(
             include_str!("deferred_queue.sql")

@@ -16,6 +16,7 @@ mod search;
 mod steering;
 mod token_ledger;
 mod workflow;
+mod workflow_handoff;
 pub use command_logs::{CommandLogPage, RetainedCommandLog, StoredCommandLog};
 pub use deferred_queue::DeferredDraft;
 pub use draft::{
@@ -30,7 +31,9 @@ pub use token_ledger::{TokenLedger, TokenTally, TurnTokenRecord};
 
 pub use workflow::{valid_workflow, WorkflowPlan, WorkflowTask};
 
-const SCHEMA_VERSION: i64 = 11;
+pub use workflow_handoff::{HandoffInput, WorkflowHandoff};
+
+const SCHEMA_VERSION: i64 = 12;
 const RECENT_LIMIT: u8 = 32;
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -238,6 +241,9 @@ impl Catalog {
             }
             if current < 11 {
                 migration.execute_batch(include_str!("workflow.sql"))?;
+            }
+            if current < 12 {
+                migration.execute_batch(include_str!("workflow_handoff.sql"))?;
             }
             migration.pragma_update(None, "user_version", SCHEMA_VERSION)?;
             migration.commit()?;

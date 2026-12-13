@@ -1,7 +1,7 @@
 //! Durable local plans, never execution or authorization records.
 use super::{project_folder, project_id, Catalog, WorkspaceError};
 use profile_vault::{Dpapi, Protector};
-use rusqlite::{params, OptionalExtension, TransactionBehavior};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use zeroize::Zeroizing;
@@ -85,6 +85,10 @@ impl Catalog {
         let project = project_id(project)?;
         let connection = self.connect()?;
         project_folder(&connection, &project)?;
+        Self::read_workflow_on(&connection, &project, protector)
+    }
+
+    pub(super) fn read_workflow_on(connection: &Connection, project: &str, protector: &impl Protector) -> Result<WorkflowPlan, WorkspaceError> {
         let row: Option<(u32, Vec<u8>)> = connection.query_row(
             "SELECT revision,payload FROM studio_workflow_plans WHERE project_id=?1",
             [&project], |row| Ok((row.get(0)?,row.get(1)?)),
@@ -105,7 +109,7 @@ impl Catalog {
     pub fn save_workflow(&self, project: &str, expected: u32, tasks: Vec<WorkflowTask>) -> Result<u32, WorkspaceError> {
         self.save_workflow_with(project,expected,tasks,&Dpapi)
     }
-    fn save_workflow_with(&self, project: &str, expected: u32, tasks: Vec<WorkflowTask>, protector: &impl Protector) -> Result<u32, WorkspaceError> {
+    pub(super) fn save_workflow_with(&self, project: &str, expected: u32, tasks: Vec<WorkflowTask>, protector: &impl Protector) -> Result<u32, WorkspaceError> {
         if !valid_workflow(&tasks) { return Err(WorkspaceError::Storage); }
         let project = project_id(project)?;
         let revision = expected.checked_add(1).ok_or(WorkspaceError::Storage)?;

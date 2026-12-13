@@ -51,7 +51,7 @@ fn token_ledger_migrates_v5_and_only_updates_the_scoped_acknowledged_turn() {
     catalog
         .connect()
         .unwrap()
-        .execute_batch("DROP TABLE studio_workflow_plans; DROP TABLE studio_deferred_drafts; DROP TABLE studio_steer_intents; DROP TABLE project_default_profiles; DROP TABLE studio_turn_usage; PRAGMA user_version = 5;")
+        .execute_batch("DROP TABLE studio_workflow_handoffs; DROP TABLE studio_workflow_plans; DROP TABLE studio_deferred_drafts; DROP TABLE studio_steer_intents; DROP TABLE project_default_profiles; DROP TABLE studio_turn_usage; PRAGMA user_version = 5;")
         .unwrap();
     let catalog = Catalog::new(temp.path());
     assert!(catalog
@@ -131,7 +131,7 @@ fn turn_intent_survives_reopen_and_never_automatically_replays() {
         .connect()
         .unwrap()
         .execute_batch(
-            "DROP TABLE studio_workflow_plans; DROP TABLE studio_deferred_drafts; DROP TABLE studio_steer_intents; DROP TABLE project_default_profiles; DROP TABLE studio_turn_usage;
+            "DROP TABLE studio_workflow_handoffs; DROP TABLE studio_workflow_plans; DROP TABLE studio_deferred_drafts; DROP TABLE studio_steer_intents; DROP TABLE project_default_profiles; DROP TABLE studio_turn_usage;
          DROP INDEX turn_intents_thread;
          ALTER TABLE turn_intents DROP COLUMN native_turn_id;
          DROP TABLE studio_draft_attachments;
@@ -301,7 +301,7 @@ fn v1_catalog_keeps_recent_projects_and_requires_new_scope_consent() {
     let connection = catalog.connect().unwrap();
     connection
         .execute_batch(
-            "DROP TABLE studio_workflow_plans; DROP TABLE studio_deferred_drafts; DROP TABLE studio_steer_intents; DROP TABLE project_default_profiles; DROP TABLE studio_turn_usage; DROP TABLE studio_draft_attachments; DROP TABLE studio_drafts;
+            "DROP TABLE studio_workflow_handoffs; DROP TABLE studio_workflow_plans; DROP TABLE studio_deferred_drafts; DROP TABLE studio_steer_intents; DROP TABLE project_default_profiles; DROP TABLE studio_turn_usage; DROP TABLE studio_draft_attachments; DROP TABLE studio_drafts;
              DROP TABLE turn_intents; DROP TABLE runtime_scopes; PRAGMA user_version = 1;",
         )
         .unwrap();
@@ -618,7 +618,7 @@ fn v6_migration_restores_only_unambiguous_previously_authorized_project() {
     catalog.authorize_scope(&b.id, &first).unwrap();
     catalog.authorize_scope(&b.id, &second).unwrap();
     catalog.connect().unwrap().execute_batch(
-        "DROP TABLE studio_workflow_plans; DROP TABLE studio_deferred_drafts; DROP TABLE studio_steer_intents; DROP TABLE project_default_profiles; PRAGMA user_version = 6;",
+        "DROP TABLE studio_workflow_handoffs; DROP TABLE studio_workflow_plans; DROP TABLE studio_deferred_drafts; DROP TABLE studio_steer_intents; DROP TABLE project_default_profiles; PRAGMA user_version = 6;",
     ).unwrap();
     let reopened = Catalog::new(temp.path());
     assert_eq!(reopened.project_default_profile(&a.id).unwrap(), Some(first));

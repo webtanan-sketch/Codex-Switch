@@ -84,6 +84,24 @@ pub(super) async fn open_studio_project(
 }
 
 #[tauri::command]
+pub(super) async fn list_studio_workflow_handoffs(handle: tauri::AppHandle, project_id: String, revision: u32)
+    -> Result<Vec<workspace_core::WorkflowHandoff>, &'static str> {
+    tauri::async_runtime::spawn_blocking(move || {
+        Catalog::new(&handle.state::<App>().manager.root)
+            .workflow_handoffs(&project_id,revision).map_err(project_error)
+    }).await.map_err(|_| "storage")?
+}
+
+#[tauri::command]
+pub(super) async fn record_studio_workflow_handoff(handle: tauri::AppHandle, project_id: String, revision: u32,
+    task_id: String, report: workspace_core::HandoffInput) -> Result<(), &'static str> {
+    tauri::async_runtime::spawn_blocking(move || {
+        Catalog::new(&handle.state::<App>().manager.root)
+            .record_workflow_handoff(&project_id,revision,&task_id,report).map_err(project_error)
+    }).await.map_err(|_| "storage")?
+}
+
+#[tauri::command]
 pub(super) async fn check_studio_runtime(handle: tauri::AppHandle) -> Result<(), &'static str> {
     tauri::async_runtime::spawn_blocking(move || {
         let app = handle.state::<App>();
