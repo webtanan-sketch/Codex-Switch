@@ -85,3 +85,7 @@ The designer derives a local English brief from the selected task, role and plan
 ### Revision-bound handoffs
 
 A manually reported handoff is keyed by project, plan revision and task ID. Native persistence checks current plan identity, required reports, immutable uniqueness, bounded fields and capacity. The UI can inspect only the current saved revision and derives a compact JSON packet from direct prerequisites, not the entire chat. Reports are unverified user data, not completion or dispatch authority. Historical reports remain readable through the revision-specific IPC; history UI and lifecycle management precede scheduling. Never convert reported evidence to a verified execution receipt.
+
+### Handoff coverage dashboard
+
+A revision-keyed local snapshot feeds the graph, selected task report editor and aggregate coverage. Reports are manual unverified evidence. A task with complete metadata and all direct reports present is ready for manual review only, never automatically runnable. Dirty/replaced plans do not display a prior revision's coverage. Selection no longer initiates redundant report reads; recording locks dialog navigation and refreshes the snapshot. No scheduler or runtime completion claims.

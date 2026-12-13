@@ -1,5 +1,9 @@
 # Validation record
 
+## V2 course correction — shared handoff progress dashboard (2026-12-13)
+
+Added a single revision-keyed report snapshot to Workflow Studio. Switching tasks no longer reloads all reports, and explicit refresh/record invalidates the snapshot. The dashboard counts reported, ready-for-report, waiting and incomplete tasks and shows report coverage, not verified execution. Unknown, duplicate, inconsistent or invalid reports fail closed. A dirty plan or revision conflict hides the snapshot. During a handoff write the dialog blocks editing, task switches and closing; native revision checks remain authoritative. The snapshot represents the saved revision opened by the user, not cross-window live synchronization; refresh is explicit. No automated agent start, quota changes, or account selection. Added standalone helper tests and a synthetic Moli scenario; native Windows and full integration remain unverified.
+
 ## V2 course correction — manual handoff editor and dependency packet (2026-12-13)
 
 The workflow designer now exposes a revision-scoped report editor only for saved tasks. Direct prerequisites are shown as missing or manually reported; a bounded JSON packet includes only direct prerequisite reports in declared order and marks them unverified. No full conversation, automatic sharing, agent dispatch or account changes. Reports are immutable; the UI presents the saved report read-only. Unsaved report fields are local and may be lost when switching tasks, editing the plan or closing the dialog. Older records remain on disk; history UI and capacity management are still outstanding. Added four standalone helper tests and synthetic IPC fixtures; full UI/native tests remain unexecuted unless verified separately.

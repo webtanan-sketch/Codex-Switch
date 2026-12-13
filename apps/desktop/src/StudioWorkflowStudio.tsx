@@ -2,6 +2,7 @@ import {useEffect,useRef,useState} from "react";
 import {invoke} from "@tauri-apps/api/core";
 import {buildTaskBrief} from "./studio-role-contract";
 import {StudioWorkflowHandoffs} from "./StudioWorkflowHandoffs";
+import {summarizeHandoffs,type HandoffStatus,type WorkflowHandoff} from "./studio-handoff";
 import {analyzeWorkflow,createTask,removeTask,setDependency,starterWorkflow,
   ROLES,POLICIES,ROLE_POLICY,MAX_TASKS,MAX_TITLE,MAX_OBJECTIVE,
   type AgentRole,type AgentPolicy,type WorkflowTask,type GraphProblem} from "./studio-workflow";
@@ -29,6 +30,9 @@ const problems:Record<GraphProblem,string> = {
   depth:"حداکثر هشت مرحلهٔ وابستگی مجاز است.",
 };
 
+const handoffLabels:Record<HandoffStatus,string>={
+  reported:"گزارش دریافت شده",ready:"آمادهٔ ثبت گزارش",waiting:"منتظر گزارش پیش‌نیاز",incomplete:"مشخصات ناقص",
+};
 export function StudioWorkflowStudio({projectId,projectName,onDismiss,t}:{
   projectId:string;projectName:string;onDismiss:()=>void;t:(value:string)=>string;
 }) {
@@ -41,7 +45,30 @@ export function StudioWorkflowStudio({projectId,projectName,onDismiss,t}:{
   const [discardPrompt,setDiscardPrompt]=useState(false);
   const [conflict,setConflict]=useState(false);
   const pending=useRef(false);
-  const locked=revision===null||saving;
+  const handoffPending=useRef(false);
+  const [handoffBusy,setHandoffBusy]=useState(false);
+  const [reportReload,setReportReload]=useState(0);
+  const [snapshot,setSnapshot]=useState<{key:string;rows:WorkflowHandoff[]}|null>(null);
+  const [reportError,setReportError]=useState<string|null>(null);
+  const reportKey=!dirty&&!conflict&&revision!==null&&revision>0?JSON.stringify([projectId,revision]):null;
+  const reports=reportKey!==null&&snapshot?.key===reportKey?snapshot.rows:null;
+  const locked=revision===null||saving||handoffBusy;
+  function refreshReports() {
+    setSnapshot(null);setReportError(null);setReportReload(n=>n+1);
+  }
+  function changeHandoffBusy(value:boolean) {
+    handoffPending.current=value;setHandoffBusy(value);
+  }
+  useEffect(()=>{
+    let active=true;
+    setSnapshot(null);setReportError(null);
+    if(reportKey!==null&&revision!==null) {
+      void invoke<WorkflowHandoff[]>("list_studio_workflow_handoffs",{projectId,revision})
+        .then(rows=>{if(active)setSnapshot({key:reportKey,rows});})
+        .catch(()=>{if(active)setReportError(reportKey);});
+    }
+    return ()=>{active=false;};
+  },[projectId,revision,reportKey,reportReload]);
   useEffect(()=>{
     let active=true;
     setRevision(null);setStorageError("");setConflict(false);
@@ -54,7 +81,7 @@ export function StudioWorkflowStudio({projectId,projectName,onDismiss,t}:{
     return ()=>{active=false;};
   },[projectId,reload]);
   async function save() {
-    if (revision===null||pending.current||!dirty||conflict) return;
+    if (revision===null||pending.current||handoffPending.current||!dirty||conflict) return;
     pending.current=true;setSaving(true);setStorageError("");
     try {
       const next=await invoke<number>("save_studio_workflow",{projectId,revision,tasks});
@@ -67,7 +94,7 @@ export function StudioWorkflowStudio({projectId,projectName,onDismiss,t}:{
     } finally {pending.current=false;setSaving(false);}
   }
   function dismiss() {
-    if(pending.current)return;
+    if(pending.current||handoffPending.current)return;
     if(dirty){setDiscardPrompt(true);return;}
     onDismiss();
   }
@@ -76,6 +103,9 @@ export function StudioWorkflowStudio({projectId,projectName,onDismiss,t}:{
   const [addRole,setAddRole]=useState<AgentRole>("backend");
   const [problem,setProblem]=useState<GraphProblem|null>(null);
   const analysis=analyzeWorkflow(tasks);
+  const progress=analysis.ok&&reports!==null?summarizeHandoffs(tasks,reports):null;
+  const reportsInvalid=reports!==null&&progress===null;
+  const reportsFailed=reportKey!==null&&reportError===reportKey;
   const selected=tasks.find(task=>task.id===selectedId)??tasks[0];
   const brief=analysis.ok && selected ? buildTaskBrief(tasks,selected.id) : null;
   const title=(task:WorkflowTask)=>task.title.trim()||t(labels[task.role]);
@@ -87,7 +117,7 @@ export function StudioWorkflowStudio({projectId,projectName,onDismiss,t}:{
   function commit(next:WorkflowTask[]) {
     const result=analyzeWorkflow(next);
     if (!result.ok) {setProblem(result.problem);return false;}
-    if(locked)return false;
+    if(locked||handoffPending.current)return false;
     setProblem(null);setTasks(next);setDirty(true);return true;
   }
   function edit(patch:Partial<Pick<WorkflowTask,"title"|"objective"|"role"|"policy">>) {
@@ -114,7 +144,7 @@ export function StudioWorkflowStudio({projectId,projectName,onDismiss,t}:{
     <header className="studio-workflow-header">
       <div><small><bdi>{projectName}</bdi> · {t("طرح محلی")}</small>
         <h2 id="studio-workflow-title">{t("استودیو گردش کار ایجنت‌ها")}</h2></div>
-      <button type="button" disabled={saving} onClick={dismiss}>{t("بستن طراح گردش کار")}</button>
+      <button type="button" disabled={saving||handoffBusy} onClick={dismiss}>{t("بستن طراح گردش کار")}</button>
     </header>
     <p className="studio-workflow-notice">{t("طرح پس از ذخیره در دیتابیس محلی نگهداری می‌شود؛ هیچ ایجنتی اجرا نمی‌شود.")}</p>
     <div className="studio-workflow-savebar">
@@ -136,6 +166,27 @@ export function StudioWorkflowStudio({projectId,projectName,onDismiss,t}:{
       <div><small>{t("مراحل وابستگی")}</small><strong>{analysis.ok?analysis.stages.length:"—"}</strong></div>
       <div><small>{t("وظایف ناقص")}</small><strong>{analysis.ok?analysis.incomplete.length:"—"}</strong></div>
     </div>
+    <section className="studio-workflow-progress" aria-label={t("پیشرفت دریافت گزارش‌ها")}>
+      <div className="studio-workflow-progress-heading"><h3>{t("پیشرفت دریافت گزارش‌ها")}</h3>
+        {reportKey!==null&&<button type="button" disabled={handoffBusy} onClick={refreshReports}>{t("بازخوانی گزارش‌ها")}</button>}
+      </div>
+      <p className="hint">{t("این آمار فقط پوشش گزارش‌های دستی است، نه پیشرفت اجرای واقعی ایجنت‌ها.")}</p>
+      {reportKey===null?<p className="hint">{t("برای مشاهدهٔ آمار گزارش‌ها طرح را ذخیره کنید.")}</p>
+        :reportsFailed||reportsInvalid?<p className="usage-error" role="alert">{t("خواندن گزارش‌های تحویل انجام نشد.")}</p>
+        :progress===null?<p className="hint" role="status">{t("در حال خواندن گزارش‌ها…")}</p>
+        :<>
+          <div className="studio-workflow-coverage" role="status"><strong><bdi>{progress.counts.reported} / {progress.total}</bdi></strong><span>{t("گزارش دریافت شده")} · <bdi>{progress.percent}%</bdi></span></div>
+          <progress max={Math.max(1,progress.total)} value={progress.counts.reported} aria-label={t("پیشرفت دریافت گزارش‌ها")}/>
+          <div className="studio-workflow-progress-counts">
+            {(Object.keys(handoffLabels) as HandoffStatus[]).map(status=><div key={status} data-status={status}>
+              <small>{t(handoffLabels[status])}</small><strong data-count={status}>{progress.counts[status]}</strong>
+            </div>)}
+          </div>
+          <div className="studio-workflow-next">{t("وظایف آمادهٔ بررسی دستی")}: {progress.counts.ready===0?t("موردی وجود ندارد"):
+            tasks.filter(task=>progress.status.get(task.id)==="ready").map(task=><button type="button" key={task.id}
+              onClick={()=>{if(!handoffPending.current){setSelectedId(task.id);setProblem(null);}}}><bdi>{title(task)}</bdi></button>)}</div>
+        </>}
+    </section>
     <div className="studio-workflow-tools">
       <label>{t("نقش وظیفهٔ جدید")}
         <select value={addRole} onChange={event=>setAddRole(event.target.value as AgentRole)}>
@@ -156,9 +207,10 @@ export function StudioWorkflowStudio({projectId,projectName,onDismiss,t}:{
           <div className="studio-workflow-stage-nodes">{stage.map(id=>{
             const task=tasks.find(row=>row.id===id)!;
             return <button type="button" className="studio-workflow-node" key={id} data-task-id={id}
-              aria-pressed={selected?.id===id} onClick={()=>{setSelectedId(id);setProblem(null);}}>
+              aria-pressed={selected?.id===id} onClick={()=>{if(!handoffPending.current){setSelectedId(id);setProblem(null);}}}>
               <small>{t(labels[task.role])} · <bdi>{task.policy}</bdi></small>
               <strong><bdi>{title(task)}</bdi></strong>
+              {progress&&<small className="studio-workflow-node-status" data-status={progress.status.get(id)}>{t(handoffLabels[progress.status.get(id)!])}</small>}
               <small>{task.dependsOn.length?task.dependsOn.map(dep=>title(tasks.find(row=>row.id===dep)!)).join(" · "):t("بدون پیش‌نیاز")}</small>
             </button>;
           })}</div>
@@ -203,7 +255,9 @@ export function StudioWorkflowStudio({projectId,projectName,onDismiss,t}:{
             : <p className="hint">{t("عنوان و هدف وظیفه و پیش‌نیازهای آن را کامل کنید.")}</p>}
         </details>
         {!dirty&&!conflict&&revision!==null&&revision>0
-          ? <StudioWorkflowHandoffs key={revision+":"+selected.id} projectId={projectId} revision={revision} task={selected} t={t}/>
+          ? <StudioWorkflowHandoffs key={JSON.stringify([projectId,revision,selected.id])} projectId={projectId} revision={revision}
+              task={selected} reports={progress?reports:null} loadFailed={reportsFailed||reportsInvalid}
+              onReload={refreshReports} onBusyChange={changeHandoffBusy} t={t}/>
           : <p className="hint">{t("برای تحویل وظایف ابتدا طرح را ذخیره کنید.")}</p>}
         <button type="button" className="studio-workflow-remove"
           onClick={()=>{if(commit(removeTask(tasks,selected.id)))setSelectedId(null);}}>{t("حذف وظیفه و ارتباط‌های آن")}</button>

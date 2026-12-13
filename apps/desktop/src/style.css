@@ -699,3 +699,19 @@ footer > span:last-child { margin-inline-start: auto; }
 .studio-handoff-record { display:grid;gap:6px;overflow-wrap:anywhere; }
 .studio-handoff-record p { white-space:pre-wrap;margin:4px 0; }
 .studio-handoff-record small { color:var(--muted); }
+
+/* Revision-scoped handoff coverage, not runtime progress. */
+.studio-workflow-progress { display:grid;gap:8px;padding:12px;border:1px solid var(--line);border-radius:11px;margin-block:12px;min-inline-size:0; }
+.studio-workflow-progress-heading,.studio-workflow-coverage,.studio-workflow-next { display:flex;align-items:center;gap:8px;flex-wrap:wrap; }
+.studio-workflow-progress-heading { justify-content:space-between; }
+.studio-workflow-progress-heading h3 { margin:0;font-size:15px; }
+.studio-workflow-progress progress { width:100%;height:8px;accent-color:var(--accent); }
+.studio-workflow-coverage strong { font-size:22px;font-variant-numeric:tabular-nums; }
+.studio-workflow-progress-counts { display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:7px; }
+.studio-workflow-progress-counts>div { display:grid;gap:5px;padding:9px;border:1px solid var(--line);border-radius:8px; }
+.studio-workflow-progress-counts strong { font-size:18px; }
+.studio-workflow-progress-counts small,.studio-workflow-next { font-size:12px; }
+.studio-workflow-progress-counts [data-status="reported"] strong,.studio-workflow-node-status[data-status="reported"] { color:var(--accent); }
+.studio-workflow-node-status { border-inline-start:2px solid currentColor;padding-inline-start:5px; }
+.studio-workflow-node-status[data-status="waiting"] { opacity:.85; }
+.studio-workflow-next button { max-width:100%;overflow-wrap:anywhere; }
