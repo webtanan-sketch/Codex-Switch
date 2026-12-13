@@ -210,6 +210,12 @@
         recoveries = recoveries.filter(item => item.intentId !== intentId);
         return;
       }
+      if (command === 'list_studio_models') {
+        if (!projectScopes.has(`${args.projectId}/${args.profileId}`) || studioLogins.get(args.profileId) !== 'ready') throw 'account';
+        return {complete:true,models:[{id:"fixture-model",model:"fixture-model",displayName:"Fixture model",
+          defaultReasoningEffort:"medium",supportedReasoningEfforts:[{reasoningEffort:"low",description:""},{reasoningEffort:"medium",description:""}],
+          inputModalities:["text","image"],isDefault:true}]};
+      }
       if (command === 'list_studio_skills') {
         const {projectId,profileId} = args;
         if (!projectScopes.has(`${projectId}/${profileId}`) || studioLogins.get(profileId) !== 'ready') throw 'account';

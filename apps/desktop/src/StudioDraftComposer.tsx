@@ -2,6 +2,7 @@ import {useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEven
 import {invoke} from "@tauri-apps/api/core";
 import type {StudioDeferredDraft, StudioDraft, StudioDraftAttachment, StudioDraftTarget, StudioSkill, StudioSubmissionOptions} from "@codex-manager/shared-types";
 import {StudioSkillPicker} from "./StudioSkillPicker";
+import {StudioModelCatalog} from "./StudioModelCatalog";
 import {StudioIcon} from "./StudioIcon";
 
 const MAX_FILE_BATCH = 4;
@@ -290,6 +291,7 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, s
     </label>}
     <details className="studio-composer-options">
       <summary><StudioIcon name="settings"/>{t("گزینه‌های پیام")}{skills.length > 0 && <span className="studio-option-count"> · {skills.length.toLocaleString()}</span>}</summary>
+      <StudioModelCatalog projectId={projectId} profileId={profileId} disabled={locked || sendDisabled} t={t}/>
       <StudioSkillPicker projectId={projectId} profileId={profileId} disabled={locked || sendDisabled} selected={skills}
         onChange={selection => {setSkills(selection); setShareExternalSkills(false);}} onLoading={setSkillsLoading} t={t}/>
       {hasExternalSkills && <label className="studio-attachment-consent">

@@ -1,5 +1,11 @@
 # Validation record
 
+## V2 course correction — native model capability discovery (2026-12-13)
+
+Added a bounded model/list catalog for the existing authorized OpenAI scope using the official App Server protocol. Requests exclude hidden models, explicitly select the existing provider, follow up to five pages of 20 entries, reject duplicate IDs/models/cursors and inconsistent default efforts, and report a partial result rather than guessing completeness. The composer exposes on-demand read-only catalog inspection; model and effort are not yet sent to inference. No provider/account switching, quota-based routing, speculative model IDs or automatic dispatch. Official reference: https://developers.openai.com/codex/app-server#models
+
+Four synthetic Rust protocol tests and a Moli backend fixture were added. Native Rust, TypeScript project build, Moli and Windows tests have not run in this editing environment. This increment discovers capabilities; explicit model/effort application and policy routing are next.
+
 ## V2 course correction — explicit queued draft dispatch (2026-12-13)
 
 Added a manually initiated text-only read-only queued-draft action to the composer. It uses the existing authorized desktop start path, current token budget and admission gate. Native code verifies the persisted prompt/revision, rejects attachments, skills and write/access grants, and atomically consumes the exact queue reference and records a turn intent. The encrypted draft is not deleted by the claim; only the existing native acknowledgement path may clear the submitted revision. If startup fails after claim, the reference is consumed and the draft remains available for explicit requeue; a crash before dispatch leaves a recoverable intent, not an automatically replayable task. Pending and review-required turn outcomes are shown as unresolved and can be explicitly reconciled. The current scheduler remains manual; there is no timer, automatic dispatch, identity change or increased concurrency.

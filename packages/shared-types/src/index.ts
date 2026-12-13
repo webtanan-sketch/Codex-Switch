@@ -133,6 +133,14 @@ export interface StudioSkillInventory {
   discoveryErrors: number;
 }
 
+export interface StudioModelOption {
+  id: string; model: string; displayName: string;
+  defaultReasoningEffort: string;
+  supportedReasoningEfforts: {reasoningEffort: string; description: string}[];
+  inputModalities: string[] | null; isDefault: boolean;
+}
+export interface StudioModelCatalog {models: StudioModelOption[]; complete: boolean}
+
 export interface StudioSubmissionOptions {
   attachmentIds: string[];
   shareExternal: boolean;

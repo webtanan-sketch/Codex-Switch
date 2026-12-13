@@ -625,3 +625,12 @@ footer > span:last-child { margin-inline-start: auto; }
 .studio-deferred-notice { border-inline-start: 2px solid var(--accent); padding-inline-start: 8px; }
 .studio-composer-actions { flex-wrap: wrap; }
 .studio-defer-action { background: transparent; color: var(--studio-secondary,var(--muted)); font-size: 12px; }
+
+/* Native model catalog: explicit read-only discovery, no inference dispatch. */
+.studio-model-catalog { display:grid; gap:7px; padding-block:8px; border-block-end:1px solid var(--line); }
+.studio-model-catalog ul { list-style:none; padding:0; margin:0; max-block-size:200px; overflow:auto; display:grid; gap:6px; }
+.studio-model-catalog li { padding:8px; background:var(--studio-inset,#111a1b); border:1px solid var(--line); border-radius:8px; display:grid; gap:4px; min-inline-size:0; overflow-wrap:anywhere; }
+.studio-model-catalog li small { color:var(--muted); font-size:11px; }
+.studio-model-catalog .studio-model-efforts { display:flex; flex-wrap:wrap; gap:5px; }
+.studio-model-efforts span { border:1px solid var(--line); border-radius:5px; padding:2px 6px; font-size:11px; }
+.studio-model-efforts [data-default="true"] { border-color:var(--accent); }
