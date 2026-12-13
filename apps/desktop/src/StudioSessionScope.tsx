@@ -53,23 +53,32 @@ export function StudioSessionScope({projectId, profiles, t}: {
   const available = profiles.filter(profile => !profile.disabled);
   const profile = available.find(item => item.id === selectedId);
 
-  return <section className="studio-session-scope" aria-labelledby="studio-sessions-title">
-    <h3 id="studio-sessions-title">{t("نشست‌های Codex")}</h3>
-    <label className="studio-account-select">
-      {t("حساب Studio")}
-      <select value={profile?.id ?? ""} disabled={available.length === 0}
-        onChange={event => setSelectedId(event.target.value)}>
-        <option value="">{t("انتخاب حساب")}</option>
-        {available.map(item => <option key={item.id} value={item.id} dir="auto">{item.name}</option>)}
-      </select>
-    </label>
-    {available.length === 0 && <p className="hint">{t("ابتدا یک حساب فعال در بخش حساب‌ها اضافه کنید.")}</p>}
-    {profile && <StudioProjectSessions key={profile.id} projectId={projectId} profileId={profile.id} t={t}/>}
+  return <section className="studio-session-scope" aria-label={t("نشست‌های Codex")}>
+    {profile ? <StudioProjectSessions key={profile.id} projectId={projectId} profileId={profile.id}
+      profiles={available} selectedId={selectedId} onSelectProfile={setSelectedId} t={t}/> :
+      <div className="studio-session-layout">
+        <div className="studio-thread-sidebar">
+          <h3>{t("گفت‌وگوها")}</h3>
+          <label className="studio-account-select">
+            {t("حساب Studio")}
+            <select value="" disabled={available.length === 0} onChange={event => setSelectedId(event.target.value)}>
+              <option value="">{t("انتخاب حساب")}</option>
+              {available.map(item => <option key={item.id} value={item.id} dir="auto">{item.name}</option>)}
+            </select>
+          </label>
+          {available.length === 0 && <p className="hint">{t("ابتدا یک حساب فعال در بخش حساب‌ها اضافه کنید.")}</p>}
+        </div>
+        <section className="studio-workspace-empty">
+          <h2>{t(available.length === 0 ? "برای شروع یک حساب Codex اضافه کن" : "یک حساب را برای این پروژه انتخاب کن")}</h2>
+          <p>{t("گفت‌وگوها در همین پروژه و با حساب انتخاب‌شده باز می‌شوند.")}</p>
+        </section>
+      </div>}
   </section>;
 }
 
-function StudioProjectSessions({projectId, profileId, t}: {
-  projectId: string; profileId: string; t: Translate;
+function StudioProjectSessions({projectId, profileId, profiles, selectedId, onSelectProfile, t}: {
+  projectId: string; profileId: string; profiles: readonly Profile[]; selectedId: string;
+  onSelectProfile: (id: string) => void; t: Translate;
 }) {
   const [status, setStatus] = useState<StudioScopeStatus>();
   const [busy, setBusy] = useState(true);
@@ -120,6 +129,20 @@ function StudioProjectSessions({projectId, profileId, t}: {
       setViews(current => current.map(item => item.key === existing.key ? {...item, title: title.trim()} : item));
     }
     setSelectedViewKey(view.key);
+  }
+
+  function closeConversation(key: string) {
+    if (activeRun?.viewKey === key || (chatBusy && selectedView.key === key)) return;
+    const index = views.findIndex(item => item.key === key);
+    const remaining = views.filter(item => item.key !== key);
+    if (remaining.length === 0) {
+      const fresh = {key:`studio:new:${++viewCounter.current}`,thread:null,native:false};
+      setViews([fresh]);
+      setSelectedViewKey(fresh.key);
+      return;
+    }
+    setViews(remaining);
+    if (selectedViewKey === key) setSelectedViewKey(remaining[Math.min(index, remaining.length - 1)].key);
   }
 
   useEffect(() => {
@@ -233,109 +256,143 @@ function StudioProjectSessions({projectId, profileId, t}: {
   }
 
   const mayLogin = status === "signed-out" || status === "identity-mismatch" || status === "invalid-credentials";
-  return <>
-    <div role="status">
-      {busy ? <p>{t("در حال بررسی نشست‌ها…")}</p> : error
-        ? <p className="usage-error">{t(error)}</p>
-        : status && <p>{t(notices[status])}</p>}
-    </div>
-    {status === "ready" && (recoveryLoading || recoveryError || recoveries.length > 0) && <section className="studio-recovery-alert" aria-labelledby="studio-recovery-title">
-      <div className="studio-recovery-heading">
-        <h4 id="studio-recovery-title">{t("بررسی اجرای ناتمام")}</h4>
-        <button type="button" disabled={recoveryLoading || reviewingRecovery !== null}
-          onClick={() => setRecoveryRefresh(value => value + 1)}>{t("به‌روزرسانی")}</button>
-      </div>
-      <p>{t("نتیجهٔ اجرای قبلی ثبت نشده و ممکن است درخواست به Codex رسیده باشد. پیش از ارسال دوباره، گفت‌وگو و تغییرات فایل‌ها را بررسی کنید؛ Studio هیچ کاری را خودکار تکرار نمی‌کند.")}</p>
-      {recoveryError && <p className="usage-error" role="status">{t(recoveryError)}</p>}
-      {recoveryLoading ? <p role="status">{t("در حال بررسی اجراهای ناتمام…")}</p> : recoveries.length > 0 && <ul className="studio-recovery-list">
-        {recoveries.map(item => <li key={item.intentId}>
-          <div className="studio-recovery-details">
-            <time dateTime={recoveryDate(item.createdAt)?.toISOString()}>
-              {recoveryDate(item.createdAt)?.toLocaleString() ?? t("زمان ثبت نامعتبر است.")}
-            </time>
-            <span>{item.nativeThreadId
-              ? t("شناسهٔ گفت‌وگو ثبت شده است.")
-              : t("شناسهٔ گفت‌وگو ثبت نشده؛ فهرست نشست‌های Codex و تغییرات فایل‌ها را بررسی کنید.")}</span>
-          </div>
-          <div className="studio-project-tabs">
-            {item.nativeThreadId && <button type="button" disabled={reviewingRecovery !== null}
-              onClick={() => showConversation(item.nativeThreadId!, false, t("اجرای ناتمام"))}>{t("باز کردن گفت‌وگو برای بررسی")}</button>}
-            <button type="button" disabled={reviewingRecovery !== null}
-              onClick={() => void markRecoveryReviewed(item.intentId)}>
-              {reviewingRecovery === item.intentId ? t("در حال ثبت بررسی…") : t("بررسی شد؛ پاک‌کردن هشدار")}
-            </button>
-          </div>
-        </li>)}
-      </ul>}
-    </section>}
-    <div className="studio-project-tabs">
+  const statusText = busy ? t("در حال بررسی نشست‌ها…") : error ? t(error) : status ? t(notices[status]) : "";
+  const selectedLabel = selectedView.title || (selectedView.thread ? t("گفت‌وگوی ذخیره‌شده") : t("گفت‌وگوی تازه"));
+  const selectedType = t(selectedView.native ? "گفت‌وگوی Codex" : "گفت‌وگوی Studio");
+  return <div className="studio-session-layout">
+    <aside className="studio-thread-sidebar" aria-labelledby="studio-sessions-title">
+      <h3 id="studio-sessions-title">{t("گفت‌وگوها")}</h3>
+      <label className="studio-account-select">
+        {t("حساب Studio")}
+        <select value={selectedId} disabled={profiles.length === 0 || busy || chatBusy}
+          onChange={event => onSelectProfile(event.target.value)}>
+          {profiles.map(item => <option key={item.id} value={item.id} dir="auto">{item.name}</option>)}
+        </select>
+      </label>
+      {statusText && <p className={`studio-scope-status ${error ? "is-error" : ""}`} role="status">{statusText}</p>}
       {status === "unbound" && <button type="button" disabled={busy}
         onClick={() => void load("authorize_studio_scope")}>{t("تأیید حساب برای پروژه")}</button>}
-      {mayLogin && <button type="button" disabled={busy}
+      {mayLogin && <button className="primary" type="button" disabled={busy}
         onClick={() => void load("begin_studio_login")}>{t("ورود با Codex")}</button>}
-      {status === "ready" && <>
-        <button type="button" disabled={busy || chatBusy || configurationBusy}
-          onClick={() => void loadThreads()}>{t("خواندن نشست‌های پروژه")}</button>
-        <button type="button" disabled={busy || localChatBusy || configurationBusy} onClick={() => showConversation(null)}>{t("گفت‌وگوی جدید")}</button>
-      </>}
-      {status !== "unbound" && <button type="button" disabled={busy || configurationBusy}
+      {status !== "ready" && status !== "unbound" && <button type="button" disabled={busy || configurationBusy}
         onClick={() => void load("studio_scope_status")}>{t("بررسی وضعیت ورود")}</button>}
-    </div>
-    {catalog && <div>
-      <form className="studio-project-tabs" role="search" onSubmit={event => {
-        event.preventDefault();
-        void loadThreads(null);
-      }}>
-        <label className="studio-account-select">
-          {t("جست‌وجو در عنوان گفتگوها")}
-          <input value={threadQuery} maxLength={200} onChange={event => setThreadQuery(event.target.value)} />
-        </label>
-        <button type="submit" disabled={busy || chatBusy || configurationBusy}>{t("جست‌وجو")}</button>
-      </form>
-      {catalog.threads.length > 0
-        ? <ul className="studio-session-list">
-          {catalog.threads.map(thread => <li key={thread.id}><button type="button" disabled={busy || localChatBusy || configurationBusy}
-            aria-pressed={selectedView.thread === thread.id && !selectedView.native} onClick={() => showConversation(thread.id)}>
-            <bdi>{thread.name || t("نشست بدون عنوان")}</bdi>
-          </button></li>)}
-        </ul>
-        : <p>{t("نشستی برای این حساب و پروژه پیدا نشد.")}</p>}
-      {catalog.nextCursor && <button type="button" disabled={busy || chatBusy || configurationBusy}
-        onClick={() => void loadThreads(catalog.nextCursor)}>{t("گفتگوهای بیشتر")}</button>}
-    </div>}
-    {status === "ready" && <>
-      <nav className="studio-conversation-nav" aria-label={t("گفت‌وگوهای باز")}>
-        {views.map(view => {
-          const label = view.title || (view.thread ? t("گفت‌وگوی ذخیره‌شده") : t("گفت‌وگوی تازه"));
-          const type = t(view.native ? "گفت‌وگوی Codex" : "گفت‌وگوی Studio");
-          return <button key={view.key} ref={element => {
-              if (element) conversationTabRefs.current.set(view.key, element);
-              else conversationTabRefs.current.delete(view.key);
-            }} type="button" title={`${type}: ${label}`}
-            aria-label={`${type}: ${label}`} aria-current={selectedView.key === view.key ? "page" : undefined}
-            aria-keyshortcuts="Control+PageUp Control+PageDown"
-            disabled={busy || configurationBusy || (view.native && Boolean(activeRun))}
-            onClick={() => setSelectedViewKey(view.key)}>
-            <span>{type}</span><bdi>{label}</bdi>
-          </button>;
-        })}
-      </nav>
-      {views.length > 1 && <p className="hint studio-shortcut-help">
-        {t("میان‌بر جابه‌جایی بین گفت‌وگوها:")} <kbd dir="ltr">Ctrl+PageUp</kbd> / <kbd dir="ltr">Ctrl+PageDown</kbd>
-      </p>}
-      <StudioCodexHistory projectId={projectId} profileId={profileId} disabled={chatBusy}
-        activeThread={selectedView.native ? selectedView.thread : null}
-        onOpenThread={(thread, title) => showConversation(thread, true, title)} t={t}/>
-      <StudioCompatibility projectId={projectId} profileId={profileId}
-        disabled={busy || chatBusy} onBusyChange={setConfigurationBusy} t={t}/>
-      {activeRun && activeRun.viewKey !== selectedView.key && <p className="hint" role="status">
-        {t("پاسخ در گفت‌وگوی دیگری در حال اجراست.")} <button type="button"
-          onClick={() => setSelectedViewKey(activeRun.viewKey)}>{t("بازگشت به گفت‌وگوی در حال اجرا")}</button>
-      </p>}
-      {!selectedView.native && <StudioChat key={selectedView.key} projectId={projectId} profileId={profileId}
-        selectedThread={selectedView.thread} disabled={configurationBusy || Boolean(activeRun && activeRun.viewKey !== selectedView.key)}
-        onBusyChange={onChatBusyChange} restoreActiveRun={activeRun?.viewKey === selectedView.key} t={t}
-        onRenew={() => { if (!busy && !configurationBusy) void load("begin_studio_login", true); }}/>}
-    </>}
-  </>;
+      {status === "ready" && <>
+        <div className="studio-sidebar-actions">
+          <button className="primary" type="button" disabled={busy || localChatBusy || configurationBusy}
+            onClick={() => showConversation(null)}>{t("گفت‌وگوی جدید")}</button>
+          <button type="button" disabled={busy || chatBusy || configurationBusy}
+            onClick={() => void loadThreads()}>{t("خواندن نشست‌های پروژه")}</button>
+        </div>
+        <form className="studio-thread-search" role="search" onSubmit={event => {
+          event.preventDefault();
+          void loadThreads(null);
+        }}>
+          <label className="studio-account-select">
+            {t("جست‌وجو در عنوان گفتگوها")}
+            <input value={threadQuery} maxLength={200} onChange={event => setThreadQuery(event.target.value)} />
+          </label>
+          <button type="submit" disabled={busy || chatBusy || configurationBusy}>{t("جست‌وجو")}</button>
+        </form>
+        {catalog && <section className="studio-catalog" aria-label={t("نشست‌های Codex")}>
+          <h4>{t("نشست‌های پروژه")}</h4>
+          {catalog.threads.length > 0 ? <ul className="studio-session-list">
+            {catalog.threads.map(thread => <li key={thread.id}><button type="button" disabled={busy || localChatBusy || configurationBusy}
+              aria-current={selectedView.thread === thread.id && !selectedView.native ? "page" : undefined}
+              onClick={() => showConversation(thread.id)}>
+              <bdi>{thread.name || t("نشست بدون عنوان")}</bdi>
+            </button></li>)}
+          </ul> : <p className="hint">{t("نشستی برای این حساب و پروژه پیدا نشد.")}</p>}
+          {catalog.nextCursor && <button type="button" disabled={busy || chatBusy || configurationBusy}
+            onClick={() => void loadThreads(catalog.nextCursor)}>{t("گفتگوهای بیشتر")}</button>}
+        </section>}
+        <nav className="studio-conversation-nav" aria-label={t("گفت‌وگوهای باز")}>
+          <h4>{t("گفت‌وگوهای باز")}</h4>
+          <ul>{views.map(view => {
+            const label = view.title || (view.thread ? t("گفت‌وگوی ذخیره‌شده") : t("گفت‌وگوی تازه"));
+            const type = t(view.native ? "گفت‌وگوی Codex" : "گفت‌وگوی Studio");
+            return <li key={view.key}>
+              <div className="studio-open-view">
+                <button className="studio-open-view-select" data-conversation-select="true"
+                  ref={element => {
+                    if (element) conversationTabRefs.current.set(view.key, element);
+                    else conversationTabRefs.current.delete(view.key);
+                  }} type="button" title={`${type}: ${label}`}
+                  aria-label={`${type}: ${label}`} aria-current={selectedView.key === view.key ? "page" : undefined}
+                  aria-keyshortcuts="Control+PageUp Control+PageDown"
+                  disabled={busy || configurationBusy || (view.native && Boolean(activeRun))}
+                  onClick={() => setSelectedViewKey(view.key)}>
+                  <span>{type}</span><bdi>{label}</bdi>
+                </button>
+                <button className="studio-open-view-close" data-close-conversation="true" type="button"
+                  aria-label={`${t("بستن گفت‌وگو")} ${label}`}
+                  disabled={activeRun?.viewKey === view.key || (chatBusy && selectedView.key === view.key)}
+                  onClick={() => closeConversation(view.key)}>×</button>
+              </div>
+            </li>;
+          })}</ul>
+        </nav>
+        {views.length > 1 && <p className="hint studio-shortcut-help">
+          {t("میان‌بر جابه‌جایی بین گفت‌وگوها:")} <kbd dir="ltr">Ctrl+PageUp</kbd> / <kbd dir="ltr">Ctrl+PageDown</kbd>
+        </p>}
+        <details className="studio-sidebar-extra">
+          <summary>{t("سازگاری و ابزارها")}</summary>
+          <StudioCompatibility projectId={projectId} profileId={profileId}
+            disabled={busy || chatBusy} onBusyChange={setConfigurationBusy} t={t}/>
+        </details>
+      </>}
+    </aside>
+    <section className="studio-chat-main" aria-label={selectedLabel}>
+      {status !== "ready" ? <div className="studio-workspace-empty">
+        <h2>{t("این پروژه برای گفت‌وگو آماده نیست")}</h2>
+        <p>{statusText || t("در حال بررسی نشست‌ها…")}</p>
+      </div> : <>
+        <header className="studio-chat-header">
+          <div><small>{selectedType}</small><h2><bdi>{selectedLabel}</bdi></h2></div>
+          {selectedView.native && <span className="studio-read-only">{t("فقط‌خواندنی")}</span>}
+        </header>
+        {status === "ready" && (recoveryLoading || recoveryError || recoveries.length > 0) && <section className="studio-recovery-alert" aria-labelledby="studio-recovery-title">
+          <div className="studio-recovery-heading">
+            <h4 id="studio-recovery-title">{t("بررسی اجرای ناتمام")}</h4>
+            <button type="button" disabled={recoveryLoading || reviewingRecovery !== null}
+              onClick={() => setRecoveryRefresh(value => value + 1)}>{t("به‌روزرسانی")}</button>
+          </div>
+          <p>{t("نتیجهٔ اجرای قبلی ثبت نشده و ممکن است درخواست به Codex رسیده باشد. پیش از ارسال دوباره، گفت‌وگو و تغییرات فایل‌ها را بررسی کنید؛ Studio هیچ کاری را خودکار تکرار نمی‌کند.")}</p>
+          {recoveryError && <p className="usage-error" role="status">{t(recoveryError)}</p>}
+          {recoveryLoading ? <p role="status">{t("در حال بررسی اجراهای ناتمام…")}</p> : recoveries.length > 0 && <ul className="studio-recovery-list">
+            {recoveries.map(item => <li key={item.intentId}>
+              <div className="studio-recovery-details">
+                <time dateTime={recoveryDate(item.createdAt)?.toISOString()}>
+                  {recoveryDate(item.createdAt)?.toLocaleString() ?? t("زمان ثبت نامعتبر است.")}
+                </time>
+                <span>{item.nativeThreadId
+                  ? t("شناسهٔ گفت‌وگو ثبت شده است.")
+                  : t("شناسهٔ گفت‌وگو ثبت نشده؛ فهرست نشست‌های Codex و تغییرات فایل‌ها را بررسی کنید.")}</span>
+              </div>
+              <div className="studio-project-tabs">
+                {item.nativeThreadId && <button type="button" disabled={reviewingRecovery !== null}
+                  onClick={() => showConversation(item.nativeThreadId!, false, t("اجرای ناتمام"))}>{t("باز کردن گفت‌وگو برای بررسی")}</button>}
+                <button type="button" disabled={reviewingRecovery !== null}
+                  onClick={() => void markRecoveryReviewed(item.intentId)}>
+                  {reviewingRecovery === item.intentId ? t("در حال ثبت بررسی…") : t("بررسی شد؛ پاک‌کردن هشدار")}
+                </button>
+              </div>
+            </li>)}
+          </ul>}
+        </section>}
+        {activeRun && activeRun.viewKey !== selectedView.key && <p className="studio-active-run" role="status">
+          {t("پاسخ در گفت‌وگوی دیگری در حال اجراست.")} <button type="button"
+            onClick={() => setSelectedViewKey(activeRun.viewKey)}>{t("بازگشت به گفت‌وگوی در حال اجرا")}</button>
+        </p>}
+        <StudioCodexHistory projectId={projectId} profileId={profileId} disabled={chatBusy}
+          activeThread={selectedView.native ? selectedView.thread : null}
+          onOpenThread={(thread, title) => showConversation(thread, true, title)} t={t}/>
+        {!selectedView.native && (
+          <StudioChat key={selectedView.key} projectId={projectId} profileId={profileId}
+            selectedThread={selectedView.thread} disabled={configurationBusy || Boolean(activeRun && activeRun.viewKey !== selectedView.key)}
+            onBusyChange={onChatBusyChange} restoreActiveRun={activeRun?.viewKey === selectedView.key} t={t}
+            onRenew={() => { if (!busy && !configurationBusy) void load("begin_studio_login", true); }}/>
+        )}
+      </>}
+    </section>
+  </div>;
 }

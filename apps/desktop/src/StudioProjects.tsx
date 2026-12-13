@@ -68,45 +68,65 @@ export function StudioProjects({language, profiles, t}: {
     setActiveId(remaining.at(-1)?.project.id);
   }
 
-  return <section className="panel studio-projects" aria-labelledby="studio-project-title">
-    <div className="studio-project-heading">
-      <h2 id="studio-project-title">{t("پروژه‌ها")}</h2>
-      <button className="primary" type="button" disabled={busy} onClick={() => void openProject(
-        () => invoke<OpenedStudioProject | null>("choose_studio_project", {language}),
-      )}>{t("انتخاب پوشهٔ پروژه")}</button>
-    </div>
-    {opened.length > 0 && <div className="studio-project-tabs" role="group" aria-label={t("پروژه‌های باز")}>
-      {opened.map(({project}) => <button key={project.id} type="button" disabled={busy}
-        aria-pressed={project.id === activeId} title={project.path} onClick={() => setActiveId(project.id)}>
-        <bdi>{project.name}</bdi>
-      </button>)}
-      <button type="button" disabled={busy} onClick={closeProject}>{t("بستن پروژهٔ فعال")}</button>
-    </div>}
-    {current && <dl className="studio-project-detail">
-      <dt>{t("پوشهٔ فعال")}</dt><dd><bdi>{current.project.path}</bdi></dd>
-      {current.git ? <>
-        <dt>{t("ریشهٔ Git")}</dt><dd><bdi>{current.git.root}</bdi></dd>
-        {current.git.linked && <><dt>Git worktree</dt><dd>{t("فضای کاری پیوندشده")}</dd></>}
-        <dt>{t("شاخهٔ Git")}</dt><dd>{current.git.branch
-          ? <bdi>{current.git.branch}</bdi>
-          : t("اطلاعات شاخه در دسترس نیست.")}</dd>
-      </> : <><dt>Git</dt><dd>{t("مخزن Git پیدا نشد.")}</dd></>}
-      <dt>{t("مجوز اجرای فرمان")}</dt><dd>{t("داده نشده")}</dd>
-    </dl>}
-    {current && <StudioSessionScope key={current.project.id} projectId={current.project.id} profiles={profiles} t={t}/>}
-    {current?.git && <StudioGitReview key={`git-${current.project.id}`} projectId={current.project.id} t={t}/>}
-    {current && <StudioProjectSearch key={`search-${current.project.id}`} projectId={current.project.id} t={t}/>}
-    <div role="status">{error && <p className="usage-error">{t(error)}</p>}</div>
-    <h3>{t("پروژه‌های اخیر")}</h3>
-    {recent.length > 0 ? <ul className="studio-project-list">
-      {recent.map(project => <li key={project.id}>
-        <button type="button" disabled={busy} onClick={() => void openProject(
-          () => invoke<OpenedStudioProject>("open_studio_project", {id: project.id}),
-        )}>
-          <strong><bdi>{project.name}</bdi></strong>
-          <small><bdi>{project.path}</bdi></small>
-        </button>
-      </li>)}
-    </ul> : !busy && !error && <p className="hint">{t("هنوز پروژه‌ای باز نشده است.")}</p>}
+  return <section className="studio-projects" aria-label={t("پروژه‌ها")}>
+    <header className="studio-project-heading">
+      <div className="studio-project-current">
+        <small>{t("پوشهٔ فعال")}</small>
+        {opened.length > 1 ? <select aria-label={t("پروژه‌های باز")} value={activeId ?? ""}
+          onChange={event => setActiveId(event.target.value)}>
+          {opened.map(({project}) => <option key={project.id} value={project.id}>{project.name}</option>)}
+        </select> : <h2>{current ? <bdi>{current.project.name}</bdi> : t("هنوز پروژه‌ای باز نشده است.")}</h2>}
+        {current && <small className="studio-project-location" title={current.project.path}>
+          <bdi>{current.git?.branch ?? current.project.path}</bdi>
+        </small>}
+      </div>
+      <div className="studio-project-actions">
+        <button className="primary" type="button" disabled={busy} onClick={() => void openProject(
+          () => invoke<OpenedStudioProject | null>("choose_studio_project", {language}),
+        )}>{t("انتخاب پوشهٔ پروژه")}</button>
+        {current && <button type="button" disabled={busy} onClick={closeProject}>{t("بستن پروژهٔ فعال")}</button>}
+      </div>
+    </header>
+    {error && <p className="usage-error" role="status">{t(error)}</p>}
+    {current && <details className="studio-project-context">
+      <summary>{t("جزئیات پروژه")}</summary>
+      <dl className="studio-project-detail">
+        <dt>{t("پوشهٔ فعال")}</dt><dd><bdi>{current.project.path}</bdi></dd>
+        {current.git ? <>
+          <dt>{t("ریشهٔ Git")}</dt><dd><bdi>{current.git.root}</bdi></dd>
+          {current.git.linked && <><dt>Git worktree</dt><dd>{t("فضای کاری پیوندشده")}</dd></>}
+          <dt>{t("شاخهٔ Git")}</dt><dd>{current.git.branch
+            ? <bdi>{current.git.branch}</bdi>
+            : t("اطلاعات شاخه در دسترس نیست.")}</dd>
+        </> : <><dt>Git</dt><dd>{t("مخزن Git پیدا نشد.")}</dd></>}
+        <dt>{t("مجوز اجرای فرمان")}</dt><dd>{t("داده نشده")}</dd>
+      </dl>
+    </details>}
+    {current ? <StudioSessionScope key={current.project.id} projectId={current.project.id} profiles={profiles} t={t}/>
+      : <section className="studio-workspace-empty">
+        <div className="studio-empty-mark" aria-hidden="true">⌘</div>
+        <h2>{t("پروژه‌ای برای شروع انتخاب کن")}</h2>
+        <p>{t("پوشهٔ پروژه را باز کن تا گفت‌وگوها و تغییرات همان پروژه را یک‌جا ببینی.")}</p>
+        <button className="primary" type="button" disabled={busy} onClick={() => void openProject(
+          () => invoke<OpenedStudioProject | null>("choose_studio_project", {language}),
+        )}>{t("انتخاب پوشهٔ پروژه")}</button>
+      </section>}
+    {current && <details className="studio-project-tools">
+      <summary>{t("ابزارهای پروژه")}</summary>
+      {current.git && <StudioGitReview key={`git-${current.project.id}`} projectId={current.project.id} t={t}/>}
+      <StudioProjectSearch key={`search-${current.project.id}`} projectId={current.project.id} t={t}/>
+    </details>}
+    {recent.length > 0 && <details className="studio-project-recents">
+      <summary>{t("پروژه‌های اخیر")} <span>{recent.length}</span></summary>
+      <ul className="studio-project-list">
+        {recent.map(project => <li key={project.id}>
+          <button type="button" disabled={busy} aria-current={project.id === activeId ? "true" : undefined}
+            onClick={() => void openProject(() => invoke<OpenedStudioProject>("open_studio_project", {id: project.id}))}>
+            <strong><bdi>{project.name}</bdi></strong>
+            <small><bdi>{project.path}</bdi></small>
+          </button>
+        </li>)}
+      </ul>
+    </details>}
   </section>;
 }

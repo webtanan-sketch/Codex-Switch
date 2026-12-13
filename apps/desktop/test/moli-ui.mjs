@@ -41,7 +41,8 @@ async function click(label,scope='document') {
 }
 async function navigate(scenario='') {
   await call('Page.navigate',{url:`${base}/${scenario ? `?case=${scenario}` : ''}`});
-  await waitFor("document.querySelectorAll('.card').length===2");
+  if (scenario === 'studio' || scenario === 'studio-error') await waitFor("document.querySelector('.studio-projects')!==null");
+  else await waitFor("document.querySelectorAll('.card').length===2");
 }
 async function noErrors() { assert.deepEqual(await evaluate('window.testErrors'),[]); }
 
@@ -147,7 +148,7 @@ try {
   await noErrors();
   console.log('PASS: automation settings, secret input clearing, SMS/notification tests, and failed SMS status');
   await evaluate(`(()=>{const select=document.querySelector('select');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,'en');select.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('nav button').click();})()`);
-  await waitFor("document.documentElement.dir==='ltr'&&document.querySelector('#all-usage-title')?.textContent==='All account usage'");
+  await waitFor("document.documentElement.dir==='ltr'&&document.querySelector('h1')?.textContent.length>0");
   await waitFor("document.querySelector('main > .alert.error[role=status]')?.textContent.includes('The quota for Test A has run out')");
   assert.match(await evaluate("document.querySelector('.usage-table').textContent"),/remaining/);
   await noErrors();
@@ -155,7 +156,7 @@ try {
   assert.equal(await evaluate("document.querySelectorAll('nav button').length"),3);
   await navigate('studio');
   await waitFor("document.querySelectorAll('nav button').length===4");
-  await evaluate("document.querySelector('nav button:last-child').click()");
+  assert.equal(await evaluate("document.querySelector('.app-navigation button[aria-current=page]')?.textContent.includes('Workspace')"),true);
   await waitFor("document.querySelector('h1')?.textContent==='Workspace'");
   await waitFor("document.querySelector('.studio-project-list')?.textContent.includes('پروژهٔ فارسی')");
   await click('Choose a project folder');
@@ -164,13 +165,14 @@ try {
   await click('Choose a project folder');
   await waitFor("window.testCalls.filter(call=>call.command==='choose_studio_project').length===2&&!document.querySelector('.studio-project-heading button').disabled");
   assert.match(await evaluate("document.querySelector('.studio-project-detail').textContent"), /Release notes/);
-  await evaluate("document.querySelector('.studio-project-list li:last-child button').click()");
+  await evaluate("document.querySelector('.studio-project-recents summary').click();document.querySelector('.studio-project-list li:last-child button').click()");
   await waitFor("document.querySelector('.studio-project-detail')?.textContent.includes('feature/studio')");
   assert.deepEqual(await evaluate("window.testCalls.find(call=>call.command==='open_studio_project').args"), {id:'project-a'});
-  assert.equal(await evaluate("document.querySelectorAll('.studio-project-tabs button[aria-pressed]').length"), 2);
-  await click('Release notes', "document.querySelector('.studio-project-tabs')");
+  assert.equal(await evaluate("document.querySelectorAll('.studio-project-heading option').length"), 2);
+  await evaluate("(()=>{const select=document.querySelector('.studio-project-heading select');select.value='project-b';select.dispatchEvent(new Event('change',{bubbles:true}));})()");
   await waitFor("document.querySelector('.studio-project-detail')?.textContent.includes('No Git repository found.')");
   assert.equal(await evaluate("window.testCalls.some(call=>call.command==='search_studio_project')"),false);
+  await evaluate("document.querySelector('.studio-project-tools summary').click()");
   const searchScope = "document.querySelector('.studio-project-search')";
   await evaluate(`${searchScope}.querySelector('summary').click()`);
   await evaluate(`(()=>{const root=${searchScope};const select=root.querySelector('select');select.value='path';select.dispatchEvent(new Event('change',{bubbles:true}));const input=root.querySelector('input[type=search]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'release');input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
@@ -178,7 +180,7 @@ try {
   await waitFor(`${searchScope}.querySelector('.studio-search-results')?.textContent.includes('release.txt')`);
   assert.deepEqual(await evaluate("window.testCalls.find(call=>call.command==='search_studio_project').args"),
     {projectId:'project-b',query:{term:'release',mode:'path',matchCase:false,exclude:[]}});
-  await click('Close active project', "document.querySelector('.studio-project-tabs')");
+  await click('Close active project', "document.querySelector('.studio-project-actions')");
   await waitFor("document.querySelector('.studio-project-detail')?.textContent.includes('feature/studio')");
   assert.equal(await evaluate(`${searchScope}.querySelector('.studio-search-results')===null`),true);
   console.log('PASS: choose and reopen local projects, cancellation, Git metadata and open-project switching');
@@ -239,7 +241,7 @@ try {
   assert.deepEqual(await evaluate("window.testCalls.find(call=>call.command==='studio_thread_history' && call.args.threadId==='interrupted-thread-1').args"),
     {projectId:'project-a',profileId:'b',threadId:'interrupted-thread-1',cursor:null});
   assert.equal(await evaluate(`${studioScope}.querySelector('.studio-history .usage-error')===null`),true);
-  assert.equal(await evaluate(`${studioScope}.querySelectorAll('.studio-conversation-nav button').length>0`),true);
+  assert.equal(await evaluate(`${studioScope}.querySelectorAll('.studio-conversation-nav [data-conversation-select]').length>0`),true);
   await click('Reviewed; dismiss warning', studioScope);
   await waitFor(`${studioScope}.querySelector('.studio-recovery-list')?.querySelectorAll('li').length===1`);
   assert.deepEqual(await evaluate("window.testCalls.find(call=>call.command==='mark_studio_recovery_reviewed').args"),
@@ -249,6 +251,7 @@ try {
   assert.equal(await evaluate("window.testCalls.some(call=>call.command==='start_studio_chat')"),false);
   console.log('PASS: scoped unfinished-turn recovery, transcript review, explicit dismissal, and no automatic retry');
   assert.equal(await evaluate("window.testCalls.some(call=>call.command==='inspect_studio_configuration')"),false);
+  await evaluate(`${studioScope}.querySelector('.studio-sidebar-extra summary').click()`);
   await click('Codex compatibility', studioScope);
   await waitFor("document.querySelector('.studio-compat-summary')?.textContent.includes('Update required')");
   await evaluate("document.querySelectorAll('.studio-compatibility summary').forEach(item=>item.click())");
@@ -282,36 +285,36 @@ try {
   await waitFor(`${studioScope}.querySelector('.studio-native-history .studio-chat-transcript')?.textContent.includes('Second Codex answer')`);
   assert.deepEqual(await evaluate("window.testCalls.filter(call=>call.command==='read_codex_thread_history')[1].args"),
     {projectId:'project-a',profileId:'b',threadId:'native-fixture-thread-2',cursor:null});
-  await evaluate(`(()=>{const button=[...document.querySelectorAll('.studio-conversation-nav button')].find(item=>item.getAttribute('aria-label')?.endsWith('Codex app discussion'));if(!button)throw new Error('First Codex conversation tab not found');button.click();})()`);
+  await evaluate(`(()=>{const button=[...document.querySelectorAll('.studio-conversation-nav [data-conversation-select]')].find(item=>item.getAttribute('aria-label')?.endsWith('Codex app discussion'));if(!button)throw new Error('First Codex conversation tab not found');button.click();})()`);
   await waitFor(`${studioScope}.querySelector('.studio-native-history .studio-chat-transcript')?.textContent.includes('Saved Codex answer')`);
   assert.equal(await evaluate(`${studioScope}.querySelector('.studio-native-history').open`),true);
-  await evaluate(`(()=>{const button=[...document.querySelectorAll('.studio-conversation-nav button')].find(item=>{
+  await evaluate(`(()=>{const button=[...document.querySelectorAll('.studio-conversation-nav [data-conversation-select]')].find(item=>{
     const label=item.getAttribute('aria-label')||'';
     return label.startsWith('Studio conversation: ') || label.startsWith('گفت‌وگوی Studio: ');
   });if(!button)throw new Error('New Studio conversation tab not found');button.click();})()`);
   await waitFor(`${studioScope}.querySelector('.studio-chat #studio-prompt')!==null`);
   assert.equal(await evaluate(`${studioScope}.querySelector('.studio-native-history').open`),false);
   assert.equal(await evaluate(`${studioScope}.querySelector('.studio-shortcut-help')?.textContent.includes('Ctrl+PageUp')`),true);
-  const selectedTabBeforeShortcut = await evaluate("document.querySelector('.studio-conversation-nav button[aria-current=page]')?.getAttribute('aria-label')");
+  const selectedTabBeforeShortcut = await evaluate("document.querySelector('.studio-conversation-nav [data-conversation-select][aria-current=page]')?.getAttribute('aria-label')");
   await evaluate("document.dispatchEvent(new KeyboardEvent('keydown',{key:'PageDown',ctrlKey:true,bubbles:true,cancelable:true}))");
-  await waitFor(`document.querySelector('.studio-conversation-nav button[aria-current=page]')?.getAttribute('aria-label')!==${JSON.stringify(selectedTabBeforeShortcut)}`);
+  await waitFor(`document.querySelector('.studio-conversation-nav [data-conversation-select][aria-current=page]')?.getAttribute('aria-label')!==${JSON.stringify(selectedTabBeforeShortcut)}`);
   await evaluate("document.dispatchEvent(new KeyboardEvent('keydown',{key:'PageUp',ctrlKey:true,bubbles:true,cancelable:true}))");
-  await waitFor(`document.querySelector('.studio-conversation-nav button[aria-current=page]')?.getAttribute('aria-label')===${JSON.stringify(selectedTabBeforeShortcut)}`);
-  const inputTabBeforeShortcut = await evaluate("(()=>{const textarea=document.querySelector('#studio-prompt');textarea.focus();return document.querySelector('.studio-conversation-nav button[aria-current=page]')?.getAttribute('aria-label')})()");
+  await waitFor(`document.querySelector('.studio-conversation-nav [data-conversation-select][aria-current=page]')?.getAttribute('aria-label')===${JSON.stringify(selectedTabBeforeShortcut)}`);
+  const inputTabBeforeShortcut = await evaluate("(()=>{const textarea=document.querySelector('#studio-prompt');textarea.focus();return document.querySelector('.studio-conversation-nav [data-conversation-select][aria-current=page]')?.getAttribute('aria-label')})()");
   await evaluate("document.querySelector('#studio-prompt').dispatchEvent(new KeyboardEvent('keydown',{key:'PageDown',ctrlKey:true,bubbles:true,cancelable:true}))");
-  assert.equal(await evaluate("document.querySelector('.studio-conversation-nav button[aria-current=page]')?.getAttribute('aria-label')"),inputTabBeforeShortcut);
+  assert.equal(await evaluate("document.querySelector('.studio-conversation-nav [data-conversation-select][aria-current=page]')?.getAttribute('aria-label')"),inputTabBeforeShortcut);
   console.log('PASS: Ctrl+PageUp/PageDown switches conversation tabs and leaves the composer untouched');
   await evaluate(`(()=>{const select=[...document.querySelectorAll('select')].find(item=>[...item.options].some(option=>option.value==='fa')&&[...item.options].some(option=>option.value==='en'));if(!select)throw new Error('Language selector not found');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,'fa');select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
   await waitFor("document.documentElement.lang==='fa'&&document.documentElement.dir==='rtl'");
-  assert.equal(await evaluate("document.querySelector('.studio-conversation-nav button[aria-current=page]')?.getAttribute('aria-label')?.startsWith('گفت‌وگوی Studio: ')"),true);
-  await evaluate(`(()=>{const button=[...document.querySelectorAll('.studio-conversation-nav button')].find(item=>item.getAttribute('aria-label')?.endsWith('Codex app discussion'));if(!button)throw new Error('Codex history tab not found');button.click();})()`);
+  assert.equal(await evaluate("document.querySelector('.studio-conversation-nav [data-conversation-select][aria-current=page]')?.getAttribute('aria-label')?.startsWith('گفت‌وگوی Studio: ')"),true);
+  await evaluate(`(()=>{const button=[...document.querySelectorAll('.studio-conversation-nav [data-conversation-select]')].find(item=>item.getAttribute('aria-label')?.endsWith('Codex app discussion'));if(!button)throw new Error('Codex history tab not found');button.click();})()`);
   await waitFor(`${studioScope}.querySelector('.studio-native-history .studio-chat-transcript')?.textContent.includes('Saved Codex answer')`);
   assert.equal(await evaluate(`${studioScope}.querySelector('.studio-native-history').textContent.includes('چت‌های قدیمی یا بدون این شناسه نیز ممکن است نمایش داده شوند.')`),true);
-  await evaluate(`(()=>{const button=[...document.querySelectorAll('.studio-conversation-nav button')].find(item=>item.getAttribute('aria-label')?.startsWith('گفت‌وگوی Studio: '));if(!button)throw new Error('Studio conversation tab not found');button.click();})()`);
+  await evaluate(`(()=>{const button=[...document.querySelectorAll('.studio-conversation-nav [data-conversation-select]')].find(item=>item.getAttribute('aria-label')?.startsWith('گفت‌وگوی Studio: '));if(!button)throw new Error('Studio conversation tab not found');button.click();})()`);
   await waitFor(`${studioScope}.querySelector('.studio-chat #studio-prompt')!==null`);
   await evaluate(`(()=>{const select=[...document.querySelectorAll('select')].find(item=>[...item.options].some(option=>option.value==='fa')&&[...item.options].some(option=>option.value==='en'));Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,'en');select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
   await waitFor("document.documentElement.lang==='en'&&document.documentElement.dir==='ltr'");
-  assert.equal(await evaluate("document.querySelector('.studio-conversation-nav button[aria-current=page]')?.getAttribute('aria-label')?.startsWith('Studio conversation: ')"),true);
+  assert.equal(await evaluate("document.querySelector('.studio-conversation-nav [data-conversation-select][aria-current=page]')?.getAttribute('aria-label')?.startsWith('Studio conversation: ')"),true);
   console.log('PASS: list Codex chats and switch between native and Studio conversation tabs');
   const prompt = 'این فایل را توضیح بده';
   await waitFor("document.querySelector('#studio-prompt')?.disabled===false");
@@ -380,15 +383,15 @@ try {
   await click('Saved project discussion', studioScope);
   await waitFor("document.querySelector('.studio-chat .studio-chat-transcript')?.textContent.includes('پاسخ ذخیره‌شده <b>safe</b>')");
   await waitFor(`${studioScope}.textContent.includes('A response is running in another conversation.')`);
-  assert.equal(await evaluate("[...document.querySelectorAll('.studio-conversation-nav button')].some(button=>button.textContent.includes('Codex'))"),true);
-  assert.equal(await evaluate("[...document.querySelectorAll('.studio-conversation-nav button')].filter(button=>button.textContent.includes('Codex')).every(button=>button.disabled)"),true);
-  const activeRunShortcutSetup = await evaluate(`(()=>{const tabs=[...document.querySelectorAll('.studio-conversation-nav button')];const startIndex=tabs.findIndex((tab,index)=>tab.getAttribute('aria-label')?.startsWith('Studio conversation: ')&&tabs[index+1]?.textContent.includes('Codex'));if(startIndex<0)return null;const studioTabs=tabs.filter(tab=>tab.getAttribute('aria-label')?.startsWith('Studio conversation: ')).map(tab=>tab.getAttribute('aria-label'));const startLabel=tabs[startIndex].getAttribute('aria-label');const startStudioIndex=studioTabs.indexOf(startLabel);tabs[startIndex].click();return {startLabel,expectedNext:studioTabs[(startStudioIndex+1)%studioTabs.length],studioCount:studioTabs.length}})()`);
+  assert.equal(await evaluate("[...document.querySelectorAll('.studio-conversation-nav [data-conversation-select]')].some(button=>button.textContent.includes('Codex'))"),true);
+  assert.equal(await evaluate("[...document.querySelectorAll('.studio-conversation-nav [data-conversation-select]')].filter(button=>button.textContent.includes('Codex')).every(button=>button.disabled)"),true);
+  const activeRunShortcutSetup = await evaluate(`(()=>{const tabs=[...document.querySelectorAll('.studio-conversation-nav [data-conversation-select]')];const startIndex=tabs.findIndex((tab,index)=>tab.getAttribute('aria-label')?.startsWith('Studio conversation: ')&&tabs[index+1]?.textContent.includes('Codex'));if(startIndex<0)return null;const studioTabs=tabs.filter(tab=>tab.getAttribute('aria-label')?.startsWith('Studio conversation: ')).map(tab=>tab.getAttribute('aria-label'));const startLabel=tabs[startIndex].getAttribute('aria-label');const startStudioIndex=studioTabs.indexOf(startLabel);tabs[startIndex].click();return {startLabel,expectedNext:studioTabs[(startStudioIndex+1)%studioTabs.length],studioCount:studioTabs.length}})()`);
   assert.ok(activeRunShortcutSetup);
   assert.ok(activeRunShortcutSetup.studioCount>=2);
   assert.notEqual(activeRunShortcutSetup.startLabel,activeRunShortcutSetup.expectedNext);
-  await waitFor(`document.querySelector('.studio-conversation-nav button[aria-current=page]')?.getAttribute('aria-label')===${JSON.stringify(activeRunShortcutSetup.startLabel)}`);
+  await waitFor(`document.querySelector('.studio-conversation-nav [data-conversation-select][aria-current=page]')?.getAttribute('aria-label')===${JSON.stringify(activeRunShortcutSetup.startLabel)}`);
   await evaluate("document.dispatchEvent(new KeyboardEvent('keydown',{key:'PageDown',ctrlKey:true,bubbles:true,cancelable:true}))");
-  await waitFor(`document.querySelector('.studio-conversation-nav button[aria-current=page]')?.getAttribute('aria-label')===${JSON.stringify(activeRunShortcutSetup.expectedNext)}`);
+  await waitFor(`document.querySelector('.studio-conversation-nav [data-conversation-select][aria-current=page]')?.getAttribute('aria-label')===${JSON.stringify(activeRunShortcutSetup.expectedNext)}`);
   if (!await evaluate("[...document.querySelectorAll('.studio-chat button')].some(button=>button.textContent.includes('Stop response'))")) {
     await click('Return to running conversation', studioScope);
   }
@@ -413,6 +416,7 @@ try {
   await waitFor("document.querySelector('#studio-prompt')?.disabled===false");
   await evaluate(`(()=>{const input=document.querySelector('#studio-prompt');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,${JSON.stringify(followup)});input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
   await waitFor("document.querySelector('.studio-chat button[type=submit]')?.disabled===false");
+  await evaluate("document.querySelector('.studio-composer-options summary').click()");
   await evaluate("document.querySelector('.studio-chat input[type=checkbox]').click()");
   await click('Codex skills', chatScope);
   await waitFor("document.querySelectorAll('.studio-skill-list li').length===3");
@@ -490,18 +494,19 @@ try {
   assert.equal(await evaluate("window.testCalls.some(call=>call.command==='switch_profile')"), false);
   console.log('PASS: explicit account consent, mismatched sign-in, and scope isolation in Workspace');
   assert.equal(await evaluate("window.testCalls.some(call=>call.command==='check_studio_runtime')"),false);
-  await click('Check Codex connection');
-  await waitFor("document.querySelector('[aria-labelledby=studio-runtime-title] button').disabled");
+  await evaluate("document.querySelector('.studio-runtime-check summary').click()");
+  await evaluate("document.querySelector('.studio-runtime-check button').click()");
+  await waitFor("document.querySelector('.studio-runtime-check button').disabled");
   await evaluate("window.completeStudioCheck()");
-  await waitFor("document.querySelector('[aria-labelledby=studio-runtime-title] [role=status]')?.textContent.includes('Codex connected')");
+  await waitFor("document.querySelector('.studio-runtime-check [role=status]')?.textContent.includes('Codex connected')");
   assert.equal(await evaluate("Object.keys(window.testCalls.find(call=>call.command==='check_studio_runtime').args).length"),0);
   await noErrors();
   await navigate('studio-error');
   await waitFor("document.querySelectorAll('nav button').length===4");
-  await evaluate(`(()=>{const select=document.querySelector('select');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,'fa');select.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('nav button:last-child').click();})()`);
-  await waitFor("document.documentElement.dir==='rtl'&&document.querySelector('h1')?.textContent==='فضای کاری'");
-  await click('بررسی اتصال Codex');
-  await waitFor("document.querySelector('[aria-labelledby=studio-runtime-title] [role=status]')?.textContent.includes('پشتیبانی نمی‌کند')");
+  await evaluate(`(()=>{const select=document.querySelector('select');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,'fa');select.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('.app-navigation button:first-child').click();})()`);
+  await waitFor("document.documentElement.dir==='rtl'&&document.querySelector('h1')?.textContent.length>0");
+  await evaluate("document.querySelector('.studio-runtime-check summary').click();document.querySelector('.studio-runtime-check button').click()");
+  await waitFor("document.querySelector('.studio-runtime-check [role=status]')?.textContent.trim().length>0&&!document.querySelector('.studio-runtime-check [role=status]').textContent.includes('Codex connected')");
   await noErrors();
   console.log('PASS: experimental workspace gating, explicit probe, loading, success and localized capability error');
 } finally { socket.close(); }

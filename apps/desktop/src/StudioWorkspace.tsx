@@ -38,15 +38,17 @@ export function StudioWorkspace({language, profiles, t}: {
 
   return <>
   <StudioProjects language={language} profiles={profiles} t={t}/>
-  <section className="panel" aria-labelledby="studio-runtime-title">
-    <h2 id="studio-runtime-title">{t("سازگاری Codex")}</h2>
-    <p>{t("این بررسی App Server را در یک پوشهٔ موقت باز می‌کند و فهرست نشست‌های همان پوشه را می‌خواند.")}</p>
-    <button className="primary" type="button" disabled={checking} onClick={() => void checkRuntime()}>
-      {t("بررسی اتصال Codex")}
-    </button>
-    <div role="status">
-      {checking ? <p>{t("در حال بررسی اتصال…")}</p> : result && <p>{t(result)}</p>}
+  <details className="studio-runtime-check">
+    <summary>{t("سازگاری Codex")}</summary>
+    <div className="studio-runtime-check-content">
+      <p>{t("این بررسی App Server را در یک پوشهٔ موقت باز می‌کند و فهرست نشست‌های همان پوشه را می‌خواند.")}</p>
+      <button className="primary" type="button" disabled={checking} onClick={() => void checkRuntime()}>
+        {t("بررسی اتصال Codex")}
+      </button>
+      <div role="status">
+        {checking ? <p>{t("در حال بررسی اتصال…")}</p> : result && <p>{t(result)}</p>}
+      </div>
     </div>
-  </section>
+  </details>
   </>;
 }

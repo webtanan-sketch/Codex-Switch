@@ -205,29 +205,32 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, o
       <input type="checkbox" checked={consent} disabled={locked} onChange={event => setConsent(event.target.checked)}/>
       {t("محتوای پیوست‌های بیرون از پروژه همراه پیام برای Codex ارسال شود.")}
     </label>}
-    <StudioSkillPicker projectId={projectId} profileId={profileId} disabled={locked} selected={skills}
-      onChange={selection => {setSkills(selection); setShareExternalSkills(false);}} onLoading={setSkillsLoading} t={t}/>
-    {hasExternalSkills && <label className="studio-attachment-consent">
-      <input type="checkbox" checked={shareExternalSkills} disabled={locked || skillsLoading}
-        onChange={event => setShareExternalSkills(event.target.checked)}/>
-      {t("دستورالعمل مهارت‌های انتخاب‌شدهٔ بیرون از پروژه همراه پیام برای Codex ارسال شود.")}
-    </label>}
-    <label className="studio-attachment-consent">
-      <input type="checkbox" checked={reviewChanges} disabled={locked} onChange={event => setReviewChanges(event.target.checked)}/>
-      {t("تغییرات پیشنهادی فایل‌ها را در این پیام برای تأیید نشان بده")}
-    </label>
-    <label className="studio-attachment-consent">
-      <input id="studio-retain-command-logs" type="checkbox" checked={retainCommandLogs} disabled={locked}
-        onChange={event => setRetainCommandLogs(event.target.checked)}/>
-      {t("لاگ فرمان‌های این پیام را تا هفت روز نگه دار")}
-    </label>
-    <label className="studio-token-budget">
-      {t("سقف توکن این پیام (اختیاری)")}
-      <input type="text" inputMode="numeric" dir="ltr" maxLength={16} disabled={locked}
-        aria-invalid={badBudget} aria-describedby="studio-token-budget-help" value={budgetText}
-        onChange={event => setBudgetText(event.target.value)} />
-    </label>
-    <p id="studio-token-budget-help" className="hint">{t("وقتی مصرف گزارش‌شده به این سقف برسد، Studio درخواست توقف می‌دهد. عملیات در جریان ممکن است از سقف عبور کند.")}</p>
+    <details className="studio-composer-options">
+      <summary>{t("گزینه‌های پیام")}</summary>
+      <StudioSkillPicker projectId={projectId} profileId={profileId} disabled={locked} selected={skills}
+        onChange={selection => {setSkills(selection); setShareExternalSkills(false);}} onLoading={setSkillsLoading} t={t}/>
+      {hasExternalSkills && <label className="studio-attachment-consent">
+        <input type="checkbox" checked={shareExternalSkills} disabled={locked || skillsLoading}
+          onChange={event => setShareExternalSkills(event.target.checked)}/>
+        {t("دستورالعمل مهارت‌های انتخاب‌شدهٔ بیرون از پروژه همراه پیام برای Codex ارسال شود.")}
+      </label>}
+      <label className="studio-attachment-consent">
+        <input type="checkbox" checked={reviewChanges} disabled={locked} onChange={event => setReviewChanges(event.target.checked)}/>
+        {t("تغییرات پیشنهادی فایل‌ها را در این پیام برای تأیید نشان بده")}
+      </label>
+      <label className="studio-attachment-consent">
+        <input id="studio-retain-command-logs" type="checkbox" checked={retainCommandLogs} disabled={locked}
+          onChange={event => setRetainCommandLogs(event.target.checked)}/>
+        {t("لاگ فرمان‌های این پیام را تا هفت روز نگه دار")}
+      </label>
+      <label className="studio-token-budget">
+        {t("سقف توکن این پیام (اختیاری)")}
+        <input type="text" inputMode="numeric" dir="ltr" maxLength={16} disabled={locked}
+          aria-invalid={badBudget} aria-describedby="studio-token-budget-help" value={budgetText}
+          onChange={event => setBudgetText(event.target.value)} />
+      </label>
+      <p id="studio-token-budget-help" className="hint">{t("وقتی مصرف گزارش‌شده به این سقف برسد، Studio درخواست توقف می‌دهد. عملیات در جریان ممکن است از سقف عبور کند.")}</p>
+    </details>
     {(error || tooLong || badBudget) && <p className="usage-error" role="status">{
       t(tooLong ? "یک پیام کوتاه‌تر وارد کنید." : badBudget ? "سقف توکن باید یک عدد صحیح مثبت باشد." : error)}</p>}
     <button className="primary" type="submit"

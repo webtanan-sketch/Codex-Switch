@@ -155,3 +155,10 @@ The Linux transaction suite uses an injected test-only protector; Windows uses a
 For v0.1.3, the maintainer reports that manual acceptance is complete. This record does not claim an independent security audit, code signing, or Marketplace publication.
 
 The Windows CI run above caught and verified a fix for guarded file replacement: an existing Windows auth destination now uses `ReplaceFileW` rather than a generic move. It also verifies read/write pipe clients can connect to the broadcast-only application protocol. The subsequent auth-mode rejection test increases the expected totals to 32 on Linux and 35 on Windows; its latest CI result must be checked separately.
+
+## Codex Studio workspace refresh — 2026-12-12
+
+- TypeScript type checking passed; desktop test suite passed (4 tests); Vite production build passed.
+- Moli `--layout` UI suite passed all 24 scenarios using isolated synthetic fixtures. Account records and credentials were not used.
+- Reviewed Persian account and English Codex workspace screenshots at the 1120 px test viewport.
+- These checks validate the frontend and fixture flows only. Windows installer, standalone EXE, VSIX, and Windows 10/11 installation acceptance remain separate gates.

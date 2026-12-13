@@ -8,6 +8,15 @@ import {UsageTable} from "./UsageTable";
 import {AutomationSettings} from "./AutomationSettings";
 import {StudioWorkspace} from "./StudioWorkspace";
 import {version} from "../package.json";
+
+function NavigationIcon({name}: {name: string}) {
+ const shared = {width:18,height:18,viewBox:"0 0 24 24",fill:"none",stroke:"currentColor",strokeWidth:1.75,strokeLinecap:"round" as const,strokeLinejoin:"round" as const,"aria-hidden":true as const};
+ if (name === "workspace") return <svg {...shared}><path d="M3.5 6.5h6l2 2h9v10h-17z"/><path d="M3.5 9h17"/></svg>;
+ if (name === "accounts") return <svg {...shared}><circle cx="9" cy="8" r="3"/><path d="M3.5 19v-1a5.5 5.5 0 0 1 11 0v1zM16 5.5a3 3 0 0 1 0 5.8M17 14a5 5 0 0 1 3.5 4.8V19h-4"/></svg>;
+ if (name === "settings") return <svg {...shared}><path d="M12 3.5v2M12 18.5v2M3.5 12h2M18.5 12h2M6 6l1.5 1.5M16.5 16.5 18 18M18 6l-1.5 1.5M7.5 16.5 6 18"/><circle cx="12" cy="12" r="5"/></svg>;
+ return <svg {...shared}><path d="M3.5 12a8.5 8.5 0 1 0 2.5-6"/><path d="M3.5 4.5v4h4M12 7v5l3 2"/></svg>;
+}
+
 export default function App() {
  useEffect(() => {
     function preventNavigation(event: DragEvent) {
@@ -25,7 +34,7 @@ export default function App() {
  const date = (seconds: number) => new Intl.DateTimeFormat(language === "fa" ? "fa-IR" : "en-US",{dateStyle:"medium",timeStyle:"short"}).format(seconds*1000);
  useEffect(() => {document.documentElement.lang=language;document.documentElement.dir=language === "fa" ? "rtl" : "ltr";localStorage.setItem("ui-language",language);},[language]);
   const [data,setData] = useState<Snapshot>();
-  const [page,setPage] = useState("accounts");
+  const [page,setPage] = useState("studio");
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState("");
   const [notice,setNotice] = useState("");
@@ -106,20 +115,18 @@ export default function App() {
     }
   }
   const state = data?.state;
+  useEffect(() => { if (data && !data.studioV2Enabled && page === "studio") setPage("accounts"); },[data,page]);
   const active = state?.profiles.find(p => p.id === state.activeProfileId);
   const previous = state?.profiles.find(p => p.id === state.previousProfileId);
-  const navigation = [
-    ["accounts", "◈", t("حساب‌ها")],
-    ["settings", "⚙", t("تنظیمات")],
-    ["recovery", "↺", t("بازیابی")],
-  ];
-  if (data?.studioV2Enabled) navigation.push(["studio", "▣", t("فضای کاری")]);
+  const navigation: [string,string,string][] = [];
+  if (data?.studioV2Enabled !== false) navigation.push(["studio", "workspace", t("فضای کاری")]);
+  navigation.push(["accounts", "accounts", t("حساب‌ها")], ["settings", "settings", t("تنظیمات")], ["recovery", "recovery", t("بازیابی")]);
   return <div className="shell">
-    <aside><div className="brand"><span className="brand-icon" aria-hidden="true">⇄</span><div dir="ltr">Codex Switch</div></div>
-      <nav aria-label={t("منوی اصلی")}>{navigation.map(([id,icon,label]) => <button key={id} aria-current={page === id || (id === "accounts" && page === "add") ? "page" : undefined} onClick={() => setPage(id)}><b aria-hidden="true">{icon}</b>{label}</button>)}</nav>
+    <aside className="app-sidebar"><div className="brand"><span className="brand-icon" aria-hidden="true">⇄</span><div dir="ltr">Codex Switch</div></div>
+      <nav className="app-navigation" aria-label={t("منوی اصلی")}>{navigation.map(([id,icon,label]) => <button key={id} aria-current={page === id || (id === "accounts" && page === "add") ? "page" : undefined} onClick={() => setPage(id)}><NavigationIcon name={icon}/><span>{label}</span></button>)}</nav>
       <div className="privacy"><span className="dot"/>{t("ذخیره‌سازی محلی")}<small>{t("رمزگذاری با حساب ویندوز · DPAPI")}</small></div>
     </aside>
-    <main aria-busy={busy}><header><h1>{page === "accounts" || page === "add" ? t("مدیریت حساب‌های Codex") : page === "settings" ? t("تنظیمات و بررسی سیستم") : page === "studio" ? t("فضای کاری") : t("بازیابی حساب‌ها")}</h1><div className="header-controls"><select aria-label="Language / زبان" value={language} onChange={e => setLanguage(e.target.value as Language)}><option value="fa">فارسی</option><option value="en">English</option></select><span className="version" dir="ltr">v{version}</span></div></header>
+    <main className={page === "studio" ? "app-main app-main-studio" : "app-main"} aria-busy={busy}><header><h1>{page === "accounts" || page === "add" ? t("مدیریت حساب‌های Codex") : page === "settings" ? t("تنظیمات و بررسی سیستم") : page === "studio" ? t("فضای کاری") : t("بازیابی حساب‌ها")}</h1><div className="header-controls"><select aria-label="Language / زبان" value={language} onChange={e => setLanguage(e.target.value as Language)}><option value="fa">فارسی</option><option value="en">English</option></select><span className="version" dir="ltr">v{version}</span></div></header>
       {error && <div className="alert error" role="alert"><b>{t("عملیات تکمیل نشد")}</b><span dir="auto">{t(error)}</span></div>}
       {notice && <div className="alert success" role="status">{notice}</div>}
       {usageAlert && <div className="alert error" role="status"><p>{t("سهمیهٔ حساب «{account}» تمام شد. زمان بازنشانی را در جدول مصرف ببینید.").replace("{account}", () => usageAlert.profileName)}</p>{usageAlert.smsStatus !== "disabled" && <p>{t(usageAlert.smsStatus === "sent" ? "پیامک در IPPanel پذیرفته شد." : "ارسال پیامک انجام نشد؛ تنظیمات پیامک را بررسی کنید.")}</p>}{usageAlert.notificationStatus === "failed" && <p>{t("نمایش اعلان ویندوز انجام نشد؛ تنظیمات اعلان ویندوز را بررسی کنید.")}</p>}<button onClick={() => setUsageAlert(undefined)}>{t("بستن اعلان")}</button></div>}
