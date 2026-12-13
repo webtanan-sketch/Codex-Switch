@@ -1,5 +1,11 @@
 # Validation record
 
+## V2 course correction — scoped latest-run cache (2026-12-13)
+
+Replaced the global latest-snapshot slot with a bounded in-memory cache of the latest run per project and authorized profile (16 scopes). A later run in a different project no longer replaces the previous project's snapshot immediately. Existing thread ownership remains unchanged, reads validate the stored identity fingerprint and scope, and polling with a known run ID rejects different runs. Stop and approval address the corresponding project/profile and existing run ID. Disabling a profile requests stop for its cached active jobs.
+
+The global single-active-turn dispatch guard remains deliberately enabled. This change does not enable parallel dispatch, auto-retry, native thread migration or quota-based identity substitution. Durable history still uses the existing catalog/native sessions; evicted terminal snapshots are not a persistent store. Added three dependency-free Rust registry tests for isolation, bounded retention and request correlation. They have not been run in the remote editor (no Rust compiler); native Tauri and Windows integration remain unverified. Future concurrency must replace the terminal-cache eviction assumption before relaxing the dispatch gate.
+
 ## V2 course correction — automatic conversation catalog (2026-12-13)
 
 When an existing project scope reports ready, Studio requests its first conversation page automatically, without inference or a start-turn request. The authorized account selector collapses into a settings disclosure once ready; account changes remain explicit. Catalog loading/errors are distinct from sign-in state. Requests have a generation guard; pagination uses the last successful query rather than edited but unsubmitted search input. Opening a listed conversation keeps its name.

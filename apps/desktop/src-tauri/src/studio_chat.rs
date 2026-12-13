@@ -22,6 +22,10 @@ use workspace_core::{
     RuntimeScope, StoredCommandLog, TokenTally, TurnTokenRecord,
 };
 
+#[path = "studio_run_registry.rs"]
+mod registry;
+use registry::ScopedRuns;
+
 const MAX_MESSAGES: usize = 16;
 const MAX_MESSAGE_BYTES: usize = 24 * 1024;
 
@@ -91,18 +95,29 @@ impl ChatJob {
 }
 
 #[derive(Default)]
-pub(super) struct ChatJobs(Option<Arc<ChatJob>>);
+pub(super) struct ChatJobs(ScopedRuns<Arc<ChatJob>>);
 
 impl ChatJobs {
-    pub(super) fn running_for(&self, profile: &str) -> Result<bool, &'static str> {
-        match self.0.as_ref() {
-            Some(job) if job.profile == profile => job.is_running(),
-            _ => Ok(false),
+    fn any_running(&self) -> Result<bool, &'static str> {
+        for job in self.0.values() {
+            if job.is_running()? {
+                return Ok(true);
+            }
         }
+        Ok(false)
+    }
+
+    pub(super) fn running_for(&self, profile: &str) -> Result<bool, &'static str> {
+        for job in self.0.values().filter(|job| job.profile == profile) {
+            if job.is_running()? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     pub(super) fn stop_for(&self, profile: &str) {
-        if let Some(job) = self.0.as_ref().filter(|job| job.profile == profile) {
+        for job in self.0.values().filter(|job| job.profile == profile) {
             if let Ok(mut snapshot) = job.snapshot() {
                 job.request_stop(&mut snapshot);
             }
@@ -115,11 +130,7 @@ fn active_turn_intent(
     project: &str,
     profile: &str,
 ) -> Result<Option<i64>, &'static str> {
-    let Some(job) = jobs
-        .0
-        .as_ref()
-        .filter(|job| job.project == project && job.profile == profile)
-    else {
+    let Some(job) = jobs.0.get(project, profile) else {
         return Ok(None);
     };
     if !job.is_running()? {
@@ -198,10 +209,10 @@ pub(super) async fn start_studio_chat(
             return Err("login-busy");
         }
         let mut jobs = app.studio_chat.lock().map_err(|_| "storage")?;
-        if let Some(job) = jobs.0.as_ref() {
-            if job.is_running()? {
-                return Err("turn-busy");
-            }
+        // Keep the existing global dispatch gate until the independent-worker
+        // acceptance tests pass. A registry is not authorization for parallel use.
+        if jobs.any_running()? {
+            return Err("turn-busy");
         }
         let profile = enabled_profile(&app, &profile_id)?;
         let scope = ready_scope(&app, &project_id, &profile)?;
@@ -262,7 +273,7 @@ pub(super) async fn start_studio_chat(
             scope,
             snapshot: Mutex::new(snapshot.clone()),
         });
-        jobs.0 = Some(job.clone());
+        jobs.0.insert(job.project.clone(), job.profile.clone(), job.clone());
         drop(jobs);
         drop(login);
         let worker_handle = handle.clone();
@@ -575,18 +586,33 @@ pub(super) fn read_studio_chat(
     known_revision: Option<u32>,
 ) -> Result<Option<ChatSnapshot>, &'static str> {
     let jobs = app.studio_chat.lock().map_err(|_| "storage")?;
-    let Some(job) = jobs
-        .0
-        .as_ref()
-        .filter(|job| job.project == project_id && job.profile == profile_id)
-    else {
+    let Some(job) = jobs.0.get(&project_id, &profile_id) else {
         return Ok(None);
     };
+    // A cached snapshot remains readable after an auth/quota interruption, but
+    // must not be exposed if the local profile was removed, disabled or replaced.
+    let profile = enabled_profile(&app, &profile_id)?;
+    if profile.identity.fingerprint != job.identity.identity.fingerprint {
+        return Err("scope");
+    }
+    let scope = catalog(&app)
+        .authorized_scope(&project_id, &profile_id)
+        .map_err(project_error)?
+        .ok_or("scope")?;
+    if scope.id != job.scope.id
+        || scope.project_folder != job.scope.project_folder
+        || scope.home != job.scope.home
+    {
+        return Err("scope");
+    }
     let snapshot = job.snapshot()?;
-    if thread_id
-        .as_deref()
-        .is_some_and(|thread| snapshot.thread_id.as_deref() != Some(thread))
-        || (known_id.as_deref() == Some(&snapshot.id) && known_revision == Some(snapshot.revision))
+    if !registry::matches_snapshot(
+        thread_id.as_deref(),
+        known_id.as_deref(),
+        snapshot.thread_id.as_deref(),
+        &snapshot.id,
+    ) || (known_id.as_deref() == Some(snapshot.id.as_str())
+        && known_revision == Some(snapshot.revision))
     {
         return Ok(None);
     }
@@ -661,11 +687,7 @@ pub(super) fn stop_studio_chat(
     id: String,
 ) -> Result<ChatSnapshot, &'static str> {
     let jobs = app.studio_chat.lock().map_err(|_| "storage")?;
-    let job = jobs
-        .0
-        .as_ref()
-        .filter(|job| job.project == project_id && job.profile == profile_id)
-        .ok_or("scope")?;
+    let job = jobs.0.get(&project_id, &profile_id).ok_or("scope")?;
     let mut snapshot = job.snapshot()?;
     if snapshot.id != id {
         return Err("scope");
@@ -684,11 +706,7 @@ pub(super) fn resolve_studio_approval(
     accept: bool,
 ) -> Result<ChatSnapshot, &'static str> {
     let jobs = app.studio_chat.lock().map_err(|_| "storage")?;
-    let job = jobs
-        .0
-        .as_ref()
-        .filter(|job| job.project == project_id && job.profile == profile_id)
-        .ok_or("scope")?;
+    let job = jobs.0.get(&project_id, &profile_id).ok_or("scope")?;
     let sender = job.review.as_ref().ok_or("approval-stale")?;
     let mut snapshot = job.snapshot()?;
     if snapshot.id != id
