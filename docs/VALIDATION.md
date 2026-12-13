@@ -1,5 +1,11 @@
 # Validation record
 
+## V2 course correction — Agent Workflow Studio planning prototype (2026-12-13)
+
+Added a project-local modal planning editor without unmounting the existing chat. Seven role definitions, editable objectives and planned model policies, a six-task development template, dependency stages, incomplete-task count, and add/remove/dependency controls. The pure graph validator enforces 12 tasks, four incoming and outgoing dependencies per task, eight levels, unique IDs, known prerequisites, no cycles and bounded text. A rejected edge leaves the plan unchanged. Up to 32 non-empty project plans remain in memory while Workspace is mounted; they are not persisted to disk and do not survive app restart. No account data, provider requests, tools, grants, dispatch or runtime progress are generated. Stages are dependency order, not simultaneous workers.
+
+Standalone Node 22.16.0 tests: 6/6 passed; TypeScript 5.8.3 strict noEmit helper check passed. The local tested blob IDs are 9ac43eae5333224a138de4f3a6d0bf7641b6ce12 and c9a5f4bcfa83227553d6552e29419969c49450d0; compare against the committed tree. Added synthetic Moli scenario for template, cycle rejection, reopening and no dispatch; this integration scenario, full desktop build, native Rust and Windows tests remain unexecuted.
+
 ## V2 course correction — visible effective model and explicit fallback (2026-12-13)
 
 The next-turn model/preset and effort are now visible with advanced options closed; the compact shortcut opens the model settings and focuses the policy control. Explicit manual choices invalidated by a refresh or known modality mismatch block new sends until corrected, and a deliberate reset to the native default is always available when settings are editable. A synthetic Moli scenario verifies Auto/Balanced selection is passed to the existing start command along with independently selected access mode. No change to active steering, accounts or quotas.

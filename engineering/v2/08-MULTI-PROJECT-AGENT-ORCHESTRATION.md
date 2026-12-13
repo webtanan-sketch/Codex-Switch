@@ -69,3 +69,7 @@ The composer can explicitly start an unchanged queued text draft in read-only mo
 ### Local model reasoning policy
 
 Manual remains the default. Explicit Auto/Eco/Balanced/Deep uses the selected model or an unambiguous native default from a complete catalog; Auto classifies the current prompt locally and displays the resolved effort. Unsupported or unknown capabilities block the next send without changing account, quota or access policy. This is a conservative heuristic, not model price ranking, a quality benchmark, or an authorization to change provider. Native revalidation remains mandatory before inference. Measure actual token use and task quality before making savings claims.
+
+### Agent Workflow Studio — local planning prototype
+
+An editable project-scoped plan with seven role templates, per-task title/objective, proposed reasoning policy and dependency edges now has a local designer. The initial limits are 12 nodes, four incoming/outgoing dependencies, eight layers and 32 in-memory nonempty project plans. Invalid/cyclic edges are refused before changing the plan. Dependencies visualize logical order only. This prototype neither binds identities nor dispatches agents, and it is not durable across Workspace unmount/restart. Next increments require authoritative SQLite persistence with revisions and scope, explicit role/tool/skill grants, artifact contracts, run intent/checkpoint tracking and a dependency-aware scheduler. Never infer execution authorization from the visual graph.

@@ -1,0 +1,147 @@
+import {useEffect,useRef,useState} from "react";
+import {analyzeWorkflow,createTask,removeTask,setDependency,starterWorkflow,
+  ROLES,POLICIES,ROLE_POLICY,MAX_TASKS,MAX_TITLE,MAX_OBJECTIVE,
+  type AgentRole,type AgentPolicy,type WorkflowTask,type GraphProblem} from "./studio-workflow";
+
+const labels:Record<AgentRole,string> = {
+  architect:"معمار",backend:"بک‌اند",frontend:"فرانت‌اند",qa:"کنترل کیفیت",
+  reviewer:"بازبین",integrator:"یکپارچه‌ساز",docs:"مستندساز",
+};
+const objectives:Record<AgentRole,string> = {
+  architect:"قراردادها، مرزها و معیار پذیرش را مشخص کن.",
+  backend:"سرویس‌ها و منطق داده را مطابق قرارداد طراحی کن.",
+  frontend:"رابط و تجربه کاربری را مطابق قرارداد طراحی کن.",
+  qa:"سناریوهای تست و شواهد نتیجه را مشخص کن.",
+  reviewer:"تغییرات و شواهد را با معیار پذیرش مقایسه کن.",
+  integrator:"تعارض‌ها و پیشنهاد ادغام را بررسی کن.",
+  docs:"مستندات و دستورالعمل نگهداری را آماده کن.",
+};
+const problems:Record<GraphProblem,string> = {
+  capacity:"ظرفیت وظایف تکمیل شده است.",
+  "invalid-task":"مشخصات وظیفه معتبر نیست.",
+  "duplicate-id":"شناسهٔ وظیفه تکراری است.",
+  "dependency-limit":"حداکثر چهار وابستگی ورودی یا خروجی برای هر وظیفه مجاز است.",
+  "unknown-dependency":"وظیفهٔ وابسته یافت نشد.",
+  cycle:"این ارتباط یک چرخه ایجاد می‌کند؛ ثبت نشد.",
+  depth:"حداکثر هشت مرحلهٔ وابستگی مجاز است.",
+};
+
+export function StudioWorkflowStudio({projectName,tasks,onChange,onDismiss,t}:{
+  projectName:string;tasks:WorkflowTask[];onChange:(tasks:WorkflowTask[])=>void;
+  onDismiss:()=>void;t:(value:string)=>string;
+}) {
+  const dialog=useRef<HTMLDialogElement>(null);
+  const [selectedId,setSelectedId]=useState<string|null>(null);
+  const [addRole,setAddRole]=useState<AgentRole>("backend");
+  const [problem,setProblem]=useState<GraphProblem|null>(null);
+  const analysis=analyzeWorkflow(tasks);
+  const selected=tasks.find(task=>task.id===selectedId)??tasks[0];
+  const title=(task:WorkflowTask)=>task.title.trim()||t(labels[task.role]);
+  useEffect(()=>{
+    const element=dialog.current;
+    if (element && !element.open) element.showModal();
+    return ()=>{if (element?.open) element.close();};
+  },[]);
+  function commit(next:WorkflowTask[]) {
+    const result=analyzeWorkflow(next);
+    if (!result.ok) {setProblem(result.problem);return false;}
+    setProblem(null);onChange(next);return true;
+  }
+  function edit(patch:Partial<Pick<WorkflowTask,"title"|"objective"|"role"|"policy">>) {
+    if (!selected) return;
+    commit(tasks.map(task=>task.id===selected.id?{...task,...patch}:task));
+  }
+  function add() {
+    const task=createTask(tasks,addRole);
+    if (task && commit([...tasks,{...task,title:t(labels[task.role])}])) setSelectedId(task.id);
+  }
+  function template() {
+    if (tasks.length) return;
+    const next=starterWorkflow().map(task=>({...task,title:t(labels[task.role]),objective:t(objectives[task.role])}));
+    if (commit(next)) setSelectedId(next[0].id);
+  }
+  function dependency(id:string,enabled:boolean) {
+    if (!selected) return;
+    const next=setDependency(tasks,selected.id,id,enabled);
+    if (next.ok) commit(next.tasks);
+    else setProblem(next.problem);
+  }
+  return <dialog ref={dialog} className="studio-workflow-dialog" aria-labelledby="studio-workflow-title"
+    onCancel={event=>{event.preventDefault();onDismiss();}}>
+    <header className="studio-workflow-header">
+      <div><small><bdi>{projectName}</bdi> · {t("طرح محلی")}</small>
+        <h2 id="studio-workflow-title">{t("استودیو گردش کار ایجنت‌ها")}</h2></div>
+      <button type="button" onClick={onDismiss}>{t("بستن طراح گردش کار")}</button>
+    </header>
+    <p className="studio-workflow-notice">{t("این طرح فقط تا زمان باز بودن Workspace در حافظه می‌ماند؛ هیچ ایجنتی اجرا نمی‌شود و مجوز دسترسی ایجاد نمی‌کند.")}</p>
+    <div className="studio-workflow-metrics">
+      <div><small>{t("وظایف طراحی‌شده")}</small><strong>{tasks.length} / {MAX_TASKS}</strong></div>
+      <div><small>{t("ارتباط‌ها")}</small><strong>{analysis.ok?analysis.edges:"—"}</strong></div>
+      <div><small>{t("مراحل وابستگی")}</small><strong>{analysis.ok?analysis.stages.length:"—"}</strong></div>
+      <div><small>{t("وظایف ناقص")}</small><strong>{analysis.ok?analysis.incomplete.length:"—"}</strong></div>
+    </div>
+    <div className="studio-workflow-tools">
+      <label>{t("نقش وظیفهٔ جدید")}
+        <select value={addRole} onChange={event=>setAddRole(event.target.value as AgentRole)}>
+          {ROLES.map(role=><option key={role} value={role}>{t(labels[role])}</option>)}
+        </select>
+      </label>
+      <button type="button" disabled={tasks.length>=MAX_TASKS} onClick={add}>{t("افزودن وظیفه")}</button>
+      <button type="button" disabled={tasks.length>0} onClick={template}>{t("الگوی تیم توسعه")}</button>
+    </div>
+    {problem && <p className="usage-error" role="alert">{t(problems[problem])}</p>}
+    <div className="studio-workflow-content">
+      <section className="studio-workflow-graph" aria-label={t("نقشهٔ وابستگی")}>
+        <h3>{t("نقشهٔ وابستگی")}</h3>
+        <p className="hint">{t("مراحل نشان‌دهندهٔ ترتیب منطقی هستند، نه اجرای هم‌زمان.")}</p>
+        {tasks.length===0 && <p className="hint">{t("یک وظیفه یا الگوی تیم اضافه کنید.")}</p>}
+        {analysis.ok && analysis.stages.map((stage,index)=><section className="studio-workflow-stage" key={index}>
+          <div className="studio-workflow-stage-label">{t("مرحله")} {index+1}</div>
+          <div className="studio-workflow-stage-nodes">{stage.map(id=>{
+            const task=tasks.find(row=>row.id===id)!;
+            return <button type="button" className="studio-workflow-node" key={id} data-task-id={id}
+              aria-pressed={selected?.id===id} onClick={()=>{setSelectedId(id);setProblem(null);}}>
+              <small>{t(labels[task.role])} · <bdi>{task.policy}</bdi></small>
+              <strong><bdi>{title(task)}</bdi></strong>
+              <small>{task.dependsOn.length?task.dependsOn.map(dep=>title(tasks.find(row=>row.id===dep)!)).join(" · "):t("بدون پیش‌نیاز")}</small>
+            </button>;
+          })}</div>
+        </section>)}
+      </section>
+      {selected && <section className="studio-workflow-editor" aria-label={t("ویرایش وظیفه")}>
+        <h3>{t("ویرایش وظیفه")} <small><bdi>{selected.id}</bdi></small></h3>
+        <label>{t("عنوان وظیفه")}
+          <input value={selected.title} dir="auto" maxLength={MAX_TITLE} onChange={event=>edit({title:event.target.value})}/>
+        </label>
+        <div className="studio-workflow-edit-grid">
+          <label>{t("نقش")}
+            <select value={selected.role} onChange={event=>{const role=event.target.value as AgentRole;edit({role,policy:ROLE_POLICY[role]});}}>
+              {ROLES.map(role=><option key={role} value={role}>{t(labels[role])}</option>)}
+            </select>
+          </label>
+          <label>{t("سیاست پیشنهادی مدل")}
+            <select value={selected.policy} onChange={event=>edit({policy:event.target.value as AgentPolicy})}>
+              {POLICIES.map(policy=><option key={policy} value={policy}>{policy}</option>)}
+            </select>
+          </label>
+        </div>
+        <p className="hint">{t(objectives[selected.role])}</p>
+        <label>{t("هدف و خروجی مورد انتظار")}
+          <textarea rows={4} dir="auto" maxLength={MAX_OBJECTIVE} value={selected.objective}
+            onChange={event=>edit({objective:event.target.value})}/>
+        </label>
+        <fieldset className="studio-workflow-dependencies">
+          <legend>{t("پیش‌نیازهای وظیفه")}</legend>
+          {tasks.length===1 && <small>{t("بدون پیش‌نیاز")}</small>}
+          {tasks.filter(task=>task.id!==selected.id).map(task=><label key={task.id}>
+            <input type="checkbox" data-dependency-id={task.id} checked={selected.dependsOn.includes(task.id)}
+              onChange={event=>dependency(task.id,event.target.checked)}/>
+            <bdi>{title(task)} · {task.id}</bdi>
+          </label>)}
+        </fieldset>
+        <button type="button" className="studio-workflow-remove"
+          onClick={()=>{if(commit(removeTask(tasks,selected.id)))setSelectedId(null);}}>{t("حذف وظیفه و ارتباط‌های آن")}</button>
+      </section>}
+    </div>
+  </dialog>;
+}
