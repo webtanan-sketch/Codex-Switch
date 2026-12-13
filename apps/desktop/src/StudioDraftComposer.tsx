@@ -37,9 +37,10 @@ function readFile(file: File): Promise<{name: string; data: string}> {
   });
 }
 
-export function StudioDraftComposer({projectId, profileId, threadId, disabled, sendDisabled = false, stopControl, fullAccess, onFullAccessChange, onSend, onBusyChange, t, renew}: {
+export function StudioDraftComposer({projectId, profileId, threadId, disabled, sendDisabled = false, sendBlocked = false, stopControl, fullAccess, onFullAccessChange, onSend, onSteer, onBusyChange, t, renew}: {
   projectId: string; profileId: string; threadId: string | null; disabled: boolean;
-  sendDisabled?: boolean; stopControl?: ReactNode;
+  sendDisabled?: boolean; sendBlocked?: boolean; stopControl?: ReactNode;
+  onSteer?: (revision: number) => Promise<void>;
   fullAccess: boolean; onFullAccessChange: (enabled: boolean) => void;
   onSend: (prompt: string, options: StudioSubmissionOptions) => Promise<boolean>;
   onBusyChange: (busy: boolean) => void; t: (message: string) => string; renew?: () => void;
@@ -48,6 +49,7 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, s
   const [prompt, setPrompt] = useState("");
   const [files, setFiles] = useState<StudioDraftAttachment[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [reloadDraft, setReloadDraft] = useState(0);
   const [busy, setBusy] = useState(false);
   const [consent, setConsent] = useState(false);
   const [reviewChanges, setReviewChanges] = useState(false);
@@ -70,6 +72,9 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, s
   const tokenBudget = budgetValue ? Number(budgetValue) : null;
   const badBudget = tokenBudget !== null && (!/^\d+$/.test(budgetValue) || !Number.isSafeInteger(tokenBudget) || tokenBudget < 1);
   const locked = !loaded || busy || disabled;
+  const canSubmit = !sendBlocked && !locked && !skillsLoading && !tooLong && !badBudget && !shareBlocked
+    && (sendDisabled ? Boolean(onSteer && prompt.trim() && !files.length && !skills.length)
+      : Boolean(prompt.trim() || files.length));
 
   useEffect(() => {
     let active = true;
@@ -84,7 +89,7 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, s
       if (active) setError(studioDraftError(problem) ?? messages["draft-storage"]);
     });
     return () => { active = false; };
-  }, [target]);
+  }, [target, reloadDraft]);
 
   useEffect(() => {
     onBusyChange(busy || skillsLoading);
@@ -102,15 +107,16 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, s
   }
 
   useEffect(() => {
-    if (!loaded || tooLong) return;
+    if (!loaded || tooLong || busy) return;
     let active = true;
     const timer = setTimeout(() => {
+      if (submitting.current) return;
       void persist(prompt).catch(problem => {
         if (active) setError(studioDraftError(problem) ?? messages["draft-storage"]);
       });
     }, 350);
     return () => { active = false; clearTimeout(timer); };
-  }, [loaded, prompt, target, tooLong]);
+  }, [loaded, prompt, target, tooLong, busy]);
 
   async function changeFiles(operation: () => Promise<StudioDraft | null>) {
     if (locked) return;
@@ -157,16 +163,28 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, s
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submitting.current || sendDisabled || locked || skillsLoading || tooLong || badBudget || shareBlocked || (!prompt.trim() && !files.length)) return;
+    if (submitting.current || !canSubmit) return;
     submitting.current = true;
     setBusy(true);
     setError("");
     try {
       await persist(prompt);
-      const accepted = await onSend(prompt, {attachmentIds: files.map(file => file.id), shareExternal: consent, reviewChanges: !fullAccess && reviewChanges,
-        ...(fullAccess ? {fullAccess:true} : {}),
-        skillIds: skills.map(skill => skill.id), shareExternalSkills, tokenBudget, retainCommandLogs});
-      if (accepted) setRetainCommandLogs(false);
+      if (sendDisabled) {
+        if (!onSteer) return;
+        // The journal/IPC owns clearing. Always reload the authoritative
+        // encrypted draft; never overwrite it with an old local revision.
+        try {
+          await onSteer(revision.current);
+        } finally {
+          setLoaded(false);
+          setReloadDraft(value => value + 1);
+        }
+      } else {
+        const accepted = await onSend(prompt, {attachmentIds: files.map(file => file.id), shareExternal: consent, reviewChanges: !fullAccess && reviewChanges,
+          ...(fullAccess ? {fullAccess:true} : {}),
+          skillIds: skills.map(skill => skill.id), shareExternalSkills, tokenBudget, retainCommandLogs});
+        if (accepted) setRetainCommandLogs(false);
+      }
     } catch (problem) {
       setError(studioDraftError(problem) ?? messages["draft-storage"]);
     } finally {
@@ -194,12 +212,11 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, s
         if (event.key !== "Enter" || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey
           || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
         event.preventDefault();
-        if (!sendDisabled && !locked && !skillsLoading && !tooLong && !badBudget && !shareBlocked
-          && (prompt.trim() || files.length)) event.currentTarget.form?.requestSubmit();
+        if (canSubmit) event.currentTarget.form?.requestSubmit();
       }}
       disabled={!loaded || disabled || busy} onChange={event => setPrompt(event.target.value)}
       onBlur={() => {
-        if (loaded && !tooLong) {
+        if (loaded && !tooLong && !busy && !submitting.current) {
           void persist(prompt).catch(problem => setError(studioDraftError(problem) ?? messages["draft-storage"]));
         }
       }}/>
@@ -246,7 +263,11 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, s
     </details>
     {(error || tooLong || badBudget) && <p className="usage-error" role="status">{
       t(tooLong ? "یک پیام کوتاه‌تر وارد کنید." : badBudget ? "سقف توکن باید یک عدد صحیح مثبت باشد." : error)}</p>}
-    {sendDisabled && <p className="hint" role="status">{t("در زمان اجرا می‌توانید پیش‌نویس بعدی را آماده کنید؛ ارسال پس از پایان پاسخ فعال می‌شود.")}</p>}
+    {!loaded && error && <button type="button" disabled={busy} onClick={() => {setError(""); setReloadDraft(value => value + 1);}}>{t("به‌روزرسانی")}</button>}
+    {sendDisabled && <p className="hint studio-steer-hint" role="status">{t(onSteer
+      ? files.length || skills.length ? "ارسال تکمیلی فقط متنی است؛ پیوست‌ها و مهارت‌ها برای نوبت بعد باقی می‌مانند."
+        : "دستور تکمیلی به اجرای فعلی اضافه می‌شود؛ سطح دسترسی و بودجهٔ همین اجرا تغییر نمی‌کند."
+      : "در زمان اجرا می‌توانید پیش‌نویس بعدی را آماده کنید؛ ارسال پس از پایان پاسخ فعال می‌شود.")}</p>}
     <div className={fullAccess ? "studio-access-control is-full-access" : "studio-access-control"}>
       <label>
         <input id="studio-full-access" type="checkbox" checked={fullAccess} disabled={locked || sendDisabled}
@@ -271,8 +292,8 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, s
       <div className="studio-composer-actions">
         {stopControl}
         <button className="primary studio-send-action" type="submit"
-          disabled={sendDisabled || locked || skillsLoading || tooLong || badBudget || shareBlocked || (!prompt.trim() && !files.length)}>
-          {threadId ? t("ارسال پیام در همین نشست") : t("شروع گفت‌وگوی تازه")}<StudioIcon name="send"/>
+          disabled={!canSubmit}>
+          {t(sendDisabled && onSteer ? "ارسال دستور تکمیلی" : threadId ? "ارسال پیام در همین نشست" : "شروع گفت‌وگوی تازه")}<StudioIcon name="send"/>
         </button>
       </div>
     </div>

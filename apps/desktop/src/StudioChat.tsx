@@ -1,6 +1,6 @@
 import {useEffect, useLayoutEffect, useRef, useState} from "react";
 import {invoke} from "@tauri-apps/api/core";
-import type {StudioChatSnapshot, StudioCommandActivity, StudioMcpStartup, StudioSubmissionOptions, StudioThreadHistory} from "@codex-manager/shared-types";
+import type {StudioChatSnapshot, StudioCommandActivity, StudioMcpStartup, StudioSteerReply, StudioSteeringIntent, StudioSubmissionOptions, StudioThreadHistory} from "@codex-manager/shared-types";
 import {StudioDraftComposer, studioDraftError} from "./StudioDraftComposer";
 import {StudioTokenHistory, StudioTokenUsage} from "./StudioTokenUsage";
 import {StudioTestResults} from "./StudioTestResults";
@@ -55,6 +55,10 @@ const problems: Record<string, string> = {
   "approval-stale": "این درخواست تأیید دیگر فعال نیست.",
   "skill-unavailable": "مهارت انتخاب‌شده تغییر کرده یا در دسترس نیست. فهرست مهارت‌ها را تازه‌سازی کنید.",
   "skill-consent": "پیش از ارسال، اشتراک‌گذاری مهارت‌های بیرون از پروژه را تأیید کنید.",
+  "steering-unavailable": "اجرای فعلی آمادهٔ دریافت دستور تکمیلی نیست.",
+  "steering-blocked": "ابتدا وضعیت دستور تکمیلی قبلی را در تاریخچه بررسی کنید.",
+  "steering-input": "دستور تکمیلی باید متنی و بدون پیوست باشد.",
+  "steering-unknown": "نتیجهٔ ارسال دستور تکمیلی نامشخص است؛ تاریخچه را بررسی کنید.",
 };
 
 function problemText(error: unknown) {
@@ -89,6 +93,11 @@ export function StudioChat({projectId, profileId, selectedThread, disabled, onBu
   const scrollContent = useRef<HTMLDivElement>(null);
   const followLatest = useRef(true);
   const [following, setFollowing] = useState(true);
+  const [steeringCheck, setSteeringCheck] = useState<{thread:string; items:StudioSteeringIntent[]; error?:string} | null>(null);
+  const [steeringRefresh, setSteeringRefresh] = useState(0);
+  const [steeringNotice, setSteeringNotice] = useState("");
+  const [steeringSending, setSteeringSending] = useState(false);
+  const [steeringUnsupportedRun, setSteeringUnsupportedRun] = useState<string | null>(null);
 
   function jumpToLatest() {
     followLatest.current = true;
@@ -134,6 +143,22 @@ export function StudioChat({projectId, profileId, selectedThread, disabled, onBu
   const running = snapshot?.state === "starting" || snapshot?.state === "running" || snapshot?.state === "stopping";
   const threadId = acceptedThread ?? selectedThread ?? null;
   const finishedTurn = !running ? snapshot?.id : undefined;
+  const recovery = steeringCheck?.thread === threadId ? steeringCheck : null;
+  const steeringBlocked = Boolean(threadId && (!recovery || recovery.error || recovery.items.length));
+  const canSteer = Boolean(!disabled && !busy && !initializing && !steeringSending && !steeringBlocked
+    && threadId && snapshot?.state === "running" && snapshot.turnId && !snapshot.reviewChanges
+    && !snapshot.approval && !snapshot.usage?.budgetReached && (snapshot.steeredMessages?.length ?? 0) < 16
+    && steeringUnsupportedRun !== snapshot.id);
+
+  useEffect(() => {
+    if (!threadId) return;
+    let active = true;
+    setSteeringCheck(null);
+    void invoke<StudioSteeringIntent[]>("list_studio_steering", {projectId, profileId, threadId})
+      .then(items => { if (active) setSteeringCheck({thread:threadId,items}); })
+      .catch(problem => { if (active) setSteeringCheck({thread:threadId,items:[],error:problemText(problem)}); });
+    return () => { active = false; };
+  }, [projectId, profileId, threadId, finishedTurn, steeringRefresh]);
 
   useEffect(() => {
     onBusyChange(Boolean(initializing || running || busy || historyBusy || composerBusy), Boolean(running), snapshot?.id ?? null, snapshot?.threadId ?? threadId);
@@ -185,6 +210,10 @@ export function StudioChat({projectId, profileId, selectedThread, disabled, onBu
   }, [initializing, running, projectId, profileId, selectedThread]);
 
   async function send(prompt: string, options: StudioSubmissionOptions) {
+    if (steeringBlocked) {
+      setError(problems["steering-blocked"]);
+      return false;
+    }
     if (disabled || busy || historyBusy || running) {
       setError(problems.busy);
       return false;
@@ -201,8 +230,55 @@ export function StudioChat({projectId, profileId, selectedThread, disabled, onBu
       return true;
     } catch (problem) {
       setError(problemText(problem));
+      if (String(problem) === "steering-blocked") {
+        setSteeringCheck(null);
+        setSteeringRefresh(value => value + 1);
+      }
       return false;
     } finally {
+      setBusy(false);
+    }
+  }
+
+  async function steer(revision: number) {
+    if (!canSteer || !snapshot?.turnId || !threadId) return;
+    setSteeringSending(true);
+    setSteeringNotice("در حال ارسال دستور تکمیلی…");
+    try {
+      const result = await invoke<StudioSteerReply>("steer_studio_chat", {
+        projectId, profileId, id:snapshot.id, threadId, turnId:snapshot.turnId, revision,
+      });
+      const notices: Record<StudioSteerReply["status"], string> = {
+        accepted: "دستور تکمیلی توسط Codex پذیرفته شد.",
+        rejected: "Codex دستور تکمیلی را رد کرد؛ پیش‌نویس باقی مانده است.",
+        unsupported: "این نسخهٔ Codex ارسال تکمیلی را پشتیبانی نمی‌کند؛ پیش‌نویس باقی مانده است.",
+        "not-sent": "دستور تکمیلی ارسال نشد؛ پیش‌نویس باقی مانده است.",
+        unknown: problems["steering-unknown"],
+      };
+      if (result.status === "unsupported") setSteeringUnsupportedRun(snapshot.id);
+      setSteeringNotice(notices[result.status]);
+    } catch (problem) {
+      const code = String(problem);
+      setSteeringNotice(Object.hasOwn(problems, code) || studioDraftError(problem)
+        ? problemText(problem) : problems["steering-unknown"]);
+    } finally {
+      setSteeringCheck(null);
+      setSteeringRefresh(value => value + 1);
+      setSteeringSending(false);
+    }
+  }
+
+  async function reviewSteering(intentId: string) {
+    if (!threadId || running || busy || historyBusy || steeringSending) return;
+    setBusy(true);
+    setError("");
+    try {
+      await invoke("mark_studio_steering_reviewed", {projectId, profileId, threadId, intentId});
+    } catch (problem) {
+      setError(problemText(problem));
+    } finally {
+      setSteeringCheck(null);
+      setSteeringRefresh(value => value + 1);
       setBusy(false);
     }
   }
@@ -291,6 +367,9 @@ export function StudioChat({projectId, profileId, selectedThread, disabled, onBu
           {snapshot.skillNames.map(name => <li key={name}><bdi dir="ltr">${name}</bdi></li>)}
         </ul>}
       </article>
+      {snapshot.steeredMessages?.map(message => <article key={message.id} data-message-role="user" className="studio-steered-message" aria-label={t("دستور تکمیلی پذیرفته‌شده")}>
+        <strong>{t("دستور تکمیلی پذیرفته‌شده")}</strong><pre dir="auto">{message.text}</pre>
+      </article>)}
       <StudioTokenUsage usage={snapshot.usage} budget={snapshot.tokenBudget}
         storageProblem={snapshot.usageStorageProblem} t={t}/>
       {snapshot.mcpStartup.length > 0 && <details className="studio-mcp-startup">
@@ -344,6 +423,22 @@ export function StudioChat({projectId, profileId, selectedThread, disabled, onBu
       {snapshot?.commandLogProblem && <p className="usage-error">{t("ذخیرهٔ لاگ فرمان‌های این پیام انجام نشد.")}</p>}
       {(error || snapshot?.problem) && <p className="usage-error">{t(error || problemText(snapshot?.problem))}</p>}
     </div>
+    {steeringNotice && <p className="studio-steering-notice hint" role="status">{t(steeringNotice)}</p>}
+    {threadId && recovery && (recovery.error || recovery.items.length > 0) && <section className="studio-recovery-alert studio-steering-recovery" aria-label={t("بررسی دستور تکمیلی")}>
+      <div className="studio-recovery-heading">
+        <h4>{t("بررسی دستور تکمیلی")}</h4>
+        <button type="button" disabled={busy || steeringSending} onClick={() => setSteeringRefresh(value => value + 1)}>{t("به‌روزرسانی")}</button>
+      </div>
+      {recovery.error && <p className="usage-error" role="status">{t(recovery.error)}</p>}
+      {recovery.items.length > 0 && <>
+        <p>{t("نتیجهٔ ارسال قبلی قطعی نیست. پس از پایان اجرا تاریخچه را بررسی کنید؛ رفع هشدار پیام را دوباره ارسال نمی‌کند.")}</p>
+        <ul className="studio-recovery-list">{recovery.items.map(item => <li key={item.id}>
+          <bdi>{item.turnId}</bdi>
+          <button type="button" disabled={running || busy || historyBusy || Boolean(historyError) || !history || steeringSending}
+            onClick={() => void reviewSteering(item.id)}>{t("تاریخچه را بررسی کردم؛ رفع هشدار")}</button>
+        </li>)}</ul>
+      </>}
+    </section>}
     {running && approval && <section className="studio-approval" aria-labelledby="studio-approval-title">
       <h4 id="studio-approval-title">{t("تأیید تغییر فایل‌ها")}</h4>
       <p className="hint">{t("اگر تا ۹۰ ثانیه تصمیم نگیرید، درخواست رد می‌شود.")}</p>
@@ -362,7 +457,8 @@ export function StudioChat({projectId, profileId, selectedThread, disabled, onBu
     <StudioDraftComposer key={JSON.stringify([threadId, acknowledgedTurn])}
       projectId={projectId} profileId={profileId} threadId={threadId}
       disabled={disabled || busy || historyBusy || initializing || Boolean(running && !snapshot?.turnId)}
-      sendDisabled={Boolean(running)}
+      sendDisabled={Boolean(running)} sendBlocked={steeringBlocked || steeringSending}
+      onSteer={canSteer ? steer : undefined}
       fullAccess={fullAccess} onFullAccessChange={setFullAccess}
       stopControl={running ? <button className="studio-stop-action" ref={stopButton} type="button" disabled={busy || snapshot.state === "stopping"} onClick={() => void stop()}>
         <StudioIcon name="stop"/>{t("توقف پاسخ")}

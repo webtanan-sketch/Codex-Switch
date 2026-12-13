@@ -583,3 +583,11 @@ footer > span:last-child { margin-inline-start: auto; }
 .studio-commands details > summary { font-size: 12px; }
 .studio-command-title { overflow-wrap: anywhere; font-family: Consolas, ui-monospace, monospace; }
 .studio-command-state { margin-inline-start: 8px; color: var(--muted); font-size: 11px; white-space: normal; }
+
+/* Native steering feedback shares the compact workspace layout. */
+.studio-steered-message { border-inline-start: 3px solid var(--accent) !important; }
+.studio-steering-notice { margin: 0; padding: 5px 9px; border-inline-start: 2px solid var(--accent); overflow-wrap: anywhere; }
+.studio-steering-recovery { margin-block: 4px; max-block-size: 15rem; overflow: auto; font-size: 12px; }
+.studio-steering-recovery h4 { font-size: 13px; }
+.studio-steering-recovery li bdi { min-inline-size: 0; overflow-wrap: anywhere; }
+.studio-steer-hint { line-height: 1.65; }

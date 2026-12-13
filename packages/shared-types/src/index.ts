@@ -175,6 +175,12 @@ export interface StudioTokenLedger {
     budgetTokens: number | null; recordedAt: number}[];
 }
 
+export type StudioSteerStatus = "accepted" | "rejected" | "unsupported" | "not-sent" | "unknown";
+export interface StudioSteerReply {status: StudioSteerStatus; draftCleared: boolean}
+export interface StudioSteeringIntent {
+  id: string; threadId: string; turnId: string; draftRevision: number;
+  status: "pending" | "unknown"; createdAt: number;
+}
 export interface StudioChatSnapshot {
   id: string;
   threadId: string | null;
@@ -189,6 +195,7 @@ export interface StudioChatSnapshot {
   tokenBudget: number | null;
   usageStorageProblem: boolean;
   messages: {id: string; text: string}[];
+  steeredMessages?: {id: string; text: string}[];
   commands: StudioCommandActivity[];
   commandsLimited: boolean;
   commandLogProblem: boolean;

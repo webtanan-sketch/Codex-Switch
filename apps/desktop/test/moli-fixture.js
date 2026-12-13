@@ -32,6 +32,9 @@
     return drafts.get(key);
   };
   let studioChat;
+  const steeringRecovery = new Map();
+  let nextSteeringStatus = "accepted";
+  window.setNextSteeringStatus = status => { nextSteeringStatus = status; };
   let nextStudioDispatchFailure = false;
   window.failNextStudioDispatch = () => { nextStudioDispatchFailure = true; };
   const tokenCounts = totalTokens => ({inputTokens:totalTokens-5,cachedInputTokens:2,cacheWriteInputTokens:null,
@@ -244,7 +247,7 @@
         if (chosen.some(skill=>!skill)) throw 'skill-unavailable';
         if (!shareExternalSkills && chosen.some(skill=>skill.external)) throw 'skill-consent';
         const snapshot = {id:String((studioChat ? Number(studioChat.snapshot.id) : 0) + 1),revision:1,prompt,threadId,turnId:null,
-          model:null,messages:[],attachmentNames:selected.map(file=>file.name),truncated:false,state:'starting',problem:null,
+          model:null,messages:[],steeredMessages:[],attachmentNames:selected.map(file=>file.name),truncated:false,state:'starting',problem:null,
           approval:null,reviewChanges,fullAccess,commands:[],commandsLimited:false,commandLogProblem:false,skillNames:chosen.map(skill=>skill.name),mcpStartup:[],
           usage:null,tokenBudget,usageStorageProblem:false};
         studioChat = {projectId,profileId,snapshot,draft,attachmentIds,retainCommandLogs};
@@ -269,6 +272,37 @@
         }
         if (command === 'remove_studio_attachment') draft.attachments = draft.attachments.filter(file=>file.id!==args.attachmentId);
         return structuredClone(draft);
+      }
+      if (command === 'list_studio_steering') {
+        return structuredClone(steeringRecovery.get(JSON.stringify([args.projectId,args.profileId,args.threadId])) ?? []);
+      }
+      if (command === 'steer_studio_chat') {
+        const snapshot = studioChat?.snapshot;
+        if (studioChat?.projectId !== args.projectId || studioChat?.profileId !== args.profileId || snapshot.id !== args.id
+          || snapshot.threadId !== args.threadId || snapshot.turnId !== args.turnId || snapshot.state !== 'running'
+          || snapshot.reviewChanges || snapshot.approval) throw 'steering-unavailable';
+        const draft = getDraft(args);
+        if (draft.revision !== args.revision) throw 'draft-conflict';
+        if (!draft.prompt.trim() || draft.attachments.length) throw 'steering-input';
+        const key = JSON.stringify([args.projectId,args.profileId,args.threadId]);
+        if (steeringRecovery.get(key)?.length) throw 'steering-blocked';
+        const status = nextSteeringStatus;
+        nextSteeringStatus = "accepted";
+        if (status === "accepted") {
+          snapshot.steeredMessages.push({id:String(snapshot.steeredMessages.length+1),text:draft.prompt});
+          draft.prompt = ""; draft.revision++; snapshot.revision++;
+        } else if (status === "unknown") {
+          steeringRecovery.set(key,[{id:"fixture-steer",threadId:args.threadId,turnId:args.turnId,draftRevision:args.revision,status:"unknown",createdAt:1700000000}]);
+        }
+        return {status,draftCleared:status === "accepted"};
+      }
+      if (command === 'mark_studio_steering_reviewed') {
+        if (['starting','running','stopping'].includes(studioChat?.snapshot.state)) throw 'turn-busy';
+        const key = JSON.stringify([args.projectId,args.profileId,args.threadId]);
+        const items = steeringRecovery.get(key) ?? [];
+        if (!items.some(item=>item.id===args.intentId)) throw 'turn-intent';
+        steeringRecovery.set(key,items.filter(item=>item.id!==args.intentId));
+        return null;
       }
       if (command === 'read_studio_chat') {
         if (studioChat?.projectId !== args.projectId || studioChat?.profileId !== args.profileId) return null;

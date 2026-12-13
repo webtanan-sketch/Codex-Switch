@@ -1,5 +1,11 @@
 # Validation record
 
+## V2 course correction — interactive composer and steering recovery (2026-12-13)
+
+The active acknowledged non-review turn now exposes a contextual text-only follow-up send action. The existing native turn policy and budget are unchanged; attachments and selected skills prevent live send and stay in the draft. The composer reloads the encrypted authoritative revision after steering, including rejected or uncertain delivery, rather than clearing local state speculatively. Native-acknowledged follow-ups appear in the live transcript. A thread-specific recovery query blocks new sends while unresolved; explicit review becomes available only after the parent run ends and saved history is loaded. It dismisses the journal warning without retrying or clearing the draft. Stop remains separately accessible. The current native process still runs per turn; automatic queueing, persistent multi-turn processes and parallel execution remain open.
+
+Updated the synthetic Moli fixture with accepted/unknown steering and explicit reconciliation assertions; fixtures are not real inference. Full Rust/TypeScript builds and native Windows tests have not been executed in this editing environment. No claim of release readiness.
+
 ## V2 course correction — desktop steering IPC and recovery guard (2026-12-13)
 
 Added desktop IPC for a persisted text-only draft revision, using the active project/profile/run/thread/turn and existing identity verification. One bounded request channel and one in-flight caller per run; native acknowledgement is awaited without holding the registry or snapshot lock. Unsent requests expire before dispatch, and an uncertain result is journaled without retry. Only accepted native replies clear the matching original draft and appear in the run's bounded live message list (16). New normal submissions in the affected thread are blocked while an unresolved steering record exists. Scoped list/review commands allow explicit recovery after the run is closed. Review-mode turns, attachments, unsupported and stopped states are not silently converted to another submission. No changes to quota or account ownership.
