@@ -2,7 +2,7 @@ import {useEffect,useRef,useState} from "react";
 import {invoke} from "@tauri-apps/api/core";
 import {buildTaskBrief} from "./studio-role-contract";
 import {StudioWorkflowHandoffs} from "./StudioWorkflowHandoffs";
-import {summarizeHandoffs,type HandoffStatus,type WorkflowHandoff} from "./studio-handoff";
+import {summarizeHandoffs,planNextTasks,prepareScheduledBrief,type HandoffStatus,type WorkflowHandoff} from "./studio-handoff";
 import {analyzeWorkflow,createTask,removeTask,setDependency,starterWorkflow,
   ROLES,POLICIES,ROLE_POLICY,MAX_TASKS,MAX_TITLE,MAX_OBJECTIVE,
   type AgentRole,type AgentPolicy,type WorkflowTask,type GraphProblem} from "./studio-workflow";
@@ -50,11 +50,13 @@ export function StudioWorkflowStudio({projectId,projectName,onDismiss,t}:{
   const [reportReload,setReportReload]=useState(0);
   const [snapshot,setSnapshot]=useState<{key:string;rows:WorkflowHandoff[]}|null>(null);
   const [reportError,setReportError]=useState<string|null>(null);
+  const [schedulerPaused,setSchedulerPaused]=useState(false);
+  const [prepared,setPrepared]=useState<{key:string;taskId:string;text:string}|null>(null);
   const reportKey=!dirty&&!conflict&&revision!==null&&revision>0?JSON.stringify([projectId,revision]):null;
   const reports=reportKey!==null&&snapshot?.key===reportKey?snapshot.rows:null;
   const locked=revision===null||saving||handoffBusy;
   function refreshReports() {
-    setSnapshot(null);setReportError(null);setReportReload(n=>n+1);
+    setPrepared(null);setSnapshot(null);setReportError(null);setReportReload(n=>n+1);
   }
   function changeHandoffBusy(value:boolean) {
     handoffPending.current=value;setHandoffBusy(value);
@@ -63,9 +65,13 @@ export function StudioWorkflowStudio({projectId,projectName,onDismiss,t}:{
     let active=true;
     setSnapshot(null);setReportError(null);
     if(reportKey!==null&&revision!==null) {
-      void invoke<WorkflowHandoff[]>("list_studio_workflow_handoffs",{projectId,revision})
+      void invoke<WorkflowHandoff[]>("current_studio_workflow_handoffs",{projectId,revision})
         .then(rows=>{if(active)setSnapshot({key:reportKey,rows});})
-        .catch(()=>{if(active)setReportError(reportKey);});
+        .catch(error=>{if(active){
+          if(String(error)==="draft-conflict"){
+            setPrepared(null);setConflict(true);setStorageError("نسخهٔ جدیدتری ذخیره شده است؛ تغییرات محلی هنوز حفظ شده‌اند.");
+          }else setReportError(reportKey);
+        }});
     }
     return ()=>{active=false;};
   },[projectId,revision,reportKey,reportReload]);
@@ -107,6 +113,20 @@ export function StudioWorkflowStudio({projectId,projectName,onDismiss,t}:{
   const reportsInvalid=reports!==null&&progress===null;
   const reportsFailed=reportKey!==null&&reportError===reportKey;
   const selected=tasks.find(task=>task.id===selectedId)??tasks[0];
+  const schedule=progress&&reports?planNextTasks(tasks,reports):null;
+  const currentPrepared=prepared&&prepared.key===reportKey&&selected?.id===prepared.taskId
+    && !schedulerPaused&&schedule?.candidates.some(candidate=>candidate.id===prepared.taskId)?prepared:null;
+  function selectTask(id:string) {
+    if(handoffPending.current)return;
+    setPrepared(null);setSelectedId(id);setProblem(null);
+  }
+  function prepareTask(id:string) {
+    if(!reportKey||revision===null||!reports||!schedule||schedulerPaused||locked||handoffPending.current)return;
+    const brief=buildTaskBrief(tasks,id);
+    const packet=brief?prepareScheduledBrief(projectId,revision,tasks,reports,id,brief):null;
+    selectTask(id);
+    setPrepared({key:reportKey,taskId:id,text:packet??""});
+  }
   const brief=analysis.ok && selected ? buildTaskBrief(tasks,selected.id) : null;
   const title=(task:WorkflowTask)=>task.title.trim()||t(labels[task.role]);
   useEffect(()=>{
@@ -118,7 +138,7 @@ export function StudioWorkflowStudio({projectId,projectName,onDismiss,t}:{
     const result=analyzeWorkflow(next);
     if (!result.ok) {setProblem(result.problem);return false;}
     if(locked||handoffPending.current)return false;
-    setProblem(null);setTasks(next);setDirty(true);return true;
+    setPrepared(null);setProblem(null);setTasks(next);setDirty(true);return true;
   }
   function edit(patch:Partial<Pick<WorkflowTask,"title"|"objective"|"role"|"policy">>) {
     if (!selected) return;
@@ -184,8 +204,36 @@ export function StudioWorkflowStudio({projectId,projectName,onDismiss,t}:{
           </div>
           <div className="studio-workflow-next">{t("وظایف آمادهٔ بررسی دستی")}: {progress.counts.ready===0?t("موردی وجود ندارد"):
             tasks.filter(task=>progress.status.get(task.id)==="ready").map(task=><button type="button" key={task.id}
-              onClick={()=>{if(!handoffPending.current){setSelectedId(task.id);setProblem(null);}}}><bdi>{title(task)}</bdi></button>)}</div>
+              onClick={()=>selectTask(task.id)}><bdi>{title(task)}</bdi></button>)}</div>
         </>}
+    </section>
+    <section className="studio-workflow-scheduler" aria-label={t("زمان‌بند وظایف")}>
+      <div className="studio-workflow-progress-heading"><h3>{t("زمان‌بند وظایف")}</h3>
+        <button type="button" aria-pressed={schedulerPaused} onClick={()=>{setPrepared(null);setSchedulerPaused(value=>!value);}}>
+          {t(schedulerPaused?"ادامهٔ آماده‌سازی":"توقف آماده‌سازی")}</button>
+      </div>
+      <p className="hint">{t("ترتیب پیشنهادی بر اساس وابستگی‌هاست؛ اجرای واقعی نیازمند بررسی و ارسال دستی است.")}</p>
+      {schedulerPaused?<p role="status">{t("آماده‌سازی موقتاً متوقف است.")}</p>
+        :!schedule?<p className="hint">{t("برای زمان‌بندی، طرح و گزارش‌های نسخهٔ جاری باید معتبر باشند.")}</p>
+        :schedule.state==="ready"?<>
+          <div className="studio-scheduler-candidates">{schedule.candidates.map((candidate,index)=>{
+            const task=tasks.find(row=>row.id===candidate.id)!;
+            return <div key={candidate.id} data-schedule-id={candidate.id}>
+              <small>{index+1} · {t("مرحله")} {candidate.stage}</small><strong><bdi>{title(task)}</bdi></strong>
+              <button type="button" onClick={()=>prepareTask(candidate.id)}>{t("آماده‌سازی دستور وظیفه")}</button>
+            </div>;
+          })}</div>
+          {schedule.incomplete.length>0&&<p className="hint">{t("وظایف ناقص")}: <bdi>{schedule.incomplete.join(", ")}</bdi></p>}
+        </>:<p role="status">{t(schedule.state==="empty"?"یک وظیفه یا الگوی تیم اضافه کنید.":
+          schedule.state==="reported"?"تمام گزارش‌ها دریافت شده‌اند؛ نتیجهٔ اجرا هنوز تأیید نشده است.":
+          "هیچ وظیفهٔ آماده‌ای وجود ندارد؛ مشخصات و پیش‌نیازها را بررسی کنید.")}</p>}
+      {currentPrepared&&<div className="studio-scheduler-packet">
+        <strong>{t("دستور آمادهٔ بررسی")} · <bdi>{currentPrepared.taskId}</bdi></strong>
+        {currentPrepared.text?<><p className="hint">{t("این متن را پس از بررسی در گفت‌وگوی همان پروژه کپی کنید؛ ارسال خودکار انجام نمی‌شود.")}</p>
+          <textarea readOnly dir="ltr" rows={10} value={currentPrepared.text} aria-label={t("دستور آمادهٔ بررسی")}
+            onFocus={event=>event.currentTarget.select()}/></>
+          :<p className="usage-error" role="alert">{t("بستهٔ وظیفه نامعتبر یا بزرگ‌تر از ظرفیت پیام است؛ گزارش‌ها را بررسی کنید.")}</p>}
+      </div>}
     </section>
     <div className="studio-workflow-tools">
       <label>{t("نقش وظیفهٔ جدید")}
@@ -207,7 +255,7 @@ export function StudioWorkflowStudio({projectId,projectName,onDismiss,t}:{
           <div className="studio-workflow-stage-nodes">{stage.map(id=>{
             const task=tasks.find(row=>row.id===id)!;
             return <button type="button" className="studio-workflow-node" key={id} data-task-id={id}
-              aria-pressed={selected?.id===id} onClick={()=>{if(!handoffPending.current){setSelectedId(id);setProblem(null);}}}>
+              aria-pressed={selected?.id===id} onClick={()=>selectTask(id)}>
               <small>{t(labels[task.role])} · <bdi>{task.policy}</bdi></small>
               <strong><bdi>{title(task)}</bdi></strong>
               {progress&&<small className="studio-workflow-node-status" data-status={progress.status.get(id)}>{t(handoffLabels[progress.status.get(id)!])}</small>}

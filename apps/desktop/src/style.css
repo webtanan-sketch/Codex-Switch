@@ -715,3 +715,10 @@ footer > span:last-child { margin-inline-start: auto; }
 .studio-workflow-node-status { border-inline-start:2px solid currentColor;padding-inline-start:5px; }
 .studio-workflow-node-status[data-status="waiting"] { opacity:.85; }
 .studio-workflow-next button { max-width:100%;overflow-wrap:anywhere; }
+
+.studio-workflow-scheduler { display:grid;gap:8px;padding:12px;border:1px solid var(--line);border-radius:11px;margin-block:12px;min-inline-size:0; }
+.studio-scheduler-candidates { display:grid;grid-template-columns:repeat(auto-fit,minmax(min(175px,100%),1fr));gap:7px; }
+.studio-scheduler-candidates>div { display:grid;gap:6px;border:1px solid var(--line);border-radius:9px;padding:9px;min-inline-size:0;overflow-wrap:anywhere; }
+.studio-scheduler-candidates small { color:var(--muted);font-size:11px; }
+.studio-scheduler-packet { display:grid;gap:6px;min-inline-size:0; }
+.studio-scheduler-packet textarea { box-sizing:border-box;width:100%;font-family:monospace;font-size:11px;resize:vertical; }

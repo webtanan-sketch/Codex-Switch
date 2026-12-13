@@ -2,7 +2,7 @@
 //! Reports are unverified evidence, never completion, access or dispatch grants.
 use super::{project_folder, project_id, Catalog, WorkspaceError};
 use profile_vault::{Dpapi, Protector};
-use rusqlite::{params, TransactionBehavior};
+use rusqlite::{params, Connection, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use zeroize::Zeroizing;
@@ -55,6 +55,40 @@ impl Catalog {
         let project = project_id(project)?;
         let connection = self.connect()?;
         project_folder(&connection,&project)?;
+        Self::read_handoffs_on(&connection,&project,revision,protector)
+    }
+
+    /// Check plan and reports in one consistent SQLite read snapshot.
+    pub fn current_workflow_handoffs(&self, project: &str, revision: u32) -> Result<Vec<WorkflowHandoff>, WorkspaceError> {
+        self.current_workflow_handoffs_with(project,revision,&Dpapi)
+    }
+
+    fn current_workflow_handoffs_with(&self, project: &str, revision: u32, protector: &impl Protector)
+        -> Result<Vec<WorkflowHandoff>, WorkspaceError>
+    {
+        if revision==0 { return Err(WorkspaceError::DraftConflict); }
+        let project=project_id(project)?;
+        let mut connection=self.connect()?;
+        let tx=connection.transaction_with_behavior(TransactionBehavior::Deferred)?;
+        project_folder(&tx,&project)?;
+        let plan=Self::read_workflow_on(&tx,&project,protector)?;
+        if plan.revision!=revision { return Err(WorkspaceError::DraftConflict); }
+        let reports=Self::read_handoffs_on(&tx,&project,revision,protector)?;
+        let seen:HashSet<&str>=reports.iter().map(|row|row.task_id.as_str()).collect();
+        for row in &reports {
+            let task=plan.tasks.iter().find(|task|task.id==row.task_id).ok_or(WorkspaceError::Storage)?;
+            if task.title.trim().is_empty() || task.objective.trim().is_empty()
+                || !task.depends_on.iter().all(|dep|seen.contains(dep.as_str())) {
+                return Err(WorkspaceError::Storage);
+            }
+        }
+        tx.commit()?;
+        Ok(reports)
+    }
+
+    fn read_handoffs_on(connection:&Connection, project:&str, revision:u32, protector:&impl Protector)
+        -> Result<Vec<WorkflowHandoff>, WorkspaceError>
+    {
         let mut query = connection.prepare(
             "SELECT task_id,payload FROM studio_workflow_handoffs
              WHERE project_id=?1 AND plan_revision=?2 ORDER BY task_id LIMIT 13")?;
@@ -172,7 +206,10 @@ mod tests {
         catalog.record_workflow_handoff_with(&id,1,"task-2",report(),&p).unwrap();
         let reopened=Catalog::new(tmp.path());
         assert_eq!(reopened.workflow_handoffs_with(&id,1,&p).unwrap().len(),2);
+        assert_eq!(reopened.current_workflow_handoffs_with(&id,1,&p).unwrap().len(),2);
         reopened.save_workflow_with(&id,1,plan(),&p).unwrap();
+        assert_eq!(reopened.current_workflow_handoffs_with(&id,1,&p),Err(WorkspaceError::DraftConflict));
+        assert!(reopened.current_workflow_handoffs_with(&id,2,&p).unwrap().is_empty());
         assert!(reopened.workflow_handoffs_with(&id,2,&p).unwrap().is_empty());
         assert_eq!(reopened.record_workflow_handoff_with(&id,1,"task-1",report(),&p),Err(WorkspaceError::DraftConflict));
         assert_eq!(reopened.workflow_handoffs_with(&id,1,&p).unwrap().len(),2);

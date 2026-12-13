@@ -89,3 +89,7 @@ A manually reported handoff is keyed by project, plan revision and task ID. Nati
 ### Handoff coverage dashboard
 
 A revision-keyed local snapshot feeds the graph, selected task report editor and aggregate coverage. Reports are manual unverified evidence. A task with complete metadata and all direct reports present is ready for manual review only, never automatically runnable. Dirty/replaced plans do not display a prior revision's coverage. Selection no longer initiates redundant report reads; recording locks dialog navigation and refreshes the snapshot. No scheduler or runtime completion claims.
+
+### Workflow scheduler — manual preparation increment
+
+The native current-revision read transaction checks the saved plan and encrypted reports consistently. A stale revision must be reloaded. Local candidate ordering is dependency layer then plan order, based on report availability, not verified execution success. The user can pause preparation and explicitly create a bounded, copyable role brief with direct prerequisite data. Prepared text carries project/revision/task references and is invalidated on edit, refresh, pause or task selection. No automatic dispatch or retry; later runtime execution needs an atomic intent and independently authorized scope. A preview is not a reservation.

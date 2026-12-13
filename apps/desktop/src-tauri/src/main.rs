@@ -587,6 +587,8 @@ fn main() {
             #[cfg(feature = "studio-v2")]
             studio::list_studio_workflow_handoffs,
             #[cfg(feature = "studio-v2")]
+            studio::current_studio_workflow_handoffs,
+            #[cfg(feature = "studio-v2")]
             studio::record_studio_workflow_handoff,
             #[cfg(feature = "studio-v2")]
             studio::list_studio_project_changes,

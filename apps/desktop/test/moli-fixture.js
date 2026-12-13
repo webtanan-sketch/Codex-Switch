@@ -137,8 +137,9 @@
         if (!run || !['starting','running','stopping'].includes(run.state)) return [];
         return [{projectId:studioChat.projectId,profileId:studioChat.profileId,id:run.id,state:run.state,awaitingApproval:Boolean(run.approval)}];
       }
-      if (command === 'list_studio_workflow_handoffs') {
+      if (command === 'list_studio_workflow_handoffs' || command === 'current_studio_workflow_handoffs') {
         if (![firstProject.id,secondProject.id].includes(args.projectId)) throw 'unknown';
+        if(command==='current_studio_workflow_handoffs'&&workflowPlans.get(args.projectId)?.revision!==args.revision)throw 'draft-conflict';
         return structuredClone(workflowHandoffs.get(args.projectId+"/"+args.revision)??[]);
       }
       if (command === 'record_studio_workflow_handoff') {
