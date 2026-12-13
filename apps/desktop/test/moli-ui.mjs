@@ -367,6 +367,12 @@ try {
   console.log('PASS: picker, clipboard, file drop, preview, removal, draft restoration and explicit attachment consent');
   await evaluate("window.streamStudioChat('پاسخ Codex <b>safe</b>')");
   await waitFor("document.querySelector('.studio-chat .studio-chat-transcript')?.textContent.includes('پاسخ Codex <b>safe</b>')");
+  await evaluate("window.streamStudioChat('## Result\\n~~~python\\nprint(1)\\n~~~\\n<img src=x>')");
+  await waitFor("document.querySelector('.studio-chat .studio-code-block code')?.textContent==='print(1)'");
+  assert.equal(await evaluate("document.querySelector('.studio-message-heading')?.textContent"),'Result');
+  assert.equal(await evaluate("document.querySelector('.studio-message-body img')===null"),true);
+  await evaluate("window.streamStudioChat('پاسخ Codex <b>safe</b>')");
+  await waitFor("document.querySelector('.studio-chat .studio-chat-transcript')?.textContent.includes('پاسخ Codex <b>safe</b>')");
   await waitFor("document.querySelector('#studio-prompt')?.disabled===false");
   assert.equal(await evaluate("document.querySelector('.studio-composer button[type=submit]').disabled"),true);
   const nextDraft = 'Prepare follow-up while the response runs';

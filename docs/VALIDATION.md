@@ -1,5 +1,11 @@
 # Validation record
 
+## V2 course correction — structured chat message rendering (2026-12-13)
+
+Assistant messages (live and saved) now render heading lines and fenced code blocks as React text nodes, with direction-isolated monospaced code and explicit clipboard controls for complete code blocks. Raw HTML, images and links remain literal text and cannot load resources. User prompts remain literal. This is intentionally a small Markdown subset, not full CommonMark compliance; full formatting is still open. No dependency added: registry access was unavailable.
+
+Five standalone Node tests passed with Node 22.16.0 and strict TypeScript checking of the parser passed. Tested exact parser/test blobs: e5c528a0e1fcb39629f28ee0b456b45b0188c473 and 2ba01d67930d27144ac02af281f02154e1b083b9. Added a synthetic Moli scenario for code, headings and hostile image markup; it and the full desktop build remain unexecuted. Windows clipboard and rendering acceptance remain open.
+
 ## V2 course correction — active run reattachment (2026-12-13)
 
 When opening a ready project, inspect its own scoped in-memory run before mounting a new composer. Restore active starting/running/stopping runs and correlate the first chat poll by run ID; never restore a terminal run as an active one or issue a new turn. Catalog hydration is deferred until the restored run is no longer active, so it does not compete with the provider's existing writer. Failed lookup is shown with explicit retry. Existing recovery records still handle process restart and ambiguous outcomes.

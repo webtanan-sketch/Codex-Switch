@@ -5,6 +5,7 @@ import {StudioDraftComposer, studioDraftError} from "./StudioDraftComposer";
 import {StudioTokenHistory, StudioTokenUsage} from "./StudioTokenUsage";
 import {StudioTestResults} from "./StudioTestResults";
 import {StudioCommandLogs} from "./StudioCommandLogs";
+import {StudioMessageBody} from "./StudioMessageBody";
 
 const operations = {add: "افزودن", update: "ویرایش", delete: "حذف"};
 const commandStates: Record<StudioCommandActivity["state"], string> = {
@@ -197,7 +198,7 @@ export function StudioChat({projectId, profileId, selectedThread, disabled, onBu
     {(saved.length > 0 || (snapshot && !pageCursor)) && <div className="studio-chat-transcript">
       {saved.map(message => <article key={`${message.turnId}/${message.id}`} aria-label={t(message.role === "user" ? "پیام شما" : "پاسخ Codex")}>
         <strong>{message.role === "user" ? t("شما") : "Codex"}</strong>
-        <pre dir="auto">{message.text}</pre>
+        {message.role === "user" ? <pre dir="auto">{message.text}</pre> : <StudioMessageBody text={message.text} t={t}/> }
         {message.truncated && <p className="hint">{t("بخشی از پیام به دلیل طول زیاد نمایش داده نشده است.")}</p>}
       </article>)}
       {snapshot && !pageCursor && <>
@@ -242,7 +243,7 @@ export function StudioChat({projectId, profileId, selectedThread, disabled, onBu
       </section>}
       {snapshot.messages.length > 0 && <article aria-label={t("پاسخ Codex")}>
         <strong>Codex</strong>
-        {snapshot.messages.map(message => <pre key={message.id} dir="auto">{message.text}</pre>)}
+        {snapshot.messages.map(message => <StudioMessageBody key={message.id} text={message.text} t={t}/>)}
       </article>}
       {snapshot.truncated && <p className="hint">{t("بخشی از پاسخ به دلیل طول زیاد در این نما نمایش داده نشده است.")}</p>}
       </>}

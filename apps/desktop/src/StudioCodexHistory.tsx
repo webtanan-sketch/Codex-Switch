@@ -1,6 +1,7 @@
 import {useEffect, useRef, useState} from "react";
 import {invoke} from "@tauri-apps/api/core";
 import type {StudioProjectThreads, StudioThreadHistory} from "@codex-manager/shared-types";
+import {StudioMessageBody} from "./StudioMessageBody";
 
 type Translate = (message: string) => string;
 
@@ -121,7 +122,7 @@ export function StudioCodexHistory({projectId, profileId, activeThread, onOpenTh
       <h4>{t("گفت‌وگوی انتخاب‌شده (فقط‌خواندنی)")}</h4>
       {activeHistory.messages.map(item => <article key={`${item.turnId}/${item.id}`}>
         <strong>{t(item.role === "user" ? "شما" : "Codex")}</strong>
-        <pre dir="auto">{item.text}</pre>
+        {item.role === "user" ? <pre dir="auto">{item.text}</pre> : <StudioMessageBody text={item.text} t={t}/> }
         {item.truncated && <p className="hint">{t("بخشی از پیام به‌دلیل طول زیاد نمایش داده نشده است.")}</p>}
       </article>)}
       {activeHistory.nextCursor && <button type="button" disabled={historyBusy || disabled} onClick={() => void loadOlder()}>

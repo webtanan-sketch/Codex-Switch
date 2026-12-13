@@ -345,8 +345,20 @@ footer > span:last-child { margin-inline-start: auto; }
 .studio-skill-selection button { min-block-size: 24px; padding: 1px 5px; border: 0; }
 .studio-chat textarea { inline-size: 100%; resize: vertical; font: inherit; color: inherit; background: #111b1b; border: 1px solid var(--line); border-radius: 7px; padding: 8px 10px; }
 .studio-chat-transcript { display: grid; gap: 8px; max-height: min(48vh, 560px); overflow: auto; padding-inline-end: 3px; }
-.studio-chat-transcript article { border: 1px solid var(--line); border-radius: 7px; padding: 9px 12px; }
+.studio-chat-transcript article { min-inline-size: 0; padding: 14px 12px; border-block-end: 1px solid var(--line); }
+.studio-chat-transcript article > strong { display: block; font-size: 12px; color: var(--muted); margin-block-end: 6px; }
+.studio-chat-transcript article[aria-label="Your message"], .studio-chat-transcript article[aria-label="پیام شما"] {
+  margin-inline-start: clamp(0px, 6%, 52px); padding: 12px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--raised);
+}
 .studio-chat-transcript pre { font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; margin-block: 4px; }
+.studio-message-body { min-inline-size: 0; display: grid; gap: 8px; line-height: 1.8; }
+.studio-message-body .studio-message-prose { white-space: pre-wrap; overflow-wrap: anywhere; }
+.studio-message-body .studio-message-heading { font-size: 1.05rem; font-weight: 700; overflow-wrap: anywhere; }
+.studio-code-block { min-inline-size: 0; border: 1px solid var(--line); border-radius: 9px; background: #101718; }
+.studio-code-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 10px; border-block-end: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+.studio-code-toolbar button { min-height: 28px; padding: 2px 8px; }
+.studio-chat-transcript .studio-code-block pre { margin: 0; padding: 12px; white-space: pre; overflow-wrap: normal; overflow-x: auto; font: 13px/1.65 Consolas, ui-monospace, monospace; text-align: left; }
+.studio-code-block > .hint { padding: 6px 10px; }
 .studio-commands { display: grid; gap: 6px; min-inline-size: 0; }
 .studio-commands h4, .studio-commands p { margin-block: 4px; }
 .studio-commands details { border: 1px solid var(--line); border-radius: 7px; padding: 8px 10px; min-inline-size: 0; }
