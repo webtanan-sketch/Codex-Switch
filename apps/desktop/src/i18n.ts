@@ -541,6 +541,7 @@ export const english: Record<string,string> = {
   "گفت‌وگوها در همین پروژه و با حساب انتخاب‌شده باز می‌شوند.": "Conversations open in this project with the selected account.",
   "نشست‌های پروژه": "Project conversations",
   "در حال خواندن گفتگوهای پروژه…": "Loading project conversations…",
+  "در حال بازیابی وضعیت گفتگو…": "Restoring conversation state…",
   "بستن گفت‌وگو": "Close conversation",
   "سازگاری و ابزارها": "Compatibility and tools",
   "این پروژه برای گفت‌وگو آماده نیست": "This project is not ready for a conversation",

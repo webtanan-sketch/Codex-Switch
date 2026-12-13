@@ -1,6 +1,6 @@
 import {useCallback, useEffect, useRef, useState} from "react";
 import {invoke} from "@tauri-apps/api/core";
-import type {Profile, StudioProjectThreads, StudioRecoveryIntent, StudioScopeStatus} from "@codex-manager/shared-types";
+import type {Profile, StudioChatSnapshot, StudioProjectThreads, StudioRecoveryIntent, StudioScopeStatus} from "@codex-manager/shared-types";
 import {StudioChat} from "./StudioChat";
 import {StudioCompatibility} from "./StudioCompatibility";
 import {StudioCodexHistory} from "./StudioCodexHistory";
@@ -137,6 +137,9 @@ function StudioProjectSessions({projectId, profileId, profiles, selectedId, sele
   const [selectedViewKey, setSelectedViewKey] = useState("studio:new:0");
   const selectedView = views.find(item => item.key === selectedViewKey) ?? views[0];
   const [activeRun, setActiveRun] = useState<{viewKey:string; id:string | null; thread:string | null} | null>(null);
+  const [runLookup, setRunLookup] = useState<"pending" | "ready" | "failed">("pending");
+  const [runLookupError, setRunLookupError] = useState("");
+  const [runLookupRetry, setRunLookupRetry] = useState(0);
   const [localChatBusy, setLocalChatBusy] = useState(false);
   const chatBusy = localChatBusy || Boolean(activeRun);
   const [configurationBusy, setConfigurationBusy] = useState(false);
@@ -185,6 +188,36 @@ function StudioProjectSessions({projectId, profileId, profiles, selectedId, sele
     setViews(remaining);
     if (selectedViewKey === key) setSelectedViewKey(remaining[Math.min(index, remaining.length - 1)].key);
   }
+
+  // View lifetime is independent of the worker. Before creating a new
+  // composer on a reopened scope, attach only to its existing active run.
+  useEffect(() => {
+    if (status !== "ready") {
+      setRunLookup("pending");
+      return;
+    }
+    let disposed = false;
+    setRunLookup("pending");
+    setRunLookupError("");
+    void invoke<StudioChatSnapshot | null>("read_studio_chat", {
+      projectId, profileId, threadId:null, knownId:null, knownRevision:null,
+    }).then(value => {
+      if (disposed) return;
+      if (value && ["starting","running","stopping"].includes(value.state)) {
+        const key = value.threadId ? `studio:${value.threadId}` : `studio:restored:${value.id}`;
+        setViews(current => current.some(view => view.key === key)
+          ? current : [...current, {key,thread:value.threadId,native:false}]);
+        setSelectedViewKey(key);
+        setActiveRun({viewKey:key,id:value.id,thread:value.threadId});
+      }
+      setRunLookup("ready");
+    }).catch(problem => {
+      if (disposed) return;
+      setRunLookupError(scopeError(problem));
+      setRunLookup("failed");
+    });
+    return () => { disposed = true; };
+  }, [status, projectId, profileId, runLookupRetry]);
 
   useEffect(() => {
     if (!activeRun?.id) return;
@@ -259,6 +292,7 @@ function StudioProjectSessions({projectId, profileId, profiles, selectedId, sele
     setCatalogLoading(false);
     setCatalogError("");
     setCatalog(undefined);
+    setRunLookup("pending");
     setStatus(undefined);
     try {
       const args = {projectId, profileId};
@@ -292,16 +326,23 @@ function StudioProjectSessions({projectId, profileId, profiles, selectedId, sele
 
   // A ready authorized project loads its own existing conversations once.
   // Never start a turn, authorize an account, or select an identity here.
+  const catalogInitialized = useRef(false);
   useEffect(() => {
-    if (status === "ready") void loadThreads(null, "");
-    else {
+    if (status !== "ready") {
+      catalogInitialized.current = false;
       ++catalogRequest.current;
       setCatalogLoading(false);
       setCatalog(undefined);
       setCatalogError("");
+      return;
     }
-    return () => { ++catalogRequest.current; };
-  }, [status, loadThreads]);
+    // A native read process must not compete with an active scope runtime.
+    if (runLookup === "ready" && !activeRun && !catalogInitialized.current) {
+      catalogInitialized.current = true;
+      void loadThreads(null, "");
+    }
+  }, [status, runLookup, activeRun, loadThreads]);
+  useEffect(() => () => { ++catalogRequest.current; }, []);
 
   async function markRecoveryReviewed(intentId: string) {
     setReviewingRecovery(intentId);
@@ -340,7 +381,7 @@ function StudioProjectSessions({projectId, profileId, profiles, selectedId, sele
         onClick={() => void load("begin_studio_login")}>{t("ورود با Codex")}</button>}
       {status !== "ready" && status !== "unbound" && <button type="button" disabled={busy || configurationBusy}
         onClick={() => void load("studio_scope_status")}>{t("بررسی وضعیت ورود")}</button>}
-      {status === "ready" && <>
+      {status === "ready" && runLookup === "ready" && <>
         <div className="studio-sidebar-actions">
           <button className="primary" type="button" disabled={busy || localChatBusy || configurationBusy}
             onClick={() => showConversation(null)}>{t("گفت‌وگوی جدید")}</button>
@@ -411,6 +452,12 @@ function StudioProjectSessions({projectId, profileId, profiles, selectedId, sele
       {status !== "ready" ? <div className="studio-workspace-empty">
         <h2>{t("این پروژه برای گفت‌وگو آماده نیست")}</h2>
         <p>{statusText || t("در حال بررسی نشست‌ها…")}</p>
+      </div> : runLookup !== "ready" ? <div className="studio-workspace-empty">
+        <h2>{t("در حال بازیابی وضعیت گفتگو…")}</h2>
+        {runLookup === "failed" && <>
+          <p className="usage-error" role="status">{t(runLookupError)}</p>
+          <button type="button" onClick={() => setRunLookupRetry(value => value + 1)}>{t("به‌روزرسانی")}</button>
+        </>}
       </div> : <>
         <header className="studio-chat-header">
           <div><small>{selectedType}</small><h2><bdi>{selectedLabel}</bdi></h2></div>
@@ -455,7 +502,8 @@ function StudioProjectSessions({projectId, profileId, profiles, selectedId, sele
         {!selectedView.native && (
           <StudioChat key={selectedView.key} projectId={projectId} profileId={profileId}
             selectedThread={selectedView.thread} disabled={configurationBusy || catalogLoading || Boolean(activeRun && activeRun.viewKey !== selectedView.key)}
-            onBusyChange={onChatBusyChange} restoreActiveRun={activeRun?.viewKey === selectedView.key} t={t}
+            onBusyChange={onChatBusyChange} restoreActiveRun={activeRun?.viewKey === selectedView.key}
+            restoreRunId={activeRun?.viewKey === selectedView.key ? activeRun.id : null} t={t}
             onRenew={() => { if (!busy && !configurationBusy) void load("begin_studio_login", true); }}/>
         )}
       </>}

@@ -270,6 +270,7 @@
         if (studioChat?.projectId !== args.projectId || studioChat?.profileId !== args.profileId) return null;
         const snapshot = studioChat.snapshot;
         if (args.threadId && args.threadId !== snapshot.threadId) return null;
+        if (args.knownId && args.knownId !== snapshot.id) return null;
         return args.knownId === snapshot.id && args.knownRevision === snapshot.revision ? null : structuredClone(snapshot);
       }
       if (command === 'stop_studio_chat') {

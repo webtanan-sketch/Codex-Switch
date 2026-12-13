@@ -414,6 +414,12 @@ try {
   await waitFor("Array.from(document.querySelectorAll('.studio-chat button')).some(button=>button.textContent.includes('Stop response'))");
   await waitFor(`document.querySelector('#studio-prompt')?.value===${JSON.stringify(nextDraft)}`);
   console.log('PASS: switch to saved chat and return while a response keeps running; next draft retained');
+  await click('Close active project', "document.querySelector('.studio-project-actions')");
+  await evaluate("(()=>{const list=document.querySelector('.studio-project-recents');list.open=true;[...list.querySelectorAll('.studio-project-list button')].find(button=>button.textContent.includes('پروژهٔ فارسی')).click();})()");
+  await waitFor(`document.querySelector('.studio-chat .studio-chat-transcript')?.textContent.includes('پاسخ Codex <b>safe</b>') && document.querySelector('#studio-prompt')?.value===${JSON.stringify(nextDraft)}`);
+  assert.equal(await evaluate("window.testCalls.filter(call=>call.command==='start_studio_chat').length"),1);
+  await waitFor("window.testCalls.some(call=>call.command==='read_studio_chat' && call.args.knownId==='1')");
+  console.log('PASS: reopening project reattaches to active run without redispatch');
   await click('Stop response', "document.querySelector('.studio-chat')");
   await waitFor("document.querySelector('.studio-chat')?.textContent.includes('Stopping Codex')");
   await evaluate("window.streamStudioChat('پاسخ متوقف شد', 'interrupted')");

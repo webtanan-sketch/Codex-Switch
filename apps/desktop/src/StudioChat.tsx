@@ -58,9 +58,9 @@ function problemText(error: unknown) {
   return studioDraftError(error) ?? (Object.hasOwn(problems, code) ? problems[code] : problems.connection);
 }
 
-export function StudioChat({projectId, profileId, selectedThread, disabled, onBusyChange, onRenew, t, restoreActiveRun}: {
+export function StudioChat({projectId, profileId, selectedThread, disabled, onBusyChange, onRenew, t, restoreActiveRun, restoreRunId}: {
   projectId: string; profileId: string; selectedThread: string | null | undefined;
-  disabled: boolean; restoreActiveRun?: boolean;
+  disabled: boolean; restoreActiveRun?: boolean; restoreRunId?: string | null;
   onBusyChange: (busy: boolean, running: boolean, id: string | null, thread: string | null) => void;
   onRenew: () => void; t: (message: string) => string;
 }) {
@@ -76,14 +76,15 @@ export function StudioChat({projectId, profileId, selectedThread, disabled, onBu
   const [acceptedThread, setAcceptedThread] = useState<string>();
   const [acknowledgedTurn, setAcknowledgedTurn] = useState("");
   const cursor = useRef<StudioChatSnapshot | undefined>(undefined);
+  const initialRun = useRef(restoreRunId ?? null);
   const stopButton = useRef<HTMLButtonElement>(null);
   const running = snapshot?.state === "starting" || snapshot?.state === "running" || snapshot?.state === "stopping";
   const threadId = acceptedThread ?? selectedThread ?? null;
   const finishedTurn = !running ? snapshot?.id : undefined;
 
   useEffect(() => {
-    onBusyChange(Boolean(running || busy || historyBusy || composerBusy), Boolean(running), snapshot?.id ?? null, snapshot?.threadId ?? threadId);
-  }, [busy, composerBusy, historyBusy, onBusyChange, running, snapshot?.id, snapshot?.threadId, threadId]);
+    onBusyChange(Boolean(initializing || running || busy || historyBusy || composerBusy), Boolean(running), snapshot?.id ?? null, snapshot?.threadId ?? threadId);
+  }, [busy, composerBusy, historyBusy, initializing, onBusyChange, running, snapshot?.id, snapshot?.threadId, threadId]);
 
   useEffect(() => {
     if (initializing || !threadId || running) return;
@@ -114,7 +115,7 @@ export function StudioChat({projectId, profileId, selectedThread, disabled, onBu
     async function read() {
       try {
         const value = await invoke<StudioChatSnapshot | null>("read_studio_chat", {
-          projectId, profileId, threadId: selectedThread ?? null, knownId: cursor.current?.id ?? null,
+          projectId, profileId, threadId: selectedThread ?? null, knownId: cursor.current?.id ?? initialRun.current,
           knownRevision: cursor.current?.revision ?? null,
         });
         if (disposed) return;

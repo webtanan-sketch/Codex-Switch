@@ -1,5 +1,11 @@
 # Validation record
 
+## V2 course correction — active run reattachment (2026-12-13)
+
+When opening a ready project, inspect its own scoped in-memory run before mounting a new composer. Restore active starting/running/stopping runs and correlate the first chat poll by run ID; never restore a terminal run as an active one or issue a new turn. Catalog hydration is deferred until the restored run is no longer active, so it does not compete with the provider's existing writer. Failed lookup is shown with explicit retry. Existing recovery records still handle process restart and ambiguous outcomes.
+
+Updated the synthetic Moli scenario to close/reopen a project with an acknowledged running turn, assert preserved draft and no additional dispatch, and verify run-ID correlation. Tests have not been executed in this editing environment. This is in-process reattachment, not process restart recovery or parallel dispatch. The existing global dispatch guard remains intact.
+
 ## V2 course correction — scoped latest-run cache (2026-12-13)
 
 Replaced the global latest-snapshot slot with a bounded in-memory cache of the latest run per project and authorized profile (16 scopes). A later run in a different project no longer replaces the previous project's snapshot immediately. Existing thread ownership remains unchanged, reads validate the stored identity fingerprint and scope, and polling with a known run ID rejects different runs. Stop and approval address the corresponding project/profile and existing run ID. Disabling a profile requests stop for its cached active jobs.
