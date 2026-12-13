@@ -1,8 +1,9 @@
 import {useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type FormEvent, type ReactNode} from "react";
 import {invoke} from "@tauri-apps/api/core";
-import type {StudioDeferredDraft, StudioDraft, StudioDraftAttachment, StudioDraftTarget, StudioModelChoice, StudioSkill, StudioSubmissionOptions} from "@codex-manager/shared-types";
+import type {StudioDeferredDraft, StudioDraft, StudioDraftAttachment, StudioDraftTarget, StudioModelCatalog as NativeModelCatalog, StudioModelChoice, StudioSkill, StudioSubmissionOptions} from "@codex-manager/shared-types";
 import {StudioSkillPicker} from "./StudioSkillPicker";
 import {StudioModelCatalog} from "./StudioModelCatalog";
+import {classifyDraft, recommendRoute, type ModelPolicy} from "./studio-model-policy";
 import {StudioIcon} from "./StudioIcon";
 
 const MAX_FILE_BATCH = 4;
@@ -58,6 +59,9 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, s
   const [retainCommandLogs, setRetainCommandLogs] = useState(false);
   const [skills, setSkills] = useState<StudioSkill[]>([]);
   const [modelChoice, setModelChoice] = useState<StudioModelChoice | null>(null);
+  const [modelCatalog, setModelCatalog] = useState<NativeModelCatalog | null>(null);
+  const [modelLoading, setModelLoading] = useState(false);
+  const [modelPolicy, setModelPolicy] = useState<ModelPolicy>("manual");
   const [skillsLoading, setSkillsLoading] = useState(false);
   const [shareExternalSkills, setShareExternalSkills] = useState(false);
   const [budgetText, setBudgetText] = useState("");
@@ -76,7 +80,14 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, s
   const tokenBudget = budgetValue ? Number(budgetValue) : null;
   const badBudget = tokenBudget !== null && (!/^\d+$/.test(budgetValue) || !Number.isSafeInteger(tokenBudget) || tokenBudget < 1);
   const locked = !loaded || busy || disabled;
-  const canSubmit = !sendBlocked && !locked && !skillsLoading && !tooLong && !badBudget && !shareBlocked
+  const preset = modelPolicy === "auto"
+    ? classifyDraft(prompt, files.length > 0 || skills.length > 0 || fullAccess || reviewChanges)
+    : modelPolicy === "manual" ? null : modelPolicy;
+  const effectiveModelChoice = preset
+    ? recommendRoute(modelCatalog, modelChoice?.model ?? null, preset, files.some(file => file.kind === "image"))
+    : modelChoice;
+  const modelBlocked = !sendDisabled && (modelLoading || (preset !== null && effectiveModelChoice === null));
+  const canSubmit = !sendBlocked && !locked && !skillsLoading && !tooLong && !badBudget && !shareBlocked && !modelBlocked
     && (sendDisabled ? Boolean(onSteer && prompt.trim() && !files.length && !skills.length)
       : Boolean(prompt.trim() || files.length));
 
@@ -96,9 +107,9 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, s
   }, [target, reloadDraft]);
 
   useEffect(() => {
-    onBusyChange(busy || skillsLoading);
+    onBusyChange(busy || skillsLoading || modelLoading);
     return () => onBusyChange(false);
-  }, [busy, onBusyChange, skillsLoading]);
+  }, [busy, onBusyChange, skillsLoading, modelLoading]);
 
   function persist(text: string) {
     const task = writeQueue.current.then(async () => {
@@ -206,7 +217,7 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, s
       }
       const accepted = await onSend(prompt, {attachmentIds:[],shareExternal:false,reviewChanges:false,
         skillIds:[],shareExternalSkills:false,tokenBudget,retainCommandLogs,deferredId:item.id,
-        ...(modelChoice ? {modelChoice} : {})});
+        ...(effectiveModelChoice ? {modelChoice:effectiveModelChoice} : {})});
       if (accepted) setRetainCommandLogs(false);
     } catch (problem) {
       setError(studioDraftError(problem) ?? messages["draft-storage"]);
@@ -239,7 +250,7 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, s
         const accepted = await onSend(prompt, {attachmentIds: files.map(file => file.id), shareExternal: consent, reviewChanges: !fullAccess && reviewChanges,
           ...(fullAccess ? {fullAccess:true} : {}),
           skillIds: skills.map(skill => skill.id), shareExternalSkills, tokenBudget, retainCommandLogs,
-          ...(modelChoice ? {modelChoice} : {})});
+          ...(effectiveModelChoice ? {modelChoice:effectiveModelChoice} : {})});
         if (accepted) setRetainCommandLogs(false);
       }
     } catch (problem) {
@@ -295,7 +306,9 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, s
     <details className="studio-composer-options">
       <summary><StudioIcon name="settings"/>{t("گزینه‌های پیام")}{skills.length > 0 && <span className="studio-option-count"> · {skills.length.toLocaleString()}</span>}</summary>
       <StudioModelCatalog projectId={projectId} profileId={profileId} disabled={locked || sendDisabled}
-        choice={modelChoice} onChange={setModelChoice} t={t}/>
+        choice={modelChoice} onChange={setModelChoice} catalog={modelCatalog} onCatalog={setModelCatalog}
+        busy={modelLoading} onLoading={setModelLoading} policy={modelPolicy} onPolicy={setModelPolicy}
+        preset={preset} effective={effectiveModelChoice} t={t}/>
       <StudioSkillPicker projectId={projectId} profileId={profileId} disabled={locked || sendDisabled} selected={skills}
         onChange={selection => {setSkills(selection); setShareExternalSkills(false);}} onLoading={setSkillsLoading} t={t}/>
       {hasExternalSkills && <label className="studio-attachment-consent">
@@ -304,7 +317,7 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, s
         {t("دستورالعمل مهارت‌های انتخاب‌شدهٔ بیرون از پروژه همراه پیام برای Codex ارسال شود.")}
       </label>}
       <label className="studio-attachment-consent">
-        <input type="checkbox" checked={!fullAccess && reviewChanges} disabled={locked || fullAccess} onChange={event => setReviewChanges(event.target.checked)}/>
+        <input id="studio-review-changes" type="checkbox" checked={!fullAccess && reviewChanges} disabled={locked || fullAccess} onChange={event => setReviewChanges(event.target.checked)}/>
         {t("تغییرات پیشنهادی فایل‌ها را در این پیام برای تأیید نشان بده")}
       </label>
       <label className="studio-attachment-consent">

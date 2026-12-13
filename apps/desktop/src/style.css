@@ -638,3 +638,8 @@ footer > span:last-child { margin-inline-start: auto; }
 .studio-model-controls { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr)); gap:8px; }
 .studio-model-controls label { display:grid; gap:4px; min-inline-size:0; font-size:12px; }
 .studio-model-controls select { min-inline-size:0; width:100%; }
+
+.studio-model-policy { display:grid; gap:4px; font-size:12px; }
+.studio-model-policy select { width:100%; min-inline-size:0; }
+.studio-route-preview { display:flex; flex-wrap:wrap; gap:6px; align-items:center; padding:7px; border:1px solid var(--line); border-radius:8px; overflow-wrap:anywhere; font-size:12px; }
+.studio-route-preview > bdi { color:var(--accent); font-weight:600; }

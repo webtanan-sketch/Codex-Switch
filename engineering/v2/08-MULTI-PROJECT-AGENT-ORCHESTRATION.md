@@ -65,3 +65,7 @@ The desktop start path uses a shared typed admission check while holding the reg
 ### Explicit queue dispatch increment
 
 The composer can explicitly start an unchanged queued text draft in read-only mode. Admission, current authorization and existing policy are checked before a SQLite transaction consumes the exact queue reference and creates a turn intent. Native acknowledgement still controls clearing the draft; an unknown outcome requires review and is never replayed. A failed launch after claim requires explicit requeue. This is not a background FIFO dispatcher: unattended execution, durable task policies, scheduling and concurrent turns remain separate acceptance work.
+
+### Local model reasoning policy
+
+Manual remains the default. Explicit Auto/Eco/Balanced/Deep uses the selected model or an unambiguous native default from a complete catalog; Auto classifies the current prompt locally and displays the resolved effort. Unsupported or unknown capabilities block the next send without changing account, quota or access policy. This is a conservative heuristic, not model price ranking, a quality benchmark, or an authorization to change provider. Native revalidation remains mandatory before inference. Measure actual token use and task quality before making savings claims.

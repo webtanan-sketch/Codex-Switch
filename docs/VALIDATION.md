@@ -1,5 +1,11 @@
 # Validation record
 
+## V2 course correction — local task-aware reasoning policies (2026-12-13)
+
+Added a dependency-free local task heuristic and Eco/Balanced/Deep presets. Auto classifies the current draft in English/Persian, prioritizes complex/security work, and defaults unknown work to Balanced; explicit complex context prevents Eco. The selected model is retained, or a unique reported default is used only for a complete catalog. Automatic choices require known input modalities and listed reasoning levels. No suitable choice blocks new send (including explicit queued execution) rather than silently reverting to native defaults. Manual selection stays independent. The preview and submission derive from the same pure function; live follow-up policy is unchanged. No account selection, quota input, extra inference, budget change, or cost/quality guarantee. Refresh preserves explicit preferences and blocks send while loading. Corrected the synthetic review-checkbox selector to target its stable ID.
+
+Six standalone TypeScript-helper tests and synthetic UI scenarios were added. Native Rust/Windows and full desktop integration remain unverified. See the commit verification for actual helper-test execution; do not treat synthetic tests as live inference results.
+
 ## V2 course correction — explicit model and reasoning selection (2026-12-13)
 
 Added optional model/effort controls to the composer and typed submission path. No selection preserves native default behavior. An explicit selection is revalidated against model/list on the same initialized connection before starting or resuming a thread, including image modality when supplied. The chosen model is passed to thread start/resume and its returned model must match before inference. The documented model and effort are sent in turn/start; the UI labels effort as requested, not independently verified actual usage. Native thread defaults may change when overriding turn configuration; steering cannot change an active turn. Manual queued execution may use the current explicit choice; queue records still do not inherit model or access policy. No fallback, account changes, quota routing, or automatic task classification.

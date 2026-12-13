@@ -353,6 +353,15 @@ try {
   await click('Studio token report', "document.querySelector('.studio-chat')");
   await evaluate(`(()=>{const input=document.querySelector('#studio-prompt');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,${JSON.stringify(prompt)});input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
   const draftScope = "document.querySelector('.studio-composer')";
+  await evaluate("document.querySelector('.studio-composer-options').open=true");
+  await click('Load Codex models', draftScope);
+  await waitFor("document.querySelector('.studio-model-controls select')?.options.length===2");
+  await evaluate("(()=>{const s=document.querySelector('#studio-model-policy');s.value='eco';s.dispatchEvent(new Event('change',{bubbles:true}));})()");
+  await waitFor("document.querySelector('.studio-route-preview')?.textContent.includes('fixture-model · low')");
+  await evaluate("(()=>{const s=document.querySelector('#studio-model-policy');s.value='deep';s.dispatchEvent(new Event('change',{bubbles:true}));})()");
+  await waitFor("document.querySelector('.studio-send-action')?.disabled===true");
+  await evaluate("(()=>{const s=document.querySelector('#studio-model-policy');s.value='manual';s.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('.studio-composer-options').open=false;})()");
+  console.log('PASS: model presets use reported capabilities and block unavailable effort');
   await waitFor("document.querySelector('.studio-defer-action')?.disabled===false");
   await click('Add to queue', draftScope);
   await waitFor("document.querySelector('.studio-deferred-notice')?.textContent.includes('not sent')");
@@ -519,7 +528,7 @@ try {
   await evaluate(`(()=>{const input=document.querySelector('#studio-prompt');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,${JSON.stringify(followup)});input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
   await waitFor("document.querySelector('.studio-chat button[type=submit]')?.disabled===false");
   await evaluate("document.querySelector('.studio-composer-options summary').click()");
-  await evaluate("document.querySelector('.studio-chat input[type=checkbox]').click()");
+  await evaluate("document.querySelector('#studio-review-changes').click()");
   await click('Codex skills', chatScope);
   await waitFor("document.querySelectorAll('.studio-skill-list li').length===3");
   assert.equal(await evaluate("document.querySelector('.studio-skill-description b') !== null"), false);
