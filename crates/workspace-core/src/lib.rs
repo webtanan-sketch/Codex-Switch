@@ -15,6 +15,7 @@ mod scope;
 mod search;
 mod steering;
 mod token_ledger;
+mod workflow;
 pub use command_logs::{CommandLogPage, RetainedCommandLog, StoredCommandLog};
 pub use deferred_queue::DeferredDraft;
 pub use draft::{
@@ -27,7 +28,9 @@ pub use search::{ProjectSearchResults, SearchError, SearchMode, SearchQuery};
 pub use steering::{SteeringIntent, SteeringOutcome};
 pub use token_ledger::{TokenLedger, TokenTally, TurnTokenRecord};
 
-const SCHEMA_VERSION: i64 = 10;
+pub use workflow::{valid_workflow, WorkflowPlan, WorkflowTask};
+
+const SCHEMA_VERSION: i64 = 11;
 const RECENT_LIMIT: u8 = 32;
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -232,6 +235,9 @@ impl Catalog {
             }
             if current < 10 {
                 migration.execute_batch(include_str!("deferred_queue_v10.sql"))?;
+            }
+            if current < 11 {
+                migration.execute_batch(include_str!("workflow.sql"))?;
             }
             migration.pragma_update(None, "user_version", SCHEMA_VERSION)?;
             migration.commit()?;

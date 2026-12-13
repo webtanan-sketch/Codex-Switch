@@ -683,3 +683,9 @@ footer > span:last-child { margin-inline-start: auto; }
 .studio-workflow-remove { justify-self:start; border-color:#8c615d; font-size:12px; }
 .studio-workflow-dialog :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 @media(max-width:680px) { .studio-workflow-dialog { width:calc(100vw - 16px); max-height:calc(100dvh - 16px); padding:12px; } .studio-workflow-content { grid-template-columns:minmax(0,1fr); } .studio-workflow-editor { padding-inline:0; } }
+
+.studio-workflow-fields { border:0; padding:0; margin:0; min-inline-size:0; }
+.studio-workflow-savebar { display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:10px 0; border-block-end:1px solid var(--line); font-size:12px; }
+.studio-workflow-savebar .usage-error,.studio-workflow-discard { flex-basis:100%; }
+.studio-workflow-discard { border:1px solid var(--line); border-radius:8px; padding:8px; display:flex; flex-wrap:wrap; gap:8px; }
+.studio-workflow-discard p { flex-basis:100%; margin:0; }

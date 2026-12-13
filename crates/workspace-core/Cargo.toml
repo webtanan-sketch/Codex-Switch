@@ -13,6 +13,7 @@ profile-vault = { path = "../profile-vault" }
 regex = "1"
 rusqlite = { version = "=0.40.2", default-features = false, features = ["bundled"] }
 serde.workspace = true
+serde_json.workspace = true
 sha1 = "=0.10.6"
 sha2.workspace = true
 similar = "=2.7.0"
@@ -24,5 +25,4 @@ zeroize.workspace = true
 windows-sys.workspace = true
 
 [dev-dependencies]
-serde_json.workspace = true
 tempfile.workspace = true

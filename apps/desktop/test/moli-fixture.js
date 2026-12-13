@@ -32,6 +32,7 @@
     return drafts.get(key);
   };
   let studioChat;
+  const workflowPlans = new Map();
   const deferredDrafts = [];
   let deferredNumber = 0;
   const steeringRecovery = new Map();
@@ -134,6 +135,18 @@
         const run = studioChat?.snapshot;
         if (!run || !['starting','running','stopping'].includes(run.state)) return [];
         return [{projectId:studioChat.projectId,profileId:studioChat.profileId,id:run.id,state:run.state,awaitingApproval:Boolean(run.approval)}];
+      }
+      if (command === 'read_studio_workflow') {
+        if (![firstProject.id,secondProject.id].includes(args.projectId)) throw 'unknown';
+        return structuredClone(workflowPlans.get(args.projectId) ?? {revision:0,tasks:[]});
+      }
+      if (command === 'save_studio_workflow') {
+        if (![firstProject.id,secondProject.id].includes(args.projectId)) throw 'unknown';
+        const previous=workflowPlans.get(args.projectId) ?? {revision:0};
+        if(previous.revision!==args.revision)throw 'draft-conflict';
+        const revision=args.revision+1;
+        workflowPlans.set(args.projectId,structuredClone({revision,tasks:args.tasks}));
+        return revision;
       }
       if (command === 'list_studio_projects') return [firstProject];
       if (command === 'choose_studio_project') return projectPicks++ === 0 ? fixtureProject(secondProject) : null;

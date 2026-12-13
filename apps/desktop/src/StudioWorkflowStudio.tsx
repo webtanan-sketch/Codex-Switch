@@ -1,4 +1,5 @@
 import {useEffect,useRef,useState} from "react";
+import {invoke} from "@tauri-apps/api/core";
 import {analyzeWorkflow,createTask,removeTask,setDependency,starterWorkflow,
   ROLES,POLICIES,ROLE_POLICY,MAX_TASKS,MAX_TITLE,MAX_OBJECTIVE,
   type AgentRole,type AgentPolicy,type WorkflowTask,type GraphProblem} from "./studio-workflow";
@@ -26,10 +27,48 @@ const problems:Record<GraphProblem,string> = {
   depth:"حداکثر هشت مرحلهٔ وابستگی مجاز است.",
 };
 
-export function StudioWorkflowStudio({projectName,tasks,onChange,onDismiss,t}:{
-  projectName:string;tasks:WorkflowTask[];onChange:(tasks:WorkflowTask[])=>void;
-  onDismiss:()=>void;t:(value:string)=>string;
+export function StudioWorkflowStudio({projectId,projectName,onDismiss,t}:{
+  projectId:string;projectName:string;onDismiss:()=>void;t:(value:string)=>string;
 }) {
+  const [tasks,setTasks]=useState<WorkflowTask[]>([]);
+  const [revision,setRevision]=useState<number|null>(null);
+  const [dirty,setDirty]=useState(false);
+  const [saving,setSaving]=useState(false);
+  const [storageError,setStorageError]=useState("");
+  const [reload,setReload]=useState(0);
+  const [discardPrompt,setDiscardPrompt]=useState(false);
+  const [conflict,setConflict]=useState(false);
+  const pending=useRef(false);
+  const locked=revision===null||saving;
+  useEffect(()=>{
+    let active=true;
+    setRevision(null);setStorageError("");setConflict(false);
+    void invoke<{revision:number;tasks:WorkflowTask[]}>("read_studio_workflow",{projectId})
+      .then(plan=>{
+        if (!active) return;
+        if (!Number.isInteger(plan.revision)||plan.revision<0||!analyzeWorkflow(plan.tasks).ok) throw Error("invalid plan");
+        setTasks(plan.tasks);setRevision(plan.revision);setDirty(false);setDiscardPrompt(false);
+      }).catch(()=>{if(active)setStorageError("خواندن طرح ذخیره‌شده انجام نشد.");});
+    return ()=>{active=false;};
+  },[projectId,reload]);
+  async function save() {
+    if (revision===null||pending.current||!dirty||conflict) return;
+    pending.current=true;setSaving(true);setStorageError("");
+    try {
+      const next=await invoke<number>("save_studio_workflow",{projectId,revision,tasks});
+      if(next!==revision+1) throw Error("invalid revision");
+      setRevision(next);setDirty(false);setDiscardPrompt(false);
+    } catch(error) {
+      const stale=String(error)==="draft-conflict";
+      setConflict(stale);
+      setStorageError(stale?"نسخهٔ جدیدتری ذخیره شده است؛ تغییرات محلی هنوز حفظ شده‌اند.":"ذخیرهٔ طرح انجام نشد؛ تغییرات محلی حفظ شده‌اند.");
+    } finally {pending.current=false;setSaving(false);}
+  }
+  function dismiss() {
+    if(pending.current)return;
+    if(dirty){setDiscardPrompt(true);return;}
+    onDismiss();
+  }
   const dialog=useRef<HTMLDialogElement>(null);
   const [selectedId,setSelectedId]=useState<string|null>(null);
   const [addRole,setAddRole]=useState<AgentRole>("backend");
@@ -45,7 +84,8 @@ export function StudioWorkflowStudio({projectName,tasks,onChange,onDismiss,t}:{
   function commit(next:WorkflowTask[]) {
     const result=analyzeWorkflow(next);
     if (!result.ok) {setProblem(result.problem);return false;}
-    setProblem(null);onChange(next);return true;
+    if(locked)return false;
+    setProblem(null);setTasks(next);setDirty(true);return true;
   }
   function edit(patch:Partial<Pick<WorkflowTask,"title"|"objective"|"role"|"policy">>) {
     if (!selected) return;
@@ -67,13 +107,26 @@ export function StudioWorkflowStudio({projectName,tasks,onChange,onDismiss,t}:{
     else setProblem(next.problem);
   }
   return <dialog ref={dialog} className="studio-workflow-dialog" aria-labelledby="studio-workflow-title"
-    onCancel={event=>{event.preventDefault();onDismiss();}}>
+    onCancel={event=>{event.preventDefault();dismiss();}}>
     <header className="studio-workflow-header">
       <div><small><bdi>{projectName}</bdi> · {t("طرح محلی")}</small>
         <h2 id="studio-workflow-title">{t("استودیو گردش کار ایجنت‌ها")}</h2></div>
-      <button type="button" onClick={onDismiss}>{t("بستن طراح گردش کار")}</button>
+      <button type="button" disabled={saving} onClick={dismiss}>{t("بستن طراح گردش کار")}</button>
     </header>
-    <p className="studio-workflow-notice">{t("این طرح فقط تا زمان باز بودن Workspace در حافظه می‌ماند؛ هیچ ایجنتی اجرا نمی‌شود و مجوز دسترسی ایجاد نمی‌کند.")}</p>
+    <p className="studio-workflow-notice">{t("طرح پس از ذخیره در دیتابیس محلی نگهداری می‌شود؛ هیچ ایجنتی اجرا نمی‌شود.")}</p>
+    <div className="studio-workflow-savebar">
+      <button type="button" className="primary" disabled={locked||!dirty||conflict} onClick={()=>void save()}>{t("ذخیرهٔ طرح")}</button>
+      <span role="status">{t(saving?"در حال ذخیرهٔ طرح…":revision===null?"در حال خواندن طرح…":dirty?"تغییرات ذخیره نشده":"طرح به‌روز است")} {revision!==null&&<bdi>· v{revision}</bdi>}</span>
+      {storageError && <p className="usage-error" role="alert">{t(storageError)}</p>}
+      {(conflict||revision===null&&storageError) && <button type="button" disabled={saving} onClick={()=>{if(dirty)setDiscardPrompt(true);else setReload(v=>v+1);}}>{t("بازخوانی طرح")}</button>}
+      {discardPrompt && <div className="studio-workflow-discard">
+        <p>{t("تغییرات ذخیره‌نشده کنار گذاشته شوند؟")}</p>
+        <button type="button" disabled={saving} onClick={()=>setDiscardPrompt(false)}>{t("ادامهٔ ویرایش")}</button>
+        <button type="button" disabled={saving} onClick={onDismiss}>{t("خروج بدون ذخیره")}</button>
+        {conflict&&<button type="button" disabled={saving} onClick={()=>{setDirty(false);setDiscardPrompt(false);setReload(v=>v+1);}}>{t("کنار گذاشتن تغییرات و بازخوانی")}</button>}
+      </div>}
+    </div>
+    <fieldset className="studio-workflow-fields" disabled={locked}>
     <div className="studio-workflow-metrics">
       <div><small>{t("وظایف طراحی‌شده")}</small><strong>{tasks.length} / {MAX_TASKS}</strong></div>
       <div><small>{t("ارتباط‌ها")}</small><strong>{analysis.ok?analysis.edges:"—"}</strong></div>
@@ -143,5 +196,6 @@ export function StudioWorkflowStudio({projectName,tasks,onChange,onDismiss,t}:{
           onClick={()=>{if(commit(removeTask(tasks,selected.id)))setSelectedId(null);}}>{t("حذف وظیفه و ارتباط‌های آن")}</button>
       </section>}
     </div>
+    </fieldset>
   </dialog>;
 }

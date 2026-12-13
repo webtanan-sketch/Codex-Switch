@@ -173,3 +173,20 @@ pub(super) async fn search_studio_project(
     .await
     .map_err(|_| "search-read")?
 }
+
+#[tauri::command]
+pub(super) async fn read_studio_workflow(handle: tauri::AppHandle, project_id: String)
+    -> Result<workspace_core::WorkflowPlan, &'static str> {
+    tauri::async_runtime::spawn_blocking(move || {
+        Catalog::new(&handle.state::<App>().manager.root).read_workflow(&project_id).map_err(project_error)
+    }).await.map_err(|_| "storage")?
+}
+
+#[tauri::command]
+pub(super) async fn save_studio_workflow(handle: tauri::AppHandle, project_id: String,
+    revision: u32, tasks: Vec<workspace_core::WorkflowTask>) -> Result<u32, &'static str> {
+    if !workspace_core::valid_workflow(&tasks) { return Err("workflow-invalid"); }
+    tauri::async_runtime::spawn_blocking(move || {
+        Catalog::new(&handle.state::<App>().manager.root).save_workflow(&project_id,revision,tasks).map_err(project_error)
+    }).await.map_err(|_| "storage")?
+}

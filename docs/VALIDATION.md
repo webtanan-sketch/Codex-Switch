@@ -1,5 +1,9 @@
 # Validation record
 
+## V2 course correction — durable workflow plans (2026-12-13)
+
+Workspace schema v11 stores one encrypted plan per registered project, with compare-and-swap revision updates. Empty plans retain a revision tombstone. DPAPI protects the serialized envelope (project ID, revision, tasks); native validation rechecks graph bounds, IDs, roles, policies, dependencies and cycles on save/read. Plans are not run intents or access grants. The designer loads from disk on open, offers explicit Save, prevents accidental dialog dismissal with unsaved edits, and retains edits on conflict or save failure. Closing the application without saving can still lose local edits. No account routing or dispatch. Added portable synthetic protector/catalog tests and updated migration/UI fixtures; these do not test DPAPI or real native execution. Full Rust/Windows and Moli tests remain unexecuted unless separately verified.
+
 ## V2 course correction — Agent Workflow Studio planning prototype (2026-12-13)
 
 Added a project-local modal planning editor without unmounting the existing chat. Seven role definitions, editable objectives and planned model policies, a six-task development template, dependency stages, incomplete-task count, and add/remove/dependency controls. The pure graph validator enforces 12 tasks, four incoming and outgoing dependencies per task, eight levels, unique IDs, known prerequisites, no cycles and bounded text. A rejected edge leaves the plan unchanged. Up to 32 non-empty project plans remain in memory while Workspace is mounted; they are not persisted to disk and do not survive app restart. No account data, provider requests, tools, grants, dispatch or runtime progress are generated. Stages are dependency order, not simultaneous workers.

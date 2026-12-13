@@ -73,3 +73,7 @@ Manual remains the default. Explicit Auto/Eco/Balanced/Deep uses the selected mo
 ### Agent Workflow Studio — local planning prototype
 
 An editable project-scoped plan with seven role templates, per-task title/objective, proposed reasoning policy and dependency edges now has a local designer. The initial limits are 12 nodes, four incoming/outgoing dependencies, eight layers and 32 in-memory nonempty project plans. Invalid/cyclic edges are refused before changing the plan. Dependencies visualize logical order only. This prototype neither binds identities nor dispatches agents, and it is not durable across Workspace unmount/restart. Next increments require authoritative SQLite persistence with revisions and scope, explicit role/tool/skill grants, artifact contracts, run intent/checkpoint tracking and a dependency-aware scheduler. Never infer execution authorization from the visual graph.
+
+### Durable workflow plan storage
+
+Schema v11 replaces the in-memory project plan map with a single revisioned encrypted plan per registered project. The native validator rechecks the graph; compare-and-swap protects concurrent editors. Empty plans keep their revision. Save is explicit; unsaved drafts may be lost on application exit. The planning record neither binds a profile nor grants execution access. Execution snapshots and artifact handoffs remain separate work.

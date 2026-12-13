@@ -581,6 +581,10 @@ fn main() {
             #[cfg(feature = "studio-v2")]
             studio::open_studio_project,
             #[cfg(feature = "studio-v2")]
+            studio::read_studio_workflow,
+            #[cfg(feature = "studio-v2")]
+            studio::save_studio_workflow,
+            #[cfg(feature = "studio-v2")]
             studio::list_studio_project_changes,
             #[cfg(feature = "studio-v2")]
             studio::read_studio_project_patch,
