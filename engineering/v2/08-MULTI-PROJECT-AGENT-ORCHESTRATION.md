@@ -49,3 +49,7 @@ References (provider policy and supported capacity):
 - https://openai.com/policies/services-agreement/
 - https://help.openai.com/en/articles/20001625-understanding-chatgpt-and-codex-usage-limits
 - https://help.openai.com/en/articles/11369540-using-codex-with-your-chatgpt-plan
+
+### Deferred draft queue foundation
+
+Schema v9 introduces a bounded FIFO metadata index pointing at exact encrypted text draft revisions. It is not a dispatch queue yet: edits, attachments, unknown receipts and unfinished runs are surfaced for review, and cancellation preserves the draft. Later explicit dispatch must revalidate the authorized scope, policy, pending turn state, revision and budget in the same transaction that records the new intent. Never persist an inherited Full Access grant or auto-replay an uncertain submission. Resource hints are advisory and cannot authorize additional provider work.

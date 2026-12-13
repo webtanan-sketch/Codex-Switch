@@ -8,6 +8,7 @@ use std::{
 };
 use uuid::Uuid;
 mod command_logs;
+mod deferred_queue;
 mod draft;
 mod git_review;
 mod scope;
@@ -15,6 +16,7 @@ mod search;
 mod steering;
 mod token_ledger;
 pub use command_logs::{CommandLogPage, RetainedCommandLog, StoredCommandLog};
+pub use deferred_queue::DeferredDraft;
 pub use draft::{
     AttachmentInfo, AttachmentKind, Draft, DraftAttachment, DraftSubmission, MAX_ATTACHMENT_INPUT,
     MAX_DRAFT_BYTES,
@@ -25,7 +27,7 @@ pub use search::{ProjectSearchResults, SearchError, SearchMode, SearchQuery};
 pub use steering::{SteeringIntent, SteeringOutcome};
 pub use token_ledger::{TokenLedger, TokenTally, TurnTokenRecord};
 
-const SCHEMA_VERSION: i64 = 8;
+const SCHEMA_VERSION: i64 = 9;
 const RECENT_LIMIT: u8 = 32;
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -224,6 +226,9 @@ impl Catalog {
                     ) STRICT;
                     CREATE INDEX studio_steer_parent ON studio_steer_intents(turn_intent_id, status);",
                 )?;
+            }
+            if current < 9 {
+                migration.execute_batch(include_str!("deferred_queue.sql"))?;
             }
             migration.pragma_update(None, "user_version", SCHEMA_VERSION)?;
             migration.commit()?;

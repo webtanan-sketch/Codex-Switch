@@ -1,5 +1,11 @@
 # Validation record
 
+## V2 course correction — durable deferred-draft queue foundation (2026-12-13)
+
+Workspace schema v9 adds bounded metadata references to text-only encrypted drafts, with one reference per scope/slot, 16 per scope and 128 globally. The queue checks the exact saved revision, owned thread or empty unsent slot, and absence of attachments. Listing is FIFO and reports changed/cleared drafts, unfinished scope turns and unresolved thread steering. Cancellation deletes only the reference, not the draft. No plaintext, access grants, account changes, execution or retry is stored in this queue. A future dispatch must atomically revalidate authorization, current draft, pending work, policy, budget and intent; an unchanged draft is not approval. No desktop IPC or automatic scheduler is exposed yet.
+
+Added three synthetic Rust catalog tests and adjusted old-schema migration fixtures. Rust and Windows tests have not run in this editing environment. No claim of live scheduling or release readiness.
+
 ## V2 course correction — host resource diagnostics (2026-12-13)
 
 Added a local host sample using Rust available_parallelism and Win32 GlobalMemoryStatusEx for physical memory. Non-Windows or unavailable memory measurements remain unknown. A conservative additional-local-worker planning hint reserves 2 GiB for the system, estimates 2 GiB per worker, uses half the available CPU parallelism (minimum one) and caps planned CPU slots at four. The currently enforced global dispatch limit remains one. This is neither CPU utilization nor per-process memory accounting, hard resource enforcement or evidence that more inference capacity is available. The UI samples on demand while its disclosure is open and stops on close. Idle activity checks now skip profile/catalog reads when no protected runs exist. No provider calls, quota routing or automatic dispatch added.
