@@ -1,5 +1,11 @@
 # Validation record
 
+## V2 course correction — bounded wire request ledger and connection retirement (2026-12-13)
+
+Transport tracks up to eight outstanding client request IDs, removes each exactly once on a reply, rejects unknown/duplicate IDs, and marks ambiguous writes or broken/malformed receive paths tainted. A tainted transport cannot issue more commands. Successful one-shot operations have a bounded 100 ms retirement window to consume outstanding late replies, without issuing requests or approving server actions; the connection is still closed and the operation result is not replaced by a retirement error. This ledger is a prerequisite, not proof of reusable native thread state. No persistent idle pool, retries, or new inference concurrency is enabled.
+
+Added four pure protocol tests for correlation, capacity, failed writes and retirement without approval. Rust and Windows tests remain unexecuted in this editing environment. Live native behavior and any future idle reuse require validation.
+
 ## V2 course correction — managed connection telemetry (2026-12-13)
 
 The on-demand resource panel reports the occupied process-local App Server leases and their enforced connection cap separately from the desktop chat dispatch limit and advisory hardware hint. The count includes connection setup and teardown; it is not an OS process census, does not report home paths, and does not include external CLI/IDE or login processes. A poisoned admission lock reports an unknown count rather than zero. Updated Rust admission assertions and the synthetic desktop resource fixture to distinguish 0/1 turn slots from 0/4 managed connections.

@@ -413,6 +413,11 @@ fn run_server<T>(
 ) -> Result<T, ProbeError> {
     let mut connection = ServerConnection::open(command)?;
     let result = operation(connection.transport()?);
+    if result.is_ok() {
+        // Preserve the authoritative operation result; the short settlement
+        // window only consumes late wire replies before one-shot shutdown.
+        connection.transport()?.settle_before_close(Duration::from_millis(100));
+    }
     connection.finish(result.is_ok());
     result
 }
