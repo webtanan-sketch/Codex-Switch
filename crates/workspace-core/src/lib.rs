@@ -38,7 +38,7 @@ pub use workflow_handoff::{HandoffArchive, HandoffArchiveEntry, HandoffInput, Wo
 pub use project_memory::{ProjectMemory, ProjectNotes};
 pub use workflow_stage::WorkflowDraftSource;
 
-const SCHEMA_VERSION: i64 = 13;
+const SCHEMA_VERSION: i64 = 14;
 const RECENT_LIMIT: u8 = 32;
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -252,6 +252,9 @@ impl Catalog {
             }
             if current < 13 {
                 migration.execute_batch(include_str!("project_memory.sql"))?;
+            }
+            if current < 14 {
+                migration.execute_batch(include_str!("workflow_runs.sql"))?;
             }
             migration.pragma_update(None, "user_version", SCHEMA_VERSION)?;
             migration.commit()?;

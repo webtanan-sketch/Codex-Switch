@@ -181,6 +181,8 @@ export const english: Record<string,string> = {
   "انتقال دستور به پیش‌نویس": "Transfer brief to draft",
   "فقط گفت‌وگوی جدید با پیش‌نویس کاملاً خالی، بدون پیوست، مهارت یا دسترسی کامل. انتقال به معنی اجرا نیست.": "Only a new, completely empty draft without attachments, skills or full access. Transfer is not execution.",
   "انتقال و ذخیرهٔ دستور": "Transfer and save brief",
+  "اجرای وظیفه ثبت نشد؛ طرح، حافظه، پیش‌نیازها یا پیش‌نویس تغییر کرده‌اند، یا این وظیفه قبلاً اجرا شده است. اجرای مجدد خودکار انجام نمی‌شود.": "Workflow launch was not recorded: the plan, memory, prerequisites or draft changed, or this task already has an execution intent. No automatic retry.",
+  "برای ثبت ارتباط اجرای وظیفه، دستور را بدون ویرایش و فقط با دسترسی خواندنی ارسال کنید. ویرایش متن آن را به گفت‌وگوی عادی تبدیل می‌کند.": "To track the workflow run, send the brief unchanged with read-only access. Editing the text makes it an ordinary chat.",
   "دستور در پیش‌نویس ذخیره شد؛ برای اجرا آن را بررسی و ارسال کنید.": "Brief saved to draft. Review and send to execute.",
   "انتقال دستور انجام نشد؛ نسخه‌ها، پیش‌نیازها و خالی بودن پیش‌نویس را بررسی کنید.": "Transfer failed; check revisions, prerequisites and whether the draft is empty.",
   "آمادهٔ انتقال به گفت‌وگوی جدید": "Prepare transfer to new chat",

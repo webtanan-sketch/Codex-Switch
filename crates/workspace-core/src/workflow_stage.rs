@@ -1,7 +1,7 @@
 //! Explicit transfer to an empty, authorized new-chat draft, not dispatch.
 use super::{project_folder, project_id, Catalog, RuntimeScope, WorkspaceError, MAX_DRAFT_BYTES};
 use profile_vault::{Dpapi, Protector};
-use rusqlite::{params, OptionalExtension, TransactionBehavior};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::Deserialize;
 use std::collections::HashSet;
 
@@ -30,17 +30,44 @@ impl Catalog {
         let next=expected.checked_add(1).ok_or(WorkspaceError::DraftConflict)?;
         let mut connection=self.connect()?;
         let tx=connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        if project_folder(&tx,&project)?!=scope.project_folder {
+        Self::validate_workflow_source(&tx,scope,&source,protector)?;
+        let blocked:bool=tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM turn_intents WHERE scope_id=?1
+                AND (finished_status IS NULL OR finished_status='review-required'))
+             OR EXISTS(SELECT 1 FROM studio_draft_attachments WHERE scope_id=?1 AND slot='')
+             OR EXISTS(SELECT 1 FROM studio_deferred_drafts WHERE scope_id=?1 AND slot='')",
+            [&scope.id],|row|row.get(0))?;
+        if blocked{return Err(WorkspaceError::DraftConflict);}
+        let (previous,current):(Option<Vec<u8>>,u32)=tx.query_row(
+            "SELECT prompt,revision FROM studio_drafts WHERE scope_id=?1 AND slot=''",
+            [&scope.id],|row|Ok((row.get(0)?,row.get(1)?))).optional()?.unwrap_or((None,0));
+        if previous.is_some()||current!=expected{return Err(WorkspaceError::DraftConflict);}
+        let payload=protector.protect(prompt.as_bytes()).map_err(|_|WorkspaceError::Storage)?;
+        if payload.is_empty(){return Err(WorkspaceError::Storage);}
+        tx.execute("INSERT INTO studio_drafts(scope_id,slot,revision,prompt) VALUES(?1,'',?2,?3)
+            ON CONFLICT(scope_id,slot) DO UPDATE SET revision=excluded.revision,prompt=excluded.prompt",
+            params![scope.id,next,payload])?;
+        tx.execute("INSERT INTO studio_workflow_stage_links(scope_id,project_id,plan_revision,task_id,memory_revision,draft_revision)
+            VALUES(?1,?2,?3,?4,?5,?6)",
+            params![scope.id,project,source.plan_revision,source.task_id,source.memory_revision,next])?;
+        tx.commit()?;
+        Ok(next)
+    }
+
+    fn validate_workflow_source(tx:&Connection,scope:&RuntimeScope,source:&WorkflowDraftSource,
+        protector:&impl Protector)->Result<(),WorkspaceError>{
+        let project=project_id(&source.project_id)?;
+        if project_folder(tx,&project)?!=scope.project_folder {
             return Err(WorkspaceError::DraftConflict);
         }
         let belongs:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM runtime_scopes WHERE id=?1 AND project_id=?2)",
             params![scope.id,project],|row|row.get(0))?;
         if !belongs{return Err(WorkspaceError::DraftConflict);}
-        let plan=Self::read_workflow_on(&tx,&project,protector)?;
+        let plan=Self::read_workflow_on(tx,&project,protector)?;
         if plan.revision!=source.plan_revision{return Err(WorkspaceError::DraftConflict);}
         let task=plan.tasks.iter().find(|row|row.id==source.task_id).ok_or(WorkspaceError::DraftConflict)?;
         if task.title.trim().is_empty()||task.objective.trim().is_empty(){return Err(WorkspaceError::DraftConflict);}
-        let reports=Self::read_handoffs_on(&tx,&project,source.plan_revision,protector)?;
+        let reports=Self::read_handoffs_on(tx,&project,source.plan_revision,protector)?;
         let seen:HashSet<&str>=reports.iter().map(|row|row.task_id.as_str()).collect();
         for row in &reports {
             let item=plan.tasks.iter().find(|item|item.id==row.task_id).ok_or(WorkspaceError::Storage)?;
@@ -53,31 +80,60 @@ impl Catalog {
             return Err(WorkspaceError::DraftConflict);
         }
         if let Some(revision)=source.memory_revision {
-            if Self::read_project_memory_on(&tx,&project,protector)?.revision!=revision{
+            if Self::read_project_memory_on(tx,&project,protector)?.revision!=revision{
                 return Err(WorkspaceError::DraftConflict);
             }
         }
-        let blocked:bool=tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM turn_intents WHERE scope_id=?1
-                AND (finished_status IS NULL OR finished_status='review-required'))
-             OR EXISTS(SELECT 1 FROM studio_draft_attachments WHERE scope_id=?1 AND slot='')
-             OR EXISTS(SELECT 1 FROM studio_deferred_drafts WHERE scope_id=?1 AND slot='')",
-            [&scope.id],|row|row.get(0))?;
-        if blocked{return Err(WorkspaceError::DraftConflict);}
-        // A genuinely empty text slot has a NULL prompt. Do not replace even
-        // whitespace, an attached file, or an existing deferred draft.
-        let (previous,current):(Option<Vec<u8>>,u32)=tx.query_row(
-            "SELECT prompt,revision FROM studio_drafts WHERE scope_id=?1 AND slot=''",
-            [&scope.id],|row|Ok((row.get(0)?,row.get(1)?))).optional()?.unwrap_or((None,0));
-        if previous.is_some()||current!=expected{return Err(WorkspaceError::DraftConflict);}
-        let payload=protector.protect(prompt.as_bytes()).map_err(|_|WorkspaceError::Storage)?;
-        if payload.is_empty(){return Err(WorkspaceError::Storage);}
-        tx.execute("INSERT INTO studio_drafts(scope_id,slot,revision,prompt) VALUES(?1,'',?2,?3)
-            ON CONFLICT(scope_id,slot) DO UPDATE SET revision=excluded.revision,prompt=excluded.prompt",
-            params![scope.id,next,payload])?;
-        tx.commit()?;
-        Ok(next)
+        let already:bool=tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM studio_workflow_runs WHERE project_id=?1 AND plan_revision=?2 AND task_id=?3)",
+            params![project,source.plan_revision,source.task_id],|row|row.get(0))?;
+        if already{return Err(WorkspaceError::DraftConflict);}
+        Ok(())
     }
+
+    /// Ordinary new-chat send or linked workflow send. Both paths record the
+    /// intent in this transaction, so a staging race cannot bypass linkage.
+    pub fn record_new_chat_intent(&self,scope:&RuntimeScope,revision:u32,prompt:&str,
+        text_only:bool)->Result<i64,WorkspaceError>{
+        self.record_new_chat_intent_with(scope,revision,prompt,text_only,&Dpapi)
+    }
+    fn record_new_chat_intent_with(&self,scope:&RuntimeScope,revision:u32,prompt:&str,
+        text_only:bool,protector:&impl Protector)->Result<i64,WorkspaceError>{
+        let mut connection=self.connect()?;
+        let tx=connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let link:Option<(WorkflowDraftSource,u32)>=tx.query_row(
+            "SELECT project_id,plan_revision,task_id,memory_revision,draft_revision
+             FROM studio_workflow_stage_links WHERE scope_id=?1",
+            [&scope.id],|row|Ok((WorkflowDraftSource{project_id:row.get(0)?,plan_revision:row.get(1)?,
+                task_id:row.get(2)?,memory_revision:row.get(3)?},row.get(4)?))).optional()?;
+        if let Some((source,linked_revision))=&link {
+            if !text_only||revision!=*linked_revision{return Err(WorkspaceError::DraftConflict);}
+            let stored:Option<Vec<u8>>=tx.query_row(
+                "SELECT prompt FROM studio_drafts WHERE scope_id=?1 AND slot='' AND revision=?2",
+                params![scope.id,revision],|row|row.get(0)).optional()?.flatten();
+            let stored=stored.ok_or(WorkspaceError::DraftConflict)?;
+            let plain=protector.unprotect(&stored).map_err(|_|WorkspaceError::Storage)?;
+            if plain.as_slice()!=prompt.as_bytes(){return Err(WorkspaceError::DraftConflict);}
+            Self::validate_workflow_source(&tx,scope,source,protector)?;
+            let blocked:bool=tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM turn_intents WHERE scope_id=?1 AND (finished_status IS NULL OR finished_status='review-required'))
+                 OR EXISTS(SELECT 1 FROM studio_draft_attachments WHERE scope_id=?1 AND slot='')
+                 OR EXISTS(SELECT 1 FROM studio_deferred_drafts WHERE scope_id=?1 AND slot='')",
+                [&scope.id],|row|row.get(0))?;
+            if blocked{return Err(WorkspaceError::DraftConflict);}
+        }
+        let intent:i64=tx.query_row("INSERT INTO turn_intents(scope_id) VALUES(?1) RETURNING id",
+            [&scope.id],|row|row.get(0))?;
+        if let Some((source,_))=link{
+            tx.execute("INSERT INTO studio_workflow_runs(project_id,plan_revision,task_id,intent_id,memory_revision)
+                VALUES(?1,?2,?3,?4,?5)",params![source.project_id,source.plan_revision,source.task_id,intent,source.memory_revision])?;
+            // Keep the stage link until the draft changes or is acknowledged.
+            // An ambiguous or failed launch must not become an ordinary retry.
+        }
+        tx.commit()?;
+        Ok(intent)
+    }
+
 }
 
 #[cfg(test)]
@@ -132,6 +188,38 @@ mod tests {
         assert_eq!(c.stage_workflow_draft_with(&scope,&source,0,"Prepared",&Fixture),Err(WorkspaceError::DraftConflict));
         c.save_workflow_with(&source.project_id,1,vec![task(1,vec![])],&Fixture).unwrap();
         assert_eq!(c.stage_workflow_draft_with(&scope,&source,0,"Prepared",&Fixture),Err(WorkspaceError::DraftConflict));
+    }
+    #[test]
+    fn linked_intent_is_atomic_and_cannot_be_replayed(){
+        let (tmp,c,scope,source)=setup();
+        c.stage_workflow_draft_with(&scope,&source,0,"Prepared",&Fixture).unwrap();
+        assert_eq!(c.record_new_chat_intent_with(&scope,1,"Changed",true,&Fixture),Err(WorkspaceError::DraftConflict));
+        assert_eq!(c.record_new_chat_intent_with(&scope,1,"Prepared",false,&Fixture),Err(WorkspaceError::DraftConflict));
+        let reopened=Catalog::new(tmp.path());
+        let intent=reopened.record_new_chat_intent_with(&scope,1,"Prepared",true,&Fixture).unwrap();
+        reopened.bind_turn_thread(intent,"thread").unwrap();
+        reopened.bind_native_turn(intent,"turn").unwrap();
+        reopened.finish_turn_intent(intent,"completed").unwrap();
+        assert_eq!(reopened.record_new_chat_intent_with(&scope,1,"Prepared",true,&Fixture),Err(WorkspaceError::DraftConflict));
+        let other=reopened.authorize_scope(&source.project_id,&uuid::Uuid::new_v4().to_string()).unwrap();
+        assert_eq!(reopened.stage_workflow_draft_with(&other,&source,0,"Prepared",&Fixture),Err(WorkspaceError::DraftConflict));
+        let conn=reopened.connect().unwrap();
+        let row:(i64,String,String,String)=conn.query_row("SELECT r.intent_id,t.native_thread_id,t.native_turn_id,t.finished_status
+            FROM studio_workflow_runs r JOIN turn_intents t ON t.id=r.intent_id",[],|row|Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?))).unwrap();
+        assert_eq!(row,(intent,"thread".into(),"turn".into(),"completed".into()));
+        assert_eq!(conn.query_row("SELECT COUNT(*) FROM turn_intents",[],|row|row.get::<_,i64>(0)).unwrap(),1);
+    }
+    #[test]
+    fn editing_draft_removes_link_and_stale_plan_blocks_send(){
+        let (_tmp,c,scope,source)=setup();
+        c.stage_workflow_draft_with(&scope,&source,0,"Prepared",&Fixture).unwrap();
+        c.save_workflow_with(&source.project_id,1,vec![task(1,vec![])],&Fixture).unwrap();
+        assert_eq!(c.record_new_chat_intent_with(&scope,1,"Prepared",true,&Fixture),Err(WorkspaceError::DraftConflict));
+        let conn=c.connect().unwrap();
+        conn.execute("UPDATE studio_drafts SET revision=2,prompt=X'01' WHERE scope_id=?1 AND slot=''",[&scope.id]).unwrap();
+        assert_eq!(conn.query_row("SELECT COUNT(*) FROM studio_workflow_stage_links",[],|row|row.get::<_,i64>(0)).unwrap(),0);
+        c.record_new_chat_intent_with(&scope,2,"ordinary",true,&Fixture).unwrap();
+        assert_eq!(conn.query_row("SELECT COUNT(*) FROM studio_workflow_runs",[],|row|row.get::<_,i64>(0)).unwrap(),0);
     }
     #[test]
     fn another_project_and_stale_draft_revision_are_rejected(){

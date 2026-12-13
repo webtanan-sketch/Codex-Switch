@@ -295,6 +295,12 @@ pub(super) async fn start_studio_chat(
             ensure_unchanged(&app, &project_id, &profile, &scope)?;
             catalog.claim_deferred_draft(&scope, id, slot, submission.revision())
                 .map_err(project_error)?.ok_or("queue-invalid")?
+        } else if thread_id.is_none() {
+            ensure_unchanged(&app, &project_id, &profile, &scope)?;
+            catalog.record_new_chat_intent(&scope,submission.revision(),&prompt,
+                !full_access && !review_changes && !share_external && !share_external_skills
+                && attachment_ids.is_empty() && skill_ids.is_empty())
+                .map_err(|error| if error==workspace_core::WorkspaceError::DraftConflict {"workflow-run-conflict"}else{project_error(error)})?
         } else {
             catalog.record_turn_intent(&scope).map_err(project_error)?
         };

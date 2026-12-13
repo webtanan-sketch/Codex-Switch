@@ -117,3 +117,7 @@ Role-based suggestions prioritize nonempty fields but never select them automati
 ### Explicit workflow-to-chat bridge
 
 A prepared packet may be handed to the existing new-chat composer as an explicit, project-bound pending transfer. Native staging verifies scope, saved plan, current handoffs, optional memory revision and an empty nonqueued draft atomically before encrypting the text. The user selects the destination account and reviews the ordinary draft before using the existing Send action. No execution receipt, persistent task/run reservation, automatic retry or account routing is implied. Editing the draft or sending later is the ordinary chat path; future structured execution requires revision revalidation at dispatch and durable task/turn linkage.
+
+### Durable workflow execution intent
+
+Newly staged briefs carry source metadata in schema v14. Unchanged explicit new-chat send atomically revalidates the source and draft and records a task-to-turn-intent link. The unique project/revision/task key prevents a second tracked launch across authorized profiles. Existing native thread/turn binding and terminal/recovery status are the authoritative lifecycle, not separate guessed state. No automatic account failover, execution retry, or completion from reports. Changed draft revisions detach source metadata; prior v13 drafts are ordinary text. Recovery and dashboard read models follow separately.

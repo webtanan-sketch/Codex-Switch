@@ -311,7 +311,8 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, s
       <p className="hint">{t("فقط گفت‌وگوی جدید با پیش‌نویس کاملاً خالی، بدون پیوست، مهارت یا دسترسی کامل. انتقال به معنی اجرا نیست.")}</p>
       <button type="button" disabled={!canImport} onClick={()=>void importWorkflow()}>{t("انتقال و ذخیرهٔ دستور")}</button>
     </div>}
-    {workflowNotice&&<p className="hint" role="status">{t(workflowNotice)}</p>}
+    {workflowNotice&&<div className="hint" role="status"><p>{t(workflowNotice)}</p>
+      <p>{t("برای ثبت ارتباط اجرای وظیفه، دستور را بدون ویرایش و فقط با دسترسی خواندنی ارسال کنید. ویرایش متن آن را به گفت‌وگوی عادی تبدیل می‌کند.")}</p></div>}
     <label className="sr-only" htmlFor="studio-prompt">{t("پیام شما")}</label>
     <textarea id="studio-prompt" rows={2} dir="auto" value={prompt} maxLength={MAX_PROMPT_CODE_UNITS}
       aria-describedby="studio-compose-help studio-compose-keys studio-prompt-footprint"

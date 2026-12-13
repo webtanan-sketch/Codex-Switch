@@ -39,6 +39,7 @@ WHERE d.scope_id = ?1 AND d.slot = ?2 AND d.revision = ?3
       WHERE t.scope_id = d.scope_id AND t.native_thread_id = d.slot))
   AND NOT EXISTS(SELECT 1 FROM studio_draft_attachments a
       WHERE a.scope_id = d.scope_id AND a.slot = d.slot)
+  AND NOT EXISTS(SELECT 1 FROM studio_workflow_stage_links w WHERE w.scope_id=d.scope_id AND d.slot='')
   AND (SELECT COUNT(*) FROM studio_deferred_drafts WHERE scope_id = ?1) < ?4
   AND (SELECT COUNT(*) FROM studio_deferred_drafts) < ?5
 ON CONFLICT(scope_id, slot) DO NOTHING
@@ -99,6 +100,7 @@ WHERE q.scope_id = ?1 ORDER BY q.id"#,
                    WHERE d.scope_id=?2 AND d.slot=?3 AND d.revision=?4 AND d.prompt IS NOT NULL)
                AND NOT EXISTS(SELECT 1 FROM studio_draft_attachments a
                    WHERE a.scope_id=?2 AND a.slot=?3)
+               AND NOT EXISTS(SELECT 1 FROM studio_workflow_stage_links w WHERE w.scope_id=?2 AND ?3='')
                AND (?3='' OR EXISTS(SELECT 1 FROM turn_intents t
                    WHERE t.scope_id=?2 AND t.native_thread_id=?3))
                AND NOT EXISTS(SELECT 1 FROM turn_intents t WHERE t.scope_id=?2
@@ -255,7 +257,7 @@ mod tests {
         let (temp,catalog,a,_b) = fixture();
         // Recreate the actual v9 schema; current fixtures normally use v10.
         catalog.connect().unwrap().execute_batch(
-            "DROP TABLE studio_project_memory; DROP TABLE studio_workflow_handoffs; DROP TABLE studio_workflow_plans; DROP TABLE studio_deferred_drafts;"
+            "DROP TRIGGER studio_workflow_stage_revision; DROP TRIGGER studio_workflow_stage_deleted; DROP TABLE studio_workflow_stage_links; DROP TABLE studio_workflow_runs; DROP TABLE studio_project_memory; DROP TABLE studio_workflow_handoffs; DROP TABLE studio_workflow_plans; DROP TABLE studio_deferred_drafts;"
         ).unwrap();
         catalog.connect().unwrap().execute_batch(
             include_str!("deferred_queue.sql")
