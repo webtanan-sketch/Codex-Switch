@@ -192,6 +192,7 @@ try {
   await evaluate(`${stagedFile}.click()`);
   await waitFor(`${gitScope}.querySelector('.studio-git-patch pre')?.textContent.includes('Staged <script>')`);
   assert.equal(await evaluate(`${gitScope}.querySelector('.studio-git-patch script')===null`),true);
+  assert.equal(await evaluate(`${gitScope}.querySelector('.studio-git-patch .studio-diff-view')!==null`),true);
   assert.deepEqual(await evaluate("window.testCalls.find(call=>call.command==='read_studio_project_patch').args"), {projectId:'project-a',changeId:'fixture-staged'});
   await evaluate(`${gitScope}.querySelectorAll('li button')[2].click()`);
   await waitFor(`${gitScope}.querySelector('.studio-git-patch')?.textContent.includes('Preview hidden for protected content.')`);
@@ -493,6 +494,8 @@ try {
   await evaluate("window.streamStudioChat(''); window.requestStudioApproval(7)");
   await waitFor("document.querySelector('.studio-approval pre')?.textContent.includes('+<b>safe</b>')");
   assert.equal(await evaluate("document.querySelector('.studio-approval pre b') !== null"), false);
+  assert.equal(await evaluate("document.querySelector('.studio-approval .studio-diff-row.is-added')?.textContent.includes('+<b>safe</b>')"),true);
+  assert.equal(await evaluate("document.querySelector('.studio-approval .studio-diff-row.is-added')?.dataset.newLine"),"");
   await click('Decline request', "document.querySelector('.studio-approval')");
   await waitFor("!document.querySelector('.studio-approval')");
   await evaluate("window.requestStudioApproval(8)");

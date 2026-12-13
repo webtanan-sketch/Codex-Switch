@@ -8,6 +8,7 @@ import {StudioCommandLogs} from "./StudioCommandLogs";
 import {StudioMessageBody} from "./StudioMessageBody";
 import {isNearConversationEnd} from "./studio-scroll";
 import {StudioIcon} from "./StudioIcon";
+import {StudioDiffView} from "./StudioDiffView";
 
 const operations = {add: "افزودن", update: "ویرایش", delete: "حذف"};
 const commandStates: Record<StudioCommandActivity["state"], string> = {
@@ -333,7 +334,7 @@ export function StudioChat({projectId, profileId, selectedThread, disabled, onBu
         {approval.files.map((file, index) => <li key={index}>
           <strong>{t(file.moveTo ? "جابه‌جایی" : operations[file.operation])} · <bdi dir="ltr">{file.path}</bdi></strong>
           {file.moveTo && <p>{t("مسیر مقصد")} · <bdi dir="ltr">{file.moveTo}</bdi></p>}
-          <pre dir="ltr" tabIndex={0} aria-label={t("پیش‌نمایش تغییرات فایل")}>{file.diff}</pre>
+          <StudioDiffView source={file.diff} label={t("پیش‌نمایش تغییرات فایل")} t={t}/>
         </li>)}
       </ul>
       <div className="studio-project-tabs">

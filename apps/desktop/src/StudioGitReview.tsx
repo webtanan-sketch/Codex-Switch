@@ -1,5 +1,6 @@
 import {useState} from "react";
 import {invoke} from "@tauri-apps/api/core";
+import {StudioDiffView} from "./StudioDiffView";
 import type {StudioProjectChange, StudioProjectChanges, StudioReviewPatch} from "@codex-manager/shared-types";
 
 const errors: Record<string, string> = {
@@ -37,13 +38,6 @@ const groups = [
 function message(error: unknown) {
   const code = String(error);
   return Object.hasOwn(errors, code) ? errors[code] : errors["git-read"];
-}
-
-function lineClass(line: string) {
-  if (line.startsWith("+")) return "git-review-added";
-  if (line.startsWith("-")) return "git-review-removed";
-  if (line.startsWith("@@")) return "git-review-hunk";
-  return undefined;
 }
 
 export function StudioGitReview({projectId, t}: {projectId: string; t: (message: string) => string}) {
@@ -112,9 +106,7 @@ export function StudioGitReview({projectId, t}: {projectId: string; t: (message:
       <h4><bdi>{selected.path}</bdi></h4>
       {patch.kind === "text"
         ? <>
-          <pre dir="ltr" tabIndex={0} aria-label={t("متن تغییرات")}>
-            {patch.patch.split("\n").map((line, index) => <span className={lineClass(line)} key={index}>{line}{"\n"}</span>)}
-          </pre>
+          <StudioDiffView source={patch.patch} label={t("متن تغییرات")} t={t}/>
           {patch.truncated && <p className="hint">{t("بخشی از تغییرات این فایل نمایش داده شده است.")}</p>}
         </>
         : <p>{t(descriptions[patch.kind])}</p>}

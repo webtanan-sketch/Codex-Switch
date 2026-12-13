@@ -1,5 +1,11 @@
 # Validation record
 
+## V2 course correction — shared diff review (2026-12-13)
+
+Git review and file-approval previews now share a read-only diff component with displayed addition/removal counts, old/new hunk line numbers where available, safe literal rendering, horizontal scrolling, and explicit source-text clipboard copying. Counts describe only the supplied preview; incomplete fragments are not assigned invented line numbers. No patch application, command execution or approval policy changed.
+
+Five standalone Node tests passed and the parser passed strict TypeScript checking. Exact tested parser/test Git blobs: 67dfa09bd74105f98eb20ba8d78f5884ee90f993 and caecacd6bb9f2016c9b2cbb1ab89503b855c0886. Added Moli assertions for shared review rendering and unnumbered approval fragments. The full desktop build, native clipboard, Moli fixture and actual screenshots remain unexecuted.
+
 ## V2 course correction — submission feedback and locale-neutral message roles (2026-12-13)
 
 The composer now distinguishes an accepted start request from a rejected one; the chat returns a boolean after the native invocation, and a rejected dispatch preserves message options rather than clearing the command-log preference. A synchronous in-flight guard prevents duplicate submit events while the encrypted draft is being saved and dispatched. This is not a guarantee of remote completion or permission to replay ambiguous requests. Existing runtime recovery behavior remains authoritative. Message styling now uses semantic role data rather than translated accessible names, including read-only history.

@@ -538,3 +538,23 @@ footer > span:last-child { margin-inline-start: auto; }
     scroll-behavior: auto !important; animation-duration: 0.01ms !important; transition-duration: 0.01ms !important;
   }
 }
+
+/* Shared read-only diff presentation: line numbers are visual gutters,
+   original +/- markers remain in the text, and copy uses the source string. */
+.studio-diff-view { min-inline-size: 0; border: 1px solid var(--studio-border, var(--line)); border-radius: 10px; background: #10191a; overflow: hidden; }
+.studio-diff-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 10px; background: var(--studio-panel, var(--surface)); border-block-end: 1px solid var(--line); }
+.studio-diff-toolbar button { min-height: 28px; padding: 3px 8px; font-size: 12px; }
+.studio-diff-counts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; }
+.studio-diff-counts small { color: var(--muted); }
+.studio-diff-add-count { color: #b6e5bb; }
+.studio-diff-remove-count { color: #ffc0c9; }
+.studio-diff-view pre.studio-diff-source { display: block; margin: 0; padding: 6px 0; max-block-size: 32rem; overflow: auto; border: 0; border-radius: 0; background: #10191a; font: 12px/1.65 Consolas, ui-monospace, monospace; white-space: pre; text-align: left; }
+.studio-diff-source .studio-diff-row { display: inline-block; min-inline-size: 100%; padding: 0 10px 0 0; box-sizing: border-box; }
+.studio-diff-row::before, .studio-diff-row::after { display: inline-block; inline-size: 4.5em; padding-inline-end: .6em; color: #a7bbb8; text-align: right; user-select: none; }
+.studio-diff-row::before { content: attr(data-old-line) " " attr(data-new-line); inline-size: 10em; border-inline-end: 1px solid #334343; margin-inline-end: .8em; }
+.studio-diff-source .is-added { color: #b6e5bb; background: #152e25; }
+.studio-diff-source .is-removed { color: #ffc0c9; background: #3a232b; }
+.studio-diff-source .is-hunk { color: #a4d6e1; background: #182b36; }
+.studio-diff-source .is-meta { color: var(--muted); }
+.studio-approval .studio-diff-source { max-block-size: 14rem; }
+.studio-diff-view > .hint { padding: 6px 10px; }
