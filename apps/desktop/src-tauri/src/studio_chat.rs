@@ -626,6 +626,25 @@ pub(super) async fn read_studio_command_log(
     .map_err(|_| "storage")?
 }
 
+/// Read-only local telemetry. No native model calls or account selection.
+#[tauri::command]
+pub(super) async fn read_studio_resources(
+    handle: tauri::AppHandle,
+) -> Result<codex_runtime::HostResources, &'static str> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let app = handle.state::<App>();
+        let occupied = {
+            let jobs = app.studio_chat.lock().map_err(|_| "storage")?;
+            let mut count = 0;
+            for job in jobs.0.values() {
+                if job.blocks_replacement()? { count += 1; }
+            }
+            count
+        };
+        Ok(codex_runtime::sample_host_resources(occupied))
+    }).await.map_err(|_| "storage")?
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct ActiveStudioRun {
@@ -646,13 +665,16 @@ pub(super) async fn list_studio_active_runs(
         let app = handle.state::<App>();
         let candidates: Vec<_> = app.studio_chat.lock().map_err(|_| "storage")?
             .0.values().cloned().collect();
+        let mut protected = Vec::new();
+        for job in candidates {
+            if job.blocks_replacement()? { protected.push(job); }
+        }
+        // Avoid vault/catalog reads while the workspace is idle.
+        if protected.is_empty() { return Ok(Vec::new()); }
         let profiles = app.manager.state().map_err(|_| "storage")?.profiles;
         let catalog = catalog(&app);
         let mut active = Vec::new();
-        for job in candidates {
-            if !job.blocks_replacement()? {
-                continue;
-            }
+        for job in protected {
             if !profiles.iter().any(|profile| profile.id == job.profile && !profile.disabled
                 && profile.identity.fingerprint == job.identity.identity.fingerprint)
             {

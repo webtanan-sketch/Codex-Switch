@@ -1,5 +1,11 @@
 # Validation record
 
+## V2 course correction — host resource diagnostics (2026-12-13)
+
+Added a local host sample using Rust available_parallelism and Win32 GlobalMemoryStatusEx for physical memory. Non-Windows or unavailable memory measurements remain unknown. A conservative additional-local-worker planning hint reserves 2 GiB for the system, estimates 2 GiB per worker, uses half the available CPU parallelism (minimum one) and caps planned CPU slots at four. The currently enforced global dispatch limit remains one. This is neither CPU utilization nor per-process memory accounting, hard resource enforcement or evidence that more inference capacity is available. The UI samples on demand while its disclosure is open and stops on close. Idle activity checks now skip profile/catalog reads when no protected runs exist. No provider calls, quota routing or automatic dispatch added.
+
+Three pure Rust tests and a synthetic UI scenario are included. Rust compiler, Windows API integration, full desktop build and Moli execution are unavailable in this editing environment; tests have not been run. Reference: https://learn.microsoft.com/en-us/windows/win32/api/sysinfoapi/nf-sysinfoapi-globalmemorystatusex
+
 ## V2 course correction — global project activity (2026-12-13)
 
 Added a metadata-only desktop command and compact Workspace activity disclosure that polls local active runs independently of the selected project view. No native provider request, prompts or command output are returned. Existing profile fingerprint and authorized scope checks filter inaccessible runs. Status includes starting, running, stopping, pending file approval and settling a steering receipt. Clicking an entry reopens its project through the existing explicit authorization flow; it does not switch accounts or dispatch a message. Failed reads clear stale status rather than claiming no runs. Polling stops when Workspace unmounts. Added a synthetic Moli scenario for active project close/reopen and terminal-state removal. Full desktop build, Rust tests, Moli and native Windows acceptance are unexecuted in this environment. Still single active turn; the panel does not measure CPU/RAM or imply parallel execution.

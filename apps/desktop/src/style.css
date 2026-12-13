@@ -602,3 +602,12 @@ footer > span:last-child { margin-inline-start: auto; }
 .studio-global-activity-name { display: grid; min-inline-size: 0; gap: 2px; overflow-wrap: anywhere; }
 .studio-global-activity-state { color: var(--warning); overflow-wrap: anywhere; }
 .studio-global-activity-error { color: var(--error); font-size: 12px; }
+
+/* On-demand local host diagnostics; no provider usage. */
+.studio-resources { border-block-end: 1px solid var(--line); padding-block: 6px; }
+.studio-resources > summary { cursor: pointer; color: var(--studio-secondary, var(--muted)); font-size: 12px; }
+.studio-resource-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(150px,100%),1fr)); gap: 8px; margin-block: 9px; }
+.studio-resource-grid > div { background: var(--studio-inset, #111a1b); border: 1px solid var(--studio-border, var(--line)); border-radius: 9px; padding: 8px 10px; min-inline-size: 0; }
+.studio-resource-grid dt { color: var(--muted); font-size: 11px; }
+.studio-resource-grid dd { margin: 4px 0 0; font-size: 16px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.studio-resources .hint { margin-block: 5px; font-size: 11px; }

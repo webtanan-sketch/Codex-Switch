@@ -181,6 +181,14 @@ export interface StudioSteeringIntent {
   id: string; threadId: string; turnId: string; draftRevision: number;
   status: "pending" | "unknown"; createdAt: number;
 }
+export interface StudioHostResources {
+  logicalParallelism: number | null;
+  totalMemoryMib: number | null;
+  availableMemoryMib: number | null;
+  occupiedRunSlots: number;
+  currentDispatchLimit: number;
+  additionalWorkerHint: number | null;
+}
 export interface ActiveStudioRun {
   projectId: string; profileId: string; id: string;
   state: "starting" | "running" | "stopping" | "settling";

@@ -184,6 +184,12 @@ try {
   await waitFor("document.querySelector('.studio-project-detail')?.textContent.includes('feature/studio')");
   assert.equal(await evaluate(`${searchScope}.querySelector('.studio-search-results')===null`),true);
   console.log('PASS: choose and reopen local projects, cancellation, Git metadata and open-project switching');
+  assert.equal(await evaluate("window.testCalls.some(call=>call.command==='read_studio_resources')"),false);
+  await evaluate("document.querySelector('.studio-resources').open=true");
+  await waitFor("document.querySelector('.studio-resource-grid')?.textContent.includes('8 GiB') || document.querySelector('.studio-resource-grid')?.textContent.includes('8.0 GiB')");
+  assert.equal(await evaluate("document.querySelector('.studio-resource-grid [data-resource=slots]').textContent"),'0 / 1');
+  await evaluate("document.querySelector('.studio-resources').open=false");
+  console.log('PASS: on-demand local resource diagnostics report fixture values and current single-run limit');
   const gitScope = "document.querySelector('.studio-git-review')";
   await click('Show changes', gitScope);
   await waitFor(`${gitScope}.querySelectorAll('li').length===3`);

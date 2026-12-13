@@ -545,6 +545,8 @@ fn main() {
             #[cfg(feature = "studio-v2")]
             studio_chat::list_studio_active_runs,
             #[cfg(feature = "studio-v2")]
+            studio_chat::read_studio_resources,
+            #[cfg(feature = "studio-v2")]
             studio_chat::list_studio_command_logs,
             #[cfg(feature = "studio-v2")]
             studio_chat::read_studio_command_log,
