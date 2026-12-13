@@ -181,6 +181,11 @@ export interface StudioSteeringIntent {
   id: string; threadId: string; turnId: string; draftRevision: number;
   status: "pending" | "unknown"; createdAt: number;
 }
+export interface ActiveStudioRun {
+  projectId: string; profileId: string; id: string;
+  state: "starting" | "running" | "stopping" | "settling";
+  awaitingApproval: boolean;
+}
 export interface StudioChatSnapshot {
   id: string;
   threadId: string | null;

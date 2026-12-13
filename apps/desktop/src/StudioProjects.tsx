@@ -5,6 +5,7 @@ import type {Language} from "./i18n";
 import {StudioSessionScope} from "./StudioSessionScope";
 import {StudioGitReview} from "./StudioGitReview";
 import {StudioProjectSearch} from "./StudioProjectSearch";
+import {StudioActiveRuns} from "./StudioActiveRuns";
 
 const errors: Record<string, string> = {
   busy: "پنجرهٔ انتخاب پوشه باز است.",
@@ -88,6 +89,8 @@ export function StudioProjects({language, profiles, t}: {
       </div>
     </header>
     {error && <p className="usage-error" role="status">{t(error)}</p>}
+    <StudioActiveRuns projects={recent} profiles={profiles} activeId={activeId} disabled={busy}
+      onOpen={id => void openProject(() => invoke<OpenedStudioProject>("open_studio_project", {id}))} t={t}/>
     {current && <details className="studio-project-context">
       <summary>{t("جزئیات پروژه")}</summary>
       <dl className="studio-project-detail">

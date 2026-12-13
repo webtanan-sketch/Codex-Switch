@@ -626,6 +626,64 @@ pub(super) async fn read_studio_command_log(
     .map_err(|_| "storage")?
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct ActiveStudioRun {
+    project_id: String,
+    profile_id: String,
+    id: String,
+    state: &'static str,
+    awaiting_approval: bool,
+}
+
+/// Metadata only; no prompt, output, credential or provider request. Copy
+/// handles under the registry lock and perform local scope checks outside it.
+#[tauri::command]
+pub(super) async fn list_studio_active_runs(
+    handle: tauri::AppHandle,
+) -> Result<Vec<ActiveStudioRun>, &'static str> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let app = handle.state::<App>();
+        let candidates: Vec<_> = app.studio_chat.lock().map_err(|_| "storage")?
+            .0.values().cloned().collect();
+        let profiles = app.manager.state().map_err(|_| "storage")?.profiles;
+        let catalog = catalog(&app);
+        let mut active = Vec::new();
+        for job in candidates {
+            if !job.blocks_replacement()? {
+                continue;
+            }
+            if !profiles.iter().any(|profile| profile.id == job.profile && !profile.disabled
+                && profile.identity.fingerprint == job.identity.identity.fingerprint)
+            {
+                continue;
+            }
+            let Some(scope) = catalog.authorized_scope(&job.project, &job.profile).map_err(project_error)? else {
+                continue;
+            };
+            if scope.id != job.scope.id || scope.home != job.scope.home
+                || scope.project_folder != job.scope.project_folder {
+                continue;
+            }
+            let snapshot = job.snapshot()?;
+            let state = match snapshot.state {
+                "starting" | "running" | "stopping" => snapshot.state,
+                _ => match job.steering_in_flight.try_lock() {
+                    Ok(_) => continue,
+                    Err(std::sync::TryLockError::WouldBlock) => "settling",
+                    Err(std::sync::TryLockError::Poisoned(_)) => return Err("storage"),
+                },
+            };
+            active.push(ActiveStudioRun {
+                project_id: job.project.clone(), profile_id: job.profile.clone(),
+                id: snapshot.id.clone(), state,
+                awaiting_approval: snapshot.approval.is_some(),
+            });
+        }
+        Ok(active)
+    }).await.map_err(|_| "storage")?
+}
+
 #[tauri::command]
 pub(super) fn read_studio_chat(
     app: tauri::State<App>,

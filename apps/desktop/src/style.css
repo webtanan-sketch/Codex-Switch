@@ -591,3 +591,14 @@ footer > span:last-child { margin-inline-start: auto; }
 .studio-steering-recovery h4 { font-size: 13px; }
 .studio-steering-recovery li bdi { min-inline-size: 0; overflow-wrap: anywhere; }
 .studio-steer-hint { line-height: 1.65; }
+
+/* Global run activity is independent of the selected project view. */
+.studio-global-activity { border-block-end: 1px solid var(--line); padding-block: 6px; }
+.studio-global-activity > summary { cursor: pointer; color: var(--studio-secondary, var(--muted)); font-size: 12px; }
+.studio-global-activity > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.studio-global-activity-list { display: grid; gap: 5px; list-style: none; padding: 6px 0 0; margin: 0; max-block-size: 150px; overflow: auto; }
+.studio-global-activity-list button { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; text-align: start; width: 100%; font-size: 12px; background: var(--studio-panel, var(--surface)); border-radius: 8px; }
+.studio-global-activity-list button[aria-current="true"] { border-color: var(--accent); }
+.studio-global-activity-name { display: grid; min-inline-size: 0; gap: 2px; overflow-wrap: anywhere; }
+.studio-global-activity-state { color: var(--warning); overflow-wrap: anywhere; }
+.studio-global-activity-error { color: var(--error); font-size: 12px; }

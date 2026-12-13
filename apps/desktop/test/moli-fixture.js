@@ -124,6 +124,11 @@
         projectDefaults.set(args.projectId,args.profileId);
         return true;
       }
+      if (command === 'list_studio_active_runs') {
+        const run = studioChat?.snapshot;
+        if (!run || !['starting','running','stopping'].includes(run.state)) return [];
+        return [{projectId:studioChat.projectId,profileId:studioChat.profileId,id:run.id,state:run.state,awaitingApproval:Boolean(run.approval)}];
+      }
       if (command === 'list_studio_projects') return [firstProject];
       if (command === 'choose_studio_project') return projectPicks++ === 0 ? fixtureProject(secondProject) : null;
       if (command === 'open_studio_project') {

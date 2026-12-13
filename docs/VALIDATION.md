@@ -1,5 +1,9 @@
 # Validation record
 
+## V2 course correction — global project activity (2026-12-13)
+
+Added a metadata-only desktop command and compact Workspace activity disclosure that polls local active runs independently of the selected project view. No native provider request, prompts or command output are returned. Existing profile fingerprint and authorized scope checks filter inaccessible runs. Status includes starting, running, stopping, pending file approval and settling a steering receipt. Clicking an entry reopens its project through the existing explicit authorization flow; it does not switch accounts or dispatch a message. Failed reads clear stale status rather than claiming no runs. Polling stops when Workspace unmounts. Added a synthetic Moli scenario for active project close/reopen and terminal-state removal. Full desktop build, Rust tests, Moli and native Windows acceptance are unexecuted in this environment. Still single active turn; the panel does not measure CPU/RAM or imply parallel execution.
+
 ## V2 course correction — protected run admission (2026-12-13)
 
 The bounded 16-scope snapshot registry now admits new runs only when it can retain all protected entries. Replacement of the same active scope is refused; a full cache can evict only an explicitly eligible terminal entry. A failed admission/predicate check leaves the existing cache unchanged, and an undispatched intent is closed before returning an error. The global dispatch and profile renewal gates also protect a terminal snapshot whose steering acknowledgement is still being journaled. No waiting on a steering mutex while holding the registry. This remains a single-active-turn product; no quota-driven reassignment or concurrency activation. The cache cap controls retained snapshots, not measured CPU/RAM usage.

@@ -450,8 +450,10 @@ try {
   await waitFor("Array.from(document.querySelectorAll('.studio-chat button')).some(button=>button.textContent.includes('Stop response'))");
   await waitFor(`document.querySelector('#studio-prompt')?.value===${JSON.stringify(nextDraft)}`);
   console.log('PASS: switch to saved chat and return while a response keeps running; next draft retained');
+  await waitFor("document.querySelector('.studio-global-activity-list [data-run-state=running]')!==null");
   await click('Close active project', "document.querySelector('.studio-project-actions')");
-  await evaluate("(()=>{const list=document.querySelector('.studio-project-recents');list.open=true;[...list.querySelectorAll('.studio-project-list button')].find(button=>button.textContent.includes('پروژهٔ فارسی')).click();})()");
+  await waitFor("document.querySelector('.studio-global-activity-list [data-run-state=running]')!==null");
+  await evaluate("(()=>{const panel=document.querySelector('.studio-global-activity');panel.open=true;panel.querySelector('.studio-global-activity-list button').click();})()");
   await waitFor(`document.querySelector('.studio-chat .studio-chat-transcript')?.textContent.includes('پاسخ Codex <b>safe</b>') && document.querySelector('#studio-prompt')?.value===${JSON.stringify(nextDraft)}`);
   assert.equal(await evaluate("window.testCalls.filter(call=>call.command==='start_studio_chat').length"),1);
   await waitFor("window.testCalls.some(call=>call.command==='read_studio_chat' && call.args.knownId==='1')");
@@ -476,6 +478,8 @@ try {
   await evaluate("window.streamStudioChat('پاسخ متوقف شد', 'interrupted')");
   await waitFor("[...document.querySelectorAll('.studio-chat [role=status]')].some(item=>item.textContent.includes('Response stopped.'))");
   assert.deepEqual(await evaluate("window.testCalls.find(call=>call.command==='stop_studio_chat').args"), {projectId:'project-a',profileId:'b',id:'1'});
+  await waitFor("document.querySelector('.studio-global-activity-list [data-run-state]')===null");
+  console.log('PASS: global activity survives project close and clears after terminal state');
   await waitFor("document.querySelector('.studio-steering-recovery li button')?.disabled===false");
   await click('I reviewed history; dismiss warning', "document.querySelector('.studio-steering-recovery')");
   await waitFor("document.querySelector('.studio-steering-recovery')===null && document.querySelector('#studio-prompt')?.value==='Keep uncertain follow-up'");
