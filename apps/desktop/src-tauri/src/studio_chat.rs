@@ -91,6 +91,21 @@ impl ChatJob {
         ))
     }
 
+    /// A native terminal snapshot does not necessarily mean its steering
+    /// caller finished the durable acknowledgement. Keep that run protected
+    /// until the caller releases its in-flight guard. Never wait on it while
+    /// the registry is locked.
+    fn blocks_replacement(&self) -> Result<bool, &'static str> {
+        if self.is_running()? {
+            return Ok(true);
+        }
+        match self.steering_in_flight.try_lock() {
+            Ok(_guard) => Ok(false),
+            Err(std::sync::TryLockError::WouldBlock) => Ok(true),
+            Err(std::sync::TryLockError::Poisoned(_)) => Err("storage"),
+        }
+    }
+
     fn request_stop(&self, snapshot: &mut ChatSnapshot) {
         if matches!(snapshot.state, "starting" | "running") {
             self.stop.store(true, Ordering::Relaxed);
@@ -107,7 +122,7 @@ pub(super) struct ChatJobs(ScopedRuns<Arc<ChatJob>>);
 impl ChatJobs {
     fn any_running(&self) -> Result<bool, &'static str> {
         for job in self.0.values() {
-            if job.is_running()? {
+            if job.blocks_replacement()? {
                 return Ok(true);
             }
         }
@@ -116,7 +131,7 @@ impl ChatJobs {
 
     pub(super) fn running_for(&self, profile: &str) -> Result<bool, &'static str> {
         for job in self.0.values().filter(|job| job.profile == profile) {
-            if job.is_running()? {
+            if job.blocks_replacement()? {
                 return Ok(true);
             }
         }
@@ -292,7 +307,15 @@ pub(super) async fn start_studio_chat(
             scope,
             snapshot: Mutex::new(snapshot.clone()),
         });
-        jobs.0.insert(job.project.clone(), job.profile.clone(), job.clone());
+        // No worker is launched until admission succeeds. Close a recorded
+        // but undispatched intent if the cache cannot admit this run.
+        if let Err(error) = jobs.0.try_insert(
+            job.project.clone(), job.profile.clone(), job.clone(),
+            |cached| Ok(!cached.blocks_replacement()?),
+        ) {
+            catalog.finish_turn_intent(intent, "failed").map_err(project_error)?;
+            return Err(error);
+        }
         drop(jobs);
         drop(login);
         let worker_handle = handle.clone();

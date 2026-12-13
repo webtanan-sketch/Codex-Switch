@@ -1,5 +1,11 @@
 # Validation record
 
+## V2 course correction — protected run admission (2026-12-13)
+
+The bounded 16-scope snapshot registry now admits new runs only when it can retain all protected entries. Replacement of the same active scope is refused; a full cache can evict only an explicitly eligible terminal entry. A failed admission/predicate check leaves the existing cache unchanged, and an undispatched intent is closed before returning an error. The global dispatch and profile renewal gates also protect a terminal snapshot whose steering acknowledgement is still being journaled. No waiting on a steering mutex while holding the registry. This remains a single-active-turn product; no quota-driven reassignment or concurrency activation. The cache cap controls retained snapshots, not measured CPU/RAM usage.
+
+Added two pure Rust registry tests for protected replacement, eviction selection, full capacity and predicate failure; adapted existing tests to the admission API. The Rust compiler and native Windows environment are unavailable, so these tests and integrated builds are not executed. No release readiness claimed.
+
 ## V2 course correction — terminal and steering acknowledgement ordering (2026-12-13)
 
 When the acknowledged native turn reaches a terminal state while a steering request is still on the wire, preserve the terminal outcome and wait only within the existing steering acknowledgement deadline. No further steering, interrupt or approval request is dispatched after terminal status. A matching late acceptance or rejection is recorded separately; a disconnect after an authoritative terminal result leaves the steering result unknown without inventing a failed turn or retrying the message. A foreign/malformed response is still a protocol error. This reduces an avoidable ambiguity before future persistent connection reuse; it does not make the transport automatically reusable.
