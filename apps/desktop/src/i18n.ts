@@ -553,4 +553,10 @@ export const english: Record<string,string> = {
   "سازگاری و ابزارها": "Compatibility and tools",
   "این پروژه برای گفت‌وگو آماده نیست": "This project is not ready for a conversation",
   "گزینه‌های پیام": "Message options",
+  "خط جدید": "New line",
+  "ارسال": "Send",
+  "نمایش نوار گفتگوها": "Show conversation sidebar",
+  "جمع کردن نوار گفتگوها": "Collapse conversation sidebar",
+  "روی چه چیزی کار کنیم؟": "What shall we work on?",
+  "دستور توسعه، بررسی کد یا سؤال خود را بنویسید. می‌توانید فایل یا تصویر مرتبط را هم اضافه کنید.": "Describe a development task, code review, or question. You can also attach a related file or image.",
 };

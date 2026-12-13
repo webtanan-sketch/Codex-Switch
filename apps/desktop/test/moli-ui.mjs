@@ -328,6 +328,15 @@ try {
   console.log('PASS: list Codex chats and switch between native and Studio conversation tabs');
   const prompt = 'این فایل را توضیح بده';
   await waitFor("document.querySelector('#studio-prompt')?.disabled===false");
+  await evaluate("document.querySelector('.studio-sidebar-toggle').click()");
+  await waitFor("document.querySelector('#studio-conversation-sidebar')?.hidden===true && document.querySelector('.studio-sidebar-toggle')?.getAttribute('aria-expanded')==='false'");
+  assert.equal(await evaluate("document.querySelector('#studio-prompt')?.disabled===false"),true);
+  assert.equal(await evaluate("document.querySelector('.studio-header-new')!==null"),true);
+  await evaluate("document.querySelector('.studio-sidebar-toggle').click()");
+  await waitFor("document.querySelector('#studio-conversation-sidebar')?.hidden===false && document.querySelector('.studio-sidebar-toggle')?.getAttribute('aria-expanded')==='true'");
+  assert.equal(await evaluate("document.querySelector('.studio-composer-toolbar .studio-attach-action')!==null && document.querySelector('.studio-composer-toolbar button[type=submit]')!==null"),true);
+  assert.equal(await evaluate("document.querySelector('#studio-prompt').getAttribute('aria-describedby').split(' ').every(id=>document.getElementById(id))"),true);
+  console.log('PASS: collapsible sidebar, persistent composer and accessible toolbar');
   await evaluate("document.querySelector('.studio-chat-diagnostics').open=true");
   await click('Studio token report', "document.querySelector('.studio-chat')");
   await waitFor("document.querySelector('.studio-token-table tbody')?.textContent.includes('openai/fixture-model')");

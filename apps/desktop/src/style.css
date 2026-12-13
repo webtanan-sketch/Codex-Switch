@@ -461,3 +461,80 @@ footer > span:last-child { margin-inline-start: auto; }
   .studio-chat .studio-composer { position: static; max-block-size: min(44vh, 350px); overflow-y: auto; }
   .studio-chat > .studio-approval { max-block-size: min(28vh, 240px); overflow-y: auto; }
 }
+
+/* Workspace visual system v2: scoped tokens, compact controls, logical
+   directions, keyboard focus and reduced motion. Account pages keep their theme. */
+.app-main-studio {
+  --studio-panel: #172121;
+  --studio-inset: #111a1b;
+  --studio-hover: #223131;
+  --studio-border: #344747;
+  --studio-text: #eef4f3;
+  --studio-secondary: #a7bbb8;
+  --studio-radius: 12px;
+  --studio-control: 36px;
+  --studio-gap: 8px;
+}
+.studio-icon { inline-size: 17px; block-size: 17px; flex: none; vertical-align: middle; }
+.studio-session-layout.is-sidebar-collapsed { grid-template-columns: minmax(0,1fr); }
+.studio-thread-sidebar[hidden] { display: none !important; }
+.studio-chat-heading-text { flex: 1; min-inline-size: 0; }
+.studio-chat-header .studio-sidebar-toggle { flex: none; display: grid; place-items: center; padding: 0; inline-size: var(--studio-control); min-block-size: var(--studio-control); background: transparent; }
+.studio-header-new, .studio-sidebar-actions button, .studio-attach-action, .studio-send-action, .studio-stop-action { display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
+.studio-sidebar-actions { grid-template-columns: minmax(0,1fr); }
+.studio-sidebar-actions button:not(.primary) { background: transparent; color: var(--studio-secondary); }
+.studio-thread-sidebar .studio-session-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 3px; }
+.studio-thread-sidebar .studio-session-list button { display: flex; align-items: center; gap: 7px; width: 100%; min-width: 0; text-align: start; border-color: transparent; background: transparent; }
+.studio-thread-sidebar .studio-session-list button bdi { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.studio-thread-sidebar .studio-session-list button[aria-current="page"] { background: #233729; border-color: #3b5741; color: var(--accent); }
+.studio-thread-sidebar .studio-session-list button:hover:enabled, .studio-open-view-select:hover:enabled { background: var(--studio-hover); }
+.studio-open-view-select, .studio-thread-sidebar .studio-session-list button { border-radius: 8px; min-height: var(--studio-control); }
+.studio-open-view-close { border-radius: 8px; min-block-size: var(--studio-control); }
+.studio-chat .studio-composer { padding: 10px 12px; border-color: var(--studio-border); border-radius: 16px; background: var(--studio-panel); box-shadow: 0 8px 26px #0003; gap: var(--studio-gap); }
+.studio-chat .studio-composer:focus-within { border-color: #7d9d78; }
+.studio-chat .studio-composer textarea { border: 0; background: transparent; padding: 8px 6px; min-block-size: 56px; max-block-size: 150px; line-height: 1.65; outline-offset: -2px; }
+.studio-chat .studio-composer textarea::placeholder { color: var(--studio-secondary); opacity: 1; }
+@supports (field-sizing: content) {
+  .studio-chat .studio-composer textarea { field-sizing: content; resize: none; overflow-y: auto; }
+}
+.studio-composer-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--studio-gap); }
+.studio-composer-toolbar .studio-composer-actions { margin-inline-start: auto; }
+.studio-composer-toolbar button { min-block-size: var(--studio-control); border-radius: 9px; }
+.studio-composer-toolbar .studio-attach-action { background: transparent; color: var(--studio-text); }
+.studio-composer-toolbar .studio-stop-action { background: transparent; border-color: #8c615d; color: var(--error); }
+.studio-composer-toolbar .studio-send-action { gap: 8px; min-width: 0; }
+.studio-composer-options { border: 0; padding-block: 0; }
+.studio-composer-options > summary { width: fit-content; max-width: 100%; padding: 5px 8px; border: 1px solid var(--studio-border); border-radius: 8px; }
+.studio-composer-options > summary .studio-icon { inline-size: 14px; block-size: 14px; margin-inline: 5px; }
+.studio-composer-options[open] { background: var(--studio-inset); border: 1px solid var(--studio-border); padding: 10px; border-radius: var(--studio-radius); }
+.studio-option-count { color: var(--studio-secondary); font-size: 11px; }
+.studio-compose-keys { font-size: 11px; text-align: end; }
+.studio-compose-keys kbd { font: 11px Consolas, monospace; color: var(--studio-text); }
+.studio-composer .studio-attachments { grid-template-columns: repeat(auto-fit,minmax(min(150px,100%),1fr)); gap: 6px; }
+.studio-composer .studio-attachments li { display: grid; align-content: start; gap: 5px; padding: 8px; background: var(--studio-inset); min-inline-size: 0; border-radius: 9px; }
+.studio-attachment-name { display: grid; gap: 2px; min-width: 0; }
+.studio-attachment-name bdi { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.studio-composer .studio-attachments img { max-block-size: 100px; max-inline-size: 100%; object-fit: contain; margin: 0; }
+.studio-composer .studio-attachments pre { max-block-size: 66px; overflow: auto; font-size: 11px; margin: 0; }
+.studio-composer .studio-attachments li > button { justify-self: start; min-height: 30px; padding: 3px 8px; font-size: 12px; }
+.studio-chat-welcome { min-block-size: 180px; display: grid; align-content: center; justify-items: center; gap: 10px; text-align: center; padding: 22px 10px; }
+.studio-chat-welcome h2 { font-size: clamp(18px,2vw,24px); }
+.studio-chat-welcome p { color: var(--studio-secondary); max-inline-size: 44ch; }
+.studio-welcome-icon { display: grid; place-items: center; inline-size: 48px; block-size: 48px; border: 1px solid var(--studio-border); background: var(--studio-panel); border-radius: 15px; color: var(--accent); }
+.studio-welcome-icon .studio-icon { inline-size: 24px; block-size: 24px; }
+.app-main-studio :where(button, summary, textarea, input, select, [tabindex]):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (max-width: 960px) {
+  .studio-composer-toolbar .studio-composer-actions { gap: 5px; }
+  .studio-chat .studio-composer { padding: 9px; }
+  .studio-compose-keys { text-align: start; }
+}
+@media (max-width: 640px) {
+  .studio-header-new { font-size: 12px; padding-inline: 7px; }
+  .studio-composer-toolbar { align-items: stretch; }
+  .studio-composer-toolbar .studio-composer-actions { flex: 1 1 auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .app-main-studio *, .app-main-studio *::before, .app-main-studio *::after {
+    scroll-behavior: auto !important; animation-duration: 0.01ms !important; transition-duration: 0.01ms !important;
+  }
+}

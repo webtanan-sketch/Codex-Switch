@@ -2,6 +2,7 @@ import {useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEven
 import {invoke} from "@tauri-apps/api/core";
 import type {StudioDraft, StudioDraftAttachment, StudioDraftTarget, StudioSkill, StudioSubmissionOptions} from "@codex-manager/shared-types";
 import {StudioSkillPicker} from "./StudioSkillPicker";
+import {StudioIcon} from "./StudioIcon";
 
 const MAX_FILE_BATCH = 4;
 const MAX_BROWSER_BYTES = 8 * 1024 * 1024;
@@ -180,8 +181,9 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, s
     }}
     onDrop={drop} onPaste={paste}>
     {renew && <button type="button" disabled={locked} onClick={renew}>{t("تمدید ورود Studio")}</button>}
-    <label htmlFor="studio-prompt">{t("پیام شما")}</label>
-    <textarea id="studio-prompt" rows={3} dir="auto" value={prompt} maxLength={8192}
+    <label className="sr-only" htmlFor="studio-prompt">{t("پیام شما")}</label>
+    <textarea id="studio-prompt" rows={2} dir="auto" value={prompt} maxLength={8192}
+      aria-describedby="studio-compose-help studio-compose-keys"
       placeholder={t("دستور یا پیام خود را بنویسید…")}
       onKeyDown={event => {
         if (event.key !== "Enter" || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey
@@ -196,13 +198,10 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, s
           void persist(prompt).catch(problem => setError(studioDraftError(problem) ?? messages["draft-storage"]));
         }
       }}/>
-    <button type="button" disabled={locked || files.length >= MAX_FILE_BATCH}
-      onClick={() => void changeFiles(() => invoke<StudioDraft | null>("choose_studio_attachments",
-        {target, language: document.documentElement.lang === "fa" ? "fa" : "en"}))}>{t("افزودن پیوست")}</button>
-    <p className="hint">{t("فایل را اینجا رها کنید یا تصویر را از کلیپ‌بورد بچسبانید.")}</p>
+    <p id="studio-compose-help" className="sr-only">{t("فایل را اینجا رها کنید یا تصویر را از کلیپ‌بورد بچسبانید.")}</p>
     {files.length > 0 && <ul className="studio-attachments" aria-label={t("پیوست‌های پیش‌نویس")}>
       {files.map(file => <li key={file.id}>
-        <div><bdi>{file.name}</bdi> <small>{new Intl.NumberFormat(document.documentElement.lang, {style: "unit", unit: "kilobyte", maximumFractionDigits: 1}).format(file.size / 1024)}</small></div>
+        <div className="studio-attachment-name" title={file.name}><bdi>{file.name}</bdi> <small>{new Intl.NumberFormat(document.documentElement.lang, {style: "unit", unit: "kilobyte", maximumFractionDigits: 1}).format(file.size / 1024)}</small></div>
         {file.kind === "image" && file.preview.startsWith("data:image/png;base64,")
           ? <img src={file.preview} alt={t("پیش‌نمایش تصویر پیوست")} />
           : <pre dir="auto">{file.preview}</pre>}
@@ -215,7 +214,7 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, s
       {t("محتوای پیوست‌های بیرون از پروژه همراه پیام برای Codex ارسال شود.")}
     </label>}
     <details className="studio-composer-options">
-      <summary>{t("گزینه‌های پیام")}</summary>
+      <summary><StudioIcon name="settings"/>{t("گزینه‌های پیام")}{skills.length > 0 && <span className="studio-option-count"> · {skills.length.toLocaleString()}</span>}</summary>
       <StudioSkillPicker projectId={projectId} profileId={profileId} disabled={locked || sendDisabled} selected={skills}
         onChange={selection => {setSkills(selection); setShareExternalSkills(false);}} onLoading={setSkillsLoading} t={t}/>
       {hasExternalSkills && <label className="studio-attachment-consent">
@@ -243,12 +242,23 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, s
     {(error || tooLong || badBudget) && <p className="usage-error" role="status">{
       t(tooLong ? "یک پیام کوتاه‌تر وارد کنید." : badBudget ? "سقف توکن باید یک عدد صحیح مثبت باشد." : error)}</p>}
     {sendDisabled && <p className="hint" role="status">{t("در زمان اجرا می‌توانید پیش‌نویس بعدی را آماده کنید؛ ارسال پس از پایان پاسخ فعال می‌شود.")}</p>}
-    <div className="studio-composer-actions">
-      {stopControl}
-      <button className="primary" type="submit"
-        disabled={sendDisabled || locked || skillsLoading || tooLong || badBudget || shareBlocked || (!prompt.trim() && !files.length)}>
-        {threadId ? t("ارسال پیام در همین نشست") : t("شروع گفت‌وگوی تازه")}
+    <div className="studio-composer-toolbar">
+      <button className="studio-attach-action" type="button" disabled={locked || files.length >= MAX_FILE_BATCH}
+        onClick={() => void changeFiles(() => invoke<StudioDraft | null>("choose_studio_attachments",
+          {target, language: document.documentElement.lang === "fa" ? "fa" : "en"}))}>
+        <StudioIcon name="paperclip"/>{t("افزودن پیوست")}
+        {files.length > 0 && <span className="studio-option-count" aria-hidden="true">{files.length.toLocaleString()}</span>}
       </button>
+      <div className="studio-composer-actions">
+        {stopControl}
+        <button className="primary studio-send-action" type="submit"
+          disabled={sendDisabled || locked || skillsLoading || tooLong || badBudget || shareBlocked || (!prompt.trim() && !files.length)}>
+          {threadId ? t("ارسال پیام در همین نشست") : t("شروع گفت‌وگوی تازه")}<StudioIcon name="send"/>
+        </button>
+      </div>
     </div>
+    <p className="studio-compose-keys hint" id="studio-compose-keys" dir="auto">
+      <kbd dir="ltr">Enter</kbd> {t("ارسال")} · <kbd dir="ltr">Shift+Enter</kbd> {t("خط جدید")}
+    </p>
   </form>;
 }

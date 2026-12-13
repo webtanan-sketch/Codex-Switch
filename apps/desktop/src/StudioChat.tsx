@@ -7,6 +7,7 @@ import {StudioTestResults} from "./StudioTestResults";
 import {StudioCommandLogs} from "./StudioCommandLogs";
 import {StudioMessageBody} from "./StudioMessageBody";
 import {isNearConversationEnd} from "./studio-scroll";
+import {StudioIcon} from "./StudioIcon";
 
 const operations = {add: "افزودن", update: "ویرایش", delete: "حذف"};
 const commandStates: Record<StudioCommandActivity["state"], string> = {
@@ -255,6 +256,11 @@ export function StudioChat({projectId, profileId, selectedThread, disabled, onBu
       {historyBusy && <p role="status">{t("در حال خواندن تاریخچه…")}</p>}
       {historyError && <p className="usage-error" role="status">{t(historyError)}</p>}
     </div>}
+    {!threadId && !snapshot && !initializing && <div className="studio-chat-welcome">
+      <span className="studio-welcome-icon"><StudioIcon name="message"/></span>
+      <h2>{t("روی چه چیزی کار کنیم؟")}</h2>
+      <p>{t("دستور توسعه، بررسی کد یا سؤال خود را بنویسید. می‌توانید فایل یا تصویر مرتبط را هم اضافه کنید.")}</p>
+    </div>}
     {(saved.length > 0 || (snapshot && !pageCursor)) && <div className="studio-chat-transcript">
       {saved.map(message => <article key={`${message.turnId}/${message.id}`} aria-label={t(message.role === "user" ? "پیام شما" : "پاسخ Codex")}>
         <strong>{message.role === "user" ? t("شما") : "Codex"}</strong>
@@ -310,7 +316,7 @@ export function StudioChat({projectId, profileId, selectedThread, disabled, onBu
     </div>}
       </div>
     </div>
-    <div className="studio-chat-status" role="status">
+    <div className="studio-chat-status" role="status" aria-live="polite" aria-atomic="true">
       {snapshot && <p>{t(approval ? "Codex منتظر تصمیم شماست." : states[snapshot.state])}</p>}
       {snapshot?.commandLogProblem && <p className="usage-error">{t("ذخیرهٔ لاگ فرمان‌های این پیام انجام نشد.")}</p>}
       {(error || snapshot?.problem) && <p className="usage-error">{t(error || problemText(snapshot?.problem))}</p>}
@@ -334,8 +340,8 @@ export function StudioChat({projectId, profileId, selectedThread, disabled, onBu
       projectId={projectId} profileId={profileId} threadId={threadId}
       disabled={disabled || busy || historyBusy || initializing || Boolean(running && !snapshot?.turnId)}
       sendDisabled={Boolean(running)}
-      stopControl={running ? <button ref={stopButton} type="button" disabled={busy || snapshot.state === "stopping"} onClick={() => void stop()}>
-        {t("توقف پاسخ")}
+      stopControl={running ? <button className="studio-stop-action" ref={stopButton} type="button" disabled={busy || snapshot.state === "stopping"} onClick={() => void stop()}>
+        <StudioIcon name="stop"/>{t("توقف پاسخ")}
       </button> : undefined}
       onBusyChange={setComposerBusy} onSend={send} renew={snapshot?.state === "sign-in-required" ? onRenew : undefined} t={t}/>
   </section>;

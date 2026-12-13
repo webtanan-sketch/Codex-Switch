@@ -1,5 +1,11 @@
 # Validation record
 
+## V2 course correction — workspace visual system and compact composer (2026-12-13)
+
+Added a scoped dark workspace design layer, shared inline decorative SVG icons, a collapsible conversation sidebar with explicit accessible control and new-chat action when collapsed, compact attachment/submit/stop toolbar, bounded attachment previews, an empty-chat introduction, keyboard hints, and reduced-motion handling. The controls retain the existing invocation, consent, budget, identity and approval behavior. No dependencies or network calls were introduced.
+
+Moli fixture assertions cover sidebar collapse/expand, composer availability and accessible descriptions. The editing environment cannot clone the repository or install desktop dependencies; the native application, UI fixture, TypeScript project build, responsive screenshots, clipboard and DPI acceptance have **not** been run. No claim of visual approval is made. Preserve the existing account manager and provider policies.
+
 ## V2 course correction — conversation layout and scroll policy (2026-12-13)
 
 Desktop chat uses a flexible available-height layout with one primary transcript viewport, a separate composer and visible approval controls. Technical conversation reports and retained command logs are grouped under a collapsed diagnostics disclosure; live budget/command information remains available. Short windows and expanded secondary panels retain outer scrolling rather than clipping controls. The scroll policy follows growing content only while the reader is near the bottom, and offers a jump-to-latest action; older history pages remain explicit.

@@ -4,6 +4,7 @@ import type {Profile, StudioChatSnapshot, StudioProjectThreads, StudioRecoveryIn
 import {StudioChat} from "./StudioChat";
 import {StudioCompatibility} from "./StudioCompatibility";
 import {StudioCodexHistory} from "./StudioCodexHistory";
+import {StudioIcon} from "./StudioIcon";
 
 type Translate = (message: string) => string;
 type ConversationView = {key: string; thread: string | null; native: boolean; title?: string};
@@ -143,6 +144,7 @@ function StudioProjectSessions({projectId, profileId, profiles, selectedId, sele
   const [localChatBusy, setLocalChatBusy] = useState(false);
   const chatBusy = localChatBusy || Boolean(activeRun);
   const [configurationBusy, setConfigurationBusy] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
   const onChatBusyChange = useCallback((busyNow: boolean, running: boolean, id: string | null, thread: string | null) => {
     if (running) {
@@ -361,8 +363,9 @@ function StudioProjectSessions({projectId, profileId, profiles, selectedId, sele
   const statusText = busy ? t("در حال بررسی نشست‌ها…") : error ? t(error) : status ? t(notices[status]) : "";
   const selectedLabel = selectedView.title || (selectedView.thread ? t("گفت‌وگوی ذخیره‌شده") : t("گفت‌وگوی تازه"));
   const selectedType = t(selectedView.native ? "گفت‌وگوی Codex" : "گفت‌وگوی Studio");
-  return <div className="studio-session-layout">
-    <aside className="studio-thread-sidebar" aria-labelledby="studio-sessions-title">
+  const compact = sidebarCollapsed && status === "ready" && runLookup === "ready";
+  return <div className={`studio-session-layout${compact ? " is-sidebar-collapsed" : ""}`}>
+    <aside className="studio-thread-sidebar" id="studio-conversation-sidebar" hidden={compact} aria-labelledby="studio-sessions-title">
       <h3 id="studio-sessions-title">{t("گفت‌وگوها")}</h3>
       <details className="studio-account-settings" open={status !== "ready" || Boolean(error)}>
         <summary>{t("حساب Studio")} · <bdi>{profiles.find(item => item.id === selectedId)?.name}</bdi></summary>
@@ -384,9 +387,9 @@ function StudioProjectSessions({projectId, profileId, profiles, selectedId, sele
       {status === "ready" && runLookup === "ready" && <>
         <div className="studio-sidebar-actions">
           <button className="primary" type="button" disabled={busy || localChatBusy || configurationBusy}
-            onClick={() => showConversation(null)}>{t("گفت‌وگوی جدید")}</button>
+            onClick={() => showConversation(null)}><StudioIcon name="plus"/>{t("گفت‌وگوی جدید")}</button>
           <button type="button" disabled={busy || chatBusy || configurationBusy || catalogLoading}
-            onClick={() => void loadThreads(null, threadQuery)}>{t("به‌روزرسانی")}</button>
+            onClick={() => void loadThreads(null, threadQuery)}><StudioIcon name="refresh"/>{t("به‌روزرسانی")}</button>
         </div>
         <form className="studio-thread-search" role="search" onSubmit={event => {
           event.preventDefault();
@@ -406,7 +409,7 @@ function StudioProjectSessions({projectId, profileId, profiles, selectedId, sele
             {catalog.threads.map(thread => <li key={thread.id}><button type="button" disabled={busy || localChatBusy || configurationBusy}
               aria-current={selectedView.thread === thread.id && !selectedView.native ? "page" : undefined}
               onClick={() => showConversation(thread.id, false, thread.name ?? undefined)}>
-              <bdi>{thread.name || t("نشست بدون عنوان")}</bdi>
+              <StudioIcon name="message"/><bdi>{thread.name || t("نشست بدون عنوان")}</bdi>
             </button></li>)}
           </ul> : <p className="hint">{t("نشستی برای این حساب و پروژه پیدا نشد.")}</p>}
           {catalog.nextCursor && <button type="button" disabled={busy || chatBusy || configurationBusy || catalogLoading}
@@ -460,8 +463,15 @@ function StudioProjectSessions({projectId, profileId, profiles, selectedId, sele
         </>}
       </div> : <>
         <header className="studio-chat-header">
-          <div><small>{selectedType}</small><h2><bdi>{selectedLabel}</bdi></h2></div>
+          <button className="studio-sidebar-toggle" type="button"
+            aria-expanded={!compact} aria-controls="studio-conversation-sidebar"
+            aria-label={t(compact ? "نمایش نوار گفتگوها" : "جمع کردن نوار گفتگوها")}
+            title={t(compact ? "نمایش نوار گفتگوها" : "جمع کردن نوار گفتگوها")}
+            onClick={() => setSidebarCollapsed(value => !value)}><StudioIcon name="panel"/></button>
+          <div className="studio-chat-heading-text"><small>{selectedType}</small><h2><bdi>{selectedLabel}</bdi></h2></div>
           {selectedView.native && <span className="studio-read-only">{t("فقط‌خواندنی")}</span>}
+          {compact && <button className="studio-header-new" type="button" disabled={busy || localChatBusy || configurationBusy}
+            onClick={() => showConversation(null)}><StudioIcon name="plus"/>{t("گفت‌وگوی جدید")}</button>}
         </header>
         {status === "ready" && (recoveryLoading || recoveryError || recoveries.length > 0) && <section className="studio-recovery-alert" aria-labelledby="studio-recovery-title">
           <div className="studio-recovery-heading">
