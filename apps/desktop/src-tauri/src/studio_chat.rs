@@ -55,6 +55,7 @@ pub(super) struct ChatSnapshot {
     skill_names: Vec<String>,
     mcp_startup: Vec<McpStartup>,
     model: Option<String>,
+    requested_reasoning_effort: Option<String>,
     usage: Option<TurnUsage>,
     usage_storage_problem: bool,
     token_budget: Option<u64>,
@@ -238,6 +239,7 @@ pub(super) async fn start_studio_chat(
             token_budget,
             retain_command_logs,
             deferred_id,
+            model_choice,
         } = options;
         // Queued execution is explicit and text-only in this increment.
         // Never inherit a queued access or skill grant.
@@ -309,6 +311,7 @@ pub(super) async fn start_studio_chat(
                 .map(|file| file.info.name.clone())
                 .collect(),
             model: None,
+            requested_reasoning_effort: model_choice.as_ref().map(|choice| choice.effort.clone()),
             usage: None,
             usage_storage_problem: false,
             token_budget,
@@ -377,6 +380,7 @@ pub(super) async fn start_studio_chat(
                         |receiver| TurnControl::reviewed(&job.stop, receiver),
                     )
                     .with_token_budget(token_budget)
+                    .with_model_choice(model_choice.as_ref())
                     .with_steering(&steering_requests);
                 if retain_command_logs {
                     control = control.with_command_logs(&mut captured_logs);
@@ -613,6 +617,7 @@ pub(super) struct StudioSubmissionOptions {
     #[serde(default)]
     retain_command_logs: bool,
     deferred_id: Option<String>,
+    model_choice: Option<codex_runtime::ModelChoice>,
 }
 
 #[tauri::command]

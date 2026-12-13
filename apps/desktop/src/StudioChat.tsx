@@ -57,6 +57,7 @@ const problems: Record<string, string> = {
   "approval-stale": "این درخواست تأیید دیگر فعال نیست.",
   "skill-unavailable": "مهارت انتخاب‌شده تغییر کرده یا در دسترس نیست. فهرست مهارت‌ها را تازه‌سازی کنید.",
   "skill-consent": "پیش از ارسال، اشتراک‌گذاری مهارت‌های بیرون از پروژه را تأیید کنید.",
+  "model-unavailable": "مدل یا سطح استدلال انتخاب‌شده دیگر قابل استفاده نیست. فهرست مدل‌ها را تازه‌سازی کنید.",
   "queue-invalid": "نسخهٔ ثبت‌شده در صف تغییر کرده یا اجرای قبلی نیازمند بررسی است. پیش‌نویس حفظ می‌شود.",
   "steering-unavailable": "اجرای فعلی آمادهٔ دریافت دستور تکمیلی نیست.",
   "steering-blocked": "ابتدا وضعیت دستور تکمیلی قبلی را در تاریخچه بررسی کنید.",
@@ -327,6 +328,7 @@ export function StudioChat({projectId, profileId, selectedThread, disabled, onBu
       <p className="hint">{t(running ? (snapshot.fullAccess ? (snapshot.turnId ? "دسترسی کامل (بدون Sandbox)" : "درخواست دسترسی کامل") : snapshot.reviewChanges ? "تغییر فایل با تأیید موردی" : "دسترسی فقط‌خواندنی")
         : fullAccess ? "دسترسی کامل برای پیام بعدی" : "دسترسی فقط‌خواندنی")}
         {snapshot?.model && <> · <bdi>{snapshot.model}</bdi></>}
+        {snapshot?.requestedReasoningEffort && <> · {t("استدلال درخواستی")}: <bdi>{snapshot.requestedReasoningEffort}</bdi></>}
       </p>
       {!following && <button className="studio-jump-latest" type="button" onClick={jumpToLatest}>{t("رفتن به آخرین پیام")}</button>}
     </div>

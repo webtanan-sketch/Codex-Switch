@@ -23,7 +23,7 @@ pub use compatibility::{
     inspect_project_configuration, ConfigurationReport, McpStartup, McpStartupState,
 };
 pub use history::{read_current_account_project_history, read_project_history, ThreadHistory};
-pub use models::{list_project_models, ModelCatalog, ModelOption, ReasoningOption};
+pub use models::{list_project_models, ModelCatalog, ModelChoice, ModelOption, ReasoningOption};
 pub use resources::{sample_host_resources, HostResources, CURRENT_DISPATCH_LIMIT};
 pub use skills::{list_project_skills, ProjectSkills, SkillOptions, SkillSummary};
 pub use steer::{SteerRequest, SteerResult};
@@ -80,6 +80,8 @@ pub enum ProbeError {
     SkillUnavailable,
     #[error("Sharing a skill from outside the project requires consent.")]
     SkillConsent,
+    #[error("The selected model or reasoning effort is unavailable in this runtime.")]
+    ModelUnavailable,
 }
 
 #[derive(Deserialize)]

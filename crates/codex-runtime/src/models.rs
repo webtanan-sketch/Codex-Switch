@@ -66,7 +66,33 @@ fn valid(model: &ModelOption) -> bool {
         })
 }
 
-fn read_catalog(transport: &mut Transport<impl Write>) -> Result<ModelCatalog, ProbeError> {
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelChoice {
+    pub model: String,
+    pub effort: String,
+}
+
+impl ModelChoice {
+    pub(super) fn validate(&self, catalog: &ModelCatalog, image: bool) -> Result<(), ProbeError> {
+        if !identifier(&self.model) || !identifier(&self.effort) {
+            return Err(ProbeError::ModelUnavailable);
+        }
+        let model = catalog.models.iter().find(|row| row.model == self.model)
+            .ok_or(ProbeError::ModelUnavailable)?;
+        if !model.supported_reasoning_efforts.iter().any(|option| option.reasoning_effort == self.effort)
+            || model.input_modalities.as_ref().is_some_and(|modes| {
+                !modes.iter().any(|mode| mode == "text") ||
+                (image && !modes.iter().any(|mode| mode == "image"))
+            })
+        {
+            return Err(ProbeError::ModelUnavailable);
+        }
+        Ok(())
+    }
+}
+
+pub(super) fn read_catalog(transport: &mut Transport<impl Write>) -> Result<ModelCatalog, ProbeError> {
     let mut models = Vec::new();
     let mut ids = HashSet::new();
     let mut names = HashSet::new();
@@ -154,6 +180,18 @@ mod tests {
             let (result,_)=exchange(vec![json!({"data":rows,"nextCursor":null})]);
             assert!(matches!(result,Err(ProbeError::Protocol)));
         }
+    }
+    #[test]
+    fn selection_requires_listed_model_effort_and_input_capability() {
+        let mut row=model("a");
+        row["inputModalities"]=json!(["text"]);
+        let (result,_)=exchange(vec![json!({"data":[row],"nextCursor":null})]);
+        let catalog=result.unwrap();
+        let choice=ModelChoice{model:"a".into(),effort:"medium".into()};
+        assert_eq!(choice.validate(&catalog,false),Ok(()));
+        assert_eq!(choice.validate(&catalog,true),Err(ProbeError::ModelUnavailable));
+        assert_eq!(ModelChoice{effort:"high".into(),..choice.clone()}.validate(&catalog,false),Err(ProbeError::ModelUnavailable));
+        assert_eq!(ModelChoice{model:"unknown".into(),..choice}.validate(&catalog,false),Err(ProbeError::ModelUnavailable));
     }
     #[test]
     fn rejects_repeated_cursor() {

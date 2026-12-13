@@ -1,5 +1,11 @@
 # Validation record
 
+## V2 course correction — explicit model and reasoning selection (2026-12-13)
+
+Added optional model/effort controls to the composer and typed submission path. No selection preserves native default behavior. An explicit selection is revalidated against model/list on the same initialized connection before starting or resuming a thread, including image modality when supplied. The chosen model is passed to thread start/resume and its returned model must match before inference. The documented model and effort are sent in turn/start; the UI labels effort as requested, not independently verified actual usage. Native thread defaults may change when overriding turn configuration; steering cannot change an active turn. Manual queued execution may use the current explicit choice; queue records still do not inherit model or access policy. No fallback, account changes, quota routing, or automatic task classification.
+
+Added three synthetic Rust tests covering catalog selection, mismatching thread model, and turn effort payload. No Rust toolchain, live native Codex, Windows or integrated desktop build was run here. Verify installed schema support and actual model/effort before release. Reference: https://developers.openai.com/codex/app-server#turns
+
 ## V2 course correction — native model capability discovery (2026-12-13)
 
 Added a bounded model/list catalog for the existing authorized OpenAI scope using the official App Server protocol. Requests exclude hidden models, explicitly select the existing provider, follow up to five pages of 20 entries, reject duplicate IDs/models/cursors and inconsistent default efforts, and report a partial result rather than guessing completeness. The composer exposes on-demand read-only catalog inspection; model and effort are not yet sent to inference. No provider/account switching, quota-based routing, speculative model IDs or automatic dispatch. Official reference: https://developers.openai.com/codex/app-server#models

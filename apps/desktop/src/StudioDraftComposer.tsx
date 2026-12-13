@@ -1,6 +1,6 @@
 import {useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type FormEvent, type ReactNode} from "react";
 import {invoke} from "@tauri-apps/api/core";
-import type {StudioDeferredDraft, StudioDraft, StudioDraftAttachment, StudioDraftTarget, StudioSkill, StudioSubmissionOptions} from "@codex-manager/shared-types";
+import type {StudioDeferredDraft, StudioDraft, StudioDraftAttachment, StudioDraftTarget, StudioModelChoice, StudioSkill, StudioSubmissionOptions} from "@codex-manager/shared-types";
 import {StudioSkillPicker} from "./StudioSkillPicker";
 import {StudioModelCatalog} from "./StudioModelCatalog";
 import {StudioIcon} from "./StudioIcon";
@@ -57,6 +57,7 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, s
   const [reviewChanges, setReviewChanges] = useState(false);
   const [retainCommandLogs, setRetainCommandLogs] = useState(false);
   const [skills, setSkills] = useState<StudioSkill[]>([]);
+  const [modelChoice, setModelChoice] = useState<StudioModelChoice | null>(null);
   const [skillsLoading, setSkillsLoading] = useState(false);
   const [shareExternalSkills, setShareExternalSkills] = useState(false);
   const [budgetText, setBudgetText] = useState("");
@@ -204,7 +205,8 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, s
         return;
       }
       const accepted = await onSend(prompt, {attachmentIds:[],shareExternal:false,reviewChanges:false,
-        skillIds:[],shareExternalSkills:false,tokenBudget,retainCommandLogs,deferredId:item.id});
+        skillIds:[],shareExternalSkills:false,tokenBudget,retainCommandLogs,deferredId:item.id,
+        ...(modelChoice ? {modelChoice} : {})});
       if (accepted) setRetainCommandLogs(false);
     } catch (problem) {
       setError(studioDraftError(problem) ?? messages["draft-storage"]);
@@ -236,7 +238,8 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, s
       } else {
         const accepted = await onSend(prompt, {attachmentIds: files.map(file => file.id), shareExternal: consent, reviewChanges: !fullAccess && reviewChanges,
           ...(fullAccess ? {fullAccess:true} : {}),
-          skillIds: skills.map(skill => skill.id), shareExternalSkills, tokenBudget, retainCommandLogs});
+          skillIds: skills.map(skill => skill.id), shareExternalSkills, tokenBudget, retainCommandLogs,
+          ...(modelChoice ? {modelChoice} : {})});
         if (accepted) setRetainCommandLogs(false);
       }
     } catch (problem) {
@@ -291,7 +294,8 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, s
     </label>}
     <details className="studio-composer-options">
       <summary><StudioIcon name="settings"/>{t("گزینه‌های پیام")}{skills.length > 0 && <span className="studio-option-count"> · {skills.length.toLocaleString()}</span>}</summary>
-      <StudioModelCatalog projectId={projectId} profileId={profileId} disabled={locked || sendDisabled} t={t}/>
+      <StudioModelCatalog projectId={projectId} profileId={profileId} disabled={locked || sendDisabled}
+        choice={modelChoice} onChange={setModelChoice} t={t}/>
       <StudioSkillPicker projectId={projectId} profileId={profileId} disabled={locked || sendDisabled} selected={skills}
         onChange={selection => {setSkills(selection); setShareExternalSkills(false);}} onLoading={setSkillsLoading} t={t}/>
       {hasExternalSkills && <label className="studio-attachment-consent">

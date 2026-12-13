@@ -145,6 +145,7 @@ pub(super) fn runtime_error(error: ProbeError) -> &'static str {
         ProbeError::ThreadBusy | ProbeError::RuntimeBusy => "turn-busy",
         ProbeError::SkillUnavailable => "skill-unavailable",
         ProbeError::SkillConsent => "skill-consent",
+        ProbeError::ModelUnavailable => "model-unavailable",
         _ => "connection",
     }
 }

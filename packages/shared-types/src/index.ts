@@ -141,6 +141,8 @@ export interface StudioModelOption {
 }
 export interface StudioModelCatalog {models: StudioModelOption[]; complete: boolean}
 
+export interface StudioModelChoice {model: string; effort: string}
+
 export interface StudioSubmissionOptions {
   attachmentIds: string[];
   shareExternal: boolean;
@@ -151,6 +153,7 @@ export interface StudioSubmissionOptions {
   tokenBudget: number | null;
   retainCommandLogs: boolean;
   deferredId?: string;
+  modelChoice?: StudioModelChoice;
 }
 
 export interface StudioTokenCounts {
@@ -220,6 +223,7 @@ export interface StudioChatSnapshot {
   skillNames: string[];
   mcpStartup: StudioMcpStartup[];
   model: string | null;
+  requestedReasoningEffort?: string | null;
   usage: StudioTurnUsage | null;
   tokenBudget: number | null;
   usageStorageProblem: boolean;

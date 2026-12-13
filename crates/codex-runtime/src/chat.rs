@@ -4,11 +4,11 @@ use crate::{
     command_output::{CommandUpdate, Commands},
     compatibility::{mcp_startup, MCP_STARTUP_LIMIT},
     history::{valid_id, verify_thread},
-    initialize, run_server, same_project, scoped_home, skills,
+    initialize, models, run_server, same_project, scoped_home, skills,
     transport::{Frame, Transport},
     steer::{PendingSteer, SteerRequest},
     usage::{usage_update, UsageTracker, UsageUpdate, USAGE_METHOD},
-    ApprovalPrompt, CapturedCommandLog, CommandActivity, McpStartup, ProbeError, ReviewDecision,
+    ApprovalPrompt, CapturedCommandLog, CommandActivity, McpStartup, ModelChoice, ProbeError, ReviewDecision,
     SkillOptions, TurnUsage, MAX_STUDIO_TOKENS, TIMEOUT,
 };
 use serde::{Deserialize, Serialize};
@@ -66,6 +66,7 @@ pub struct TurnControl<'a> {
     steering: Option<&'a mpsc::Receiver<SteerRequest>>,
     token_budget: Option<u64>,
     command_logs: Option<&'a mut Vec<CapturedCommandLog>>,
+    model_choice: Option<&'a ModelChoice>,
 }
 
 impl<'a> TurnControl<'a> {
@@ -77,6 +78,7 @@ impl<'a> TurnControl<'a> {
             steering: None,
             token_budget: None,
             command_logs: None,
+            model_choice: None,
         }
     }
 
@@ -98,6 +100,11 @@ impl<'a> TurnControl<'a> {
         self
     }
 
+    pub fn with_model_choice(mut self, choice: Option<&'a ModelChoice>) -> Self {
+        self.model_choice = choice;
+        self
+    }
+
     pub fn with_command_logs(mut self, logs: &'a mut Vec<CapturedCommandLog>) -> Self {
         self.command_logs = Some(logs);
         self
@@ -113,6 +120,7 @@ impl<'a> From<&'a AtomicBool> for TurnControl<'a> {
             steering: None,
             token_budget: None,
             command_logs: None,
+            model_choice: None,
         }
     }
 }
@@ -312,6 +320,13 @@ fn run_initialized_turn(
     if stop.load(Ordering::Relaxed) {
         return Ok(TextTurnOutcome::Interrupted);
     }
+    if let Some(choice) = control.model_choice {
+        // Use the same initialized connection and account for discovery and
+        // execution. Never substitute another model on catalog failure.
+        let catalog = models::read_catalog(transport)?;
+        let image = input.attachments.iter().any(|item| matches!(item, TurnAttachment::Image(_)));
+        choice.validate(&catalog, image)?;
+    }
     let selected = skills::select(transport, home, project, input.skills)?;
     if !selected.names.is_empty() {
         let mentions = selected
@@ -332,6 +347,7 @@ fn run_initialized_turn(
         thread_id,
         approval_policy(control.review.is_some()),
         control.full_access,
+        control.model_choice.map(|choice| choice.model.as_str()),
     )?;
     event(TextEvent::Thread {
         id: thread.thread.id.clone(),
@@ -368,6 +384,7 @@ fn open_thread(
     thread_id: Option<&str>,
     policy: &str,
     full_access: bool,
+    requested_model: Option<&str>,
 ) -> Result<ThreadStart, ProbeError> {
     if full_access && policy != "never" {
         return Err(ProbeError::Policy);
@@ -376,6 +393,9 @@ fn open_thread(
     let mut params = json!({
         "cwd": project, "modelProvider": "openai", "approvalPolicy": policy, "sandbox": sandbox,
     });
+    if let Some(model) = requested_model {
+        params["model"] = json!(model);
+    }
     if policy == "on-request" {
         params["approvalsReviewer"] = json!("user");
     }
@@ -423,6 +443,9 @@ fn open_thread(
     {
         return Err(ProbeError::Scope);
     }
+    if requested_model.is_some_and(|model| result.model != model) {
+        return Err(ProbeError::ModelUnavailable);
+    }
     if result.model_provider != "openai"
         || result.approval_policy != policy
         || (policy == "on-request" && result.approvals_reviewer.as_deref() != Some("user"))
@@ -462,6 +485,7 @@ fn run_turn(
         full_access,
         steering,
         command_logs,
+        model_choice,
         ..
     } = control;
     if full_access && review.is_some() {
@@ -479,6 +503,10 @@ fn run_turn(
     });
     if review.is_some() {
         params["approvalsReviewer"] = json!("user");
+    }
+    if let Some(choice) = model_choice {
+        params["model"] = json!(choice.model);
+        params["effort"] = json!(choice.effort);
     }
     let request = transport.dispatch("turn/start", params)?;
     let started_at = Instant::now();
@@ -983,13 +1011,47 @@ mod tests {
                 "model":"fixture","modelProvider":"openai","approvalPolicy":"never","sandbox":{"type":"readOnly"}}}),
             ],
         );
-        let opened = open_thread(&mut transport, &root, None, "never", false).unwrap();
+        let opened = open_thread(&mut transport, &root, None, "never", false, None).unwrap();
         assert_eq!(opened.mcp_startup.len(), 1);
         assert_eq!(opened.mcp_startup[0].name, "configured-mcp");
         assert_eq!(opened.mcp_startup[0].state, crate::McpStartupState::Ready);
         assert!(!serde_json::to_string(&opened.mcp_startup)
             .unwrap()
             .contains("synthetic private detail"));
+    }
+
+    #[test]
+    fn explicit_model_mismatch_stops_before_turn_dispatch() {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path().canonicalize().unwrap();
+        let mut output=Vec::new();
+        let mut transport=frames(&mut output,&[json!({"id":1,"result":{
+            "thread":{"id":"fixture-thread","cwd":root},"cwd":root,"model":"other-model",
+            "modelProvider":"openai","approvalPolicy":"never","sandbox":{"type":"readOnly"}
+        }})]);
+        assert!(matches!(open_thread(&mut transport,&root,None,"never",false,Some("selected-model")),
+            Err(ProbeError::ModelUnavailable)));
+        drop(transport);
+        let sent:Value=serde_json::from_slice(&output).unwrap();
+        assert_eq!(sent["params"]["model"],"selected-model");
+        assert_eq!(sent["method"],"thread/start");
+    }
+
+    #[test]
+    fn explicit_effort_is_forwarded_to_native_turn() {
+        let mut output=Vec::new();
+        let mut transport=frames(&mut output,&[json!({"id":1,"result":{
+            "turn":{"id":"fixture-turn","status":"completed"}
+        }})]);
+        let stop=AtomicBool::new(false);
+        let choice=ModelChoice{model:"selected-model".into(),effort:"high".into()};
+        assert_eq!(run_turn(&mut transport,"fixture-thread",Path::new("."),json!([]),
+            TurnControl::from(&stop).with_model_choice(Some(&choice)),
+            UsageTracker::new(false,None,None),&mut |_|Ok(())).unwrap(),TextTurnOutcome::Completed);
+        drop(transport);
+        let sent:Value=serde_json::from_slice(&output).unwrap();
+        assert_eq!(sent["params"]["model"],"selected-model");
+        assert_eq!(sent["params"]["effort"],"high");
     }
 
     #[test]
@@ -1006,7 +1068,7 @@ mod tests {
                 "thread":{"id":"fixture-thread","cwd":root},"cwd":root,"model":"fixture",
                 "modelProvider":"openai","approvalPolicy":"never","sandbox":{"type":returned}
             }})]);
-            let opened = open_thread(&mut transport, &root, None, "never", requested);
+            let opened = open_thread(&mut transport, &root, None, "never", requested, None);
             assert_eq!(opened.is_ok(), accepted);
             if !accepted {
                 assert!(matches!(opened, Err(ProbeError::Policy)));
@@ -1364,7 +1426,7 @@ mod tests {
         command.args(["-c", "features.hooks=false"]);
         run_server(command, |transport| {
             initialize(transport, &home)?;
-            let started = open_thread(transport, &project, None, "never", false)?;
+            let started = open_thread(transport, &project, None, "never", false, None)?;
             assert!(!started.model.is_empty());
             Ok(())
         })
