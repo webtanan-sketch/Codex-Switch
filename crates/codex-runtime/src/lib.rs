@@ -43,6 +43,7 @@ use std::{
 use transport::{read_frame, Frame, Transport, QUEUE_DEPTH};
 
 const TIMEOUT: Duration = Duration::from_secs(10);
+const STARTUP_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum ProbeError {
@@ -452,7 +453,7 @@ fn initialize(transport: &mut Transport<impl Write>, home: &Path) -> Result<Stri
         json!({
             "clientInfo": {"name": "webtanan_codex_studio", "version": env!("CARGO_PKG_VERSION")}
         }),
-        TIMEOUT,
+        STARTUP_TIMEOUT,
     )?;
     if !response.codex_home.is_absolute()
         || fs::canonicalize(response.codex_home).as_deref().ok() != Some(home)
