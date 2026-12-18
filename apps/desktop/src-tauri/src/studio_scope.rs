@@ -247,14 +247,13 @@ pub(super) async fn begin_studio_login(
         let app = handle.state::<App>();
         let mut login = app.studio_login.try_lock().map_err(|_| "busy")?;
         let profile = enabled_profile(&app, &profile_id)?;
-        if app
-            .studio_chat
-            .lock()
-            .map_err(|_| "storage")?
-            .running_for(&profile.id)?
         {
-            return Err("turn-busy");
+            let jobs = app.studio_chat.lock().map_err(|_| "storage")?;
+            if jobs.running_for(&profile.id)? {
+                return Err("turn-busy");
+            }
         }
+        crate::studio_chat::retire_profile_runtime(&app, &profile.id)?;
         let scope = catalog(&app)
             .authorized_scope(&project_id, &profile.id)
             .map_err(project_error)?
@@ -291,21 +290,39 @@ pub(super) async fn list_studio_threads(
 ) -> Result<ProjectThreads, &'static str> {
     tauri::async_runtime::spawn_blocking(move || {
         let app = handle.state::<App>();
-        read_scoped(&app, &project_id, &profile_id, |catalog, scope, exe| {
-            let mut page = codex_runtime::list_project_threads_page(
-                exe,
-                &scope.home,
-                &scope.project_folder,
-                cursor.as_deref(),
-                search_term.as_deref(),
-            )
-            .map_err(runtime_error)?;
-            let owned = catalog
-                .owned_threads(scope, page.threads.iter().map(|thread| thread.id.as_str()))
-                .map_err(project_error)?;
-            page.threads.retain(|thread| owned.contains(&thread.id));
-            Ok(page)
-        })
+        read_scoped(
+            &app,
+            &project_id,
+            &profile_id,
+            |catalog, profile, scope, exe| {
+                let mut page = if let Some(page) = crate::studio_chat::with_idle_runtime(
+                    &app,
+                    &project_id,
+                    &profile_id,
+                    &profile.identity.fingerprint,
+                    scope,
+                    |session| {
+                        session.list_project_threads_page(cursor.as_deref(), search_term.as_deref())
+                    },
+                )? {
+                    page
+                } else {
+                    codex_runtime::list_project_threads_page(
+                        exe,
+                        &scope.home,
+                        &scope.project_folder,
+                        cursor.as_deref(),
+                        search_term.as_deref(),
+                    )
+                    .map_err(runtime_error)?
+                };
+                let owned = catalog
+                    .owned_threads(scope, page.threads.iter().map(|thread| thread.id.as_str()))
+                    .map_err(project_error)?;
+                page.threads.retain(|thread| owned.contains(&thread.id));
+                Ok(page)
+            },
+        )
     })
     .await
     .map_err(|_| "connection")?
@@ -371,17 +388,33 @@ pub(super) async fn studio_thread_history(
 ) -> Result<ThreadHistory, &'static str> {
     tauri::async_runtime::spawn_blocking(move || {
         let app = handle.state::<App>();
-        read_scoped(&app, &project_id, &profile_id, |catalog, scope, exe| {
-            require_owned_thread(catalog, scope, &thread_id)?;
-            codex_runtime::read_project_history(
-                exe,
-                &scope.home,
-                &scope.project_folder,
-                &thread_id,
-                cursor.as_deref(),
-            )
-            .map_err(runtime_error)
-        })
+        read_scoped(
+            &app,
+            &project_id,
+            &profile_id,
+            |catalog, profile, scope, exe| {
+                require_owned_thread(catalog, scope, &thread_id)?;
+                if let Some(history) = crate::studio_chat::read_history_on_runtime(
+                    &app,
+                    &project_id,
+                    &profile_id,
+                    &profile.identity.fingerprint,
+                    scope,
+                    &thread_id,
+                    cursor.as_deref(),
+                )? {
+                    return Ok(history);
+                }
+                codex_runtime::read_project_history(
+                    exe,
+                    &scope.home,
+                    &scope.project_folder,
+                    &thread_id,
+                    cursor.as_deref(),
+                )
+                .map_err(runtime_error)
+            },
+        )
     })
     .await
     .map_err(|_| "connection")?
@@ -395,7 +428,17 @@ pub(super) async fn list_studio_models(
 ) -> Result<codex_runtime::ModelCatalog, &'static str> {
     tauri::async_runtime::spawn_blocking(move || {
         let app = handle.state::<App>();
-        read_scoped(&app, &project_id, &profile_id, |_, scope, exe| {
+        read_scoped(&app, &project_id, &profile_id, |_, profile, scope, exe| {
+            if let Some(models) = crate::studio_chat::with_idle_runtime(
+                &app,
+                &project_id,
+                &profile_id,
+                &profile.identity.fingerprint,
+                scope,
+                |session| session.list_project_models(),
+            )? {
+                return Ok(models);
+            }
             codex_runtime::list_project_models(exe, &scope.home, &scope.project_folder)
                 .map_err(runtime_error)
         })
@@ -412,7 +455,17 @@ pub(super) async fn list_studio_skills(
 ) -> Result<codex_runtime::ProjectSkills, &'static str> {
     tauri::async_runtime::spawn_blocking(move || {
         let app = handle.state::<App>();
-        read_scoped(&app, &project_id, &profile_id, |_, scope, exe| {
+        read_scoped(&app, &project_id, &profile_id, |_, profile, scope, exe| {
+            if let Some(skills) = crate::studio_chat::with_idle_runtime(
+                &app,
+                &project_id,
+                &profile_id,
+                &profile.identity.fingerprint,
+                scope,
+                |session| session.list_project_skills(),
+            )? {
+                return Ok(skills);
+            }
             codex_runtime::list_project_skills(exe, &scope.home, &scope.project_folder)
                 .map_err(runtime_error)
         })
@@ -429,7 +482,17 @@ pub(super) async fn inspect_studio_configuration(
 ) -> Result<codex_runtime::ConfigurationReport, &'static str> {
     tauri::async_runtime::spawn_blocking(move || {
         let app = handle.state::<App>();
-        read_scoped(&app, &project_id, &profile_id, |_, scope, exe| {
+        read_scoped(&app, &project_id, &profile_id, |_, profile, scope, exe| {
+            if let Some(configuration) = crate::studio_chat::with_idle_runtime(
+                &app,
+                &project_id,
+                &profile_id,
+                &profile.identity.fingerprint,
+                scope,
+                |session| session.inspect_configuration(),
+            )? {
+                return Ok(configuration);
+            }
             codex_runtime::inspect_project_configuration(exe, &scope.home, &scope.project_folder)
                 .map_err(runtime_error)
         })
@@ -467,7 +530,7 @@ fn read_scoped<T>(
     app: &App,
     project_id: &str,
     profile_id: &str,
-    read: impl FnOnce(&Catalog, &RuntimeScope, &Path) -> Result<T, &'static str>,
+    read: impl FnOnce(&Catalog, &Profile, &RuntimeScope, &Path) -> Result<T, &'static str>,
 ) -> Result<T, &'static str> {
     let mut login = app.studio_login.try_lock().map_err(|_| "busy")?;
     if app
@@ -483,7 +546,8 @@ fn read_scoped<T>(
     }
     let profile = enabled_profile(app, profile_id)?;
     let scope = ready_scope(app, project_id, &profile)?;
-    let result = read(&catalog(app), &scope, &executable(app)?)?;
+    ensure_unchanged(app, project_id, &profile, &scope)?;
+    let result = read(&catalog(app), &profile, &scope, &executable(app)?)?;
     ensure_unchanged(app, project_id, &profile, &scope)?;
     Ok(result)
 }

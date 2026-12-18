@@ -142,9 +142,10 @@ pub struct TurnInput<'a> {
     pub skills: SkillOptions<'a>,
 }
 
-struct TurnWorkspace<'a> {
-    home: &'a Path,
-    project: &'a Path,
+pub(super) struct TurnWorkspace<'a> {
+    pub(super) home: &'a Path,
+    pub(super) project: &'a Path,
+    pub(super) resume_checkpoint: Option<crate::TokenCounts>,
 }
 
 pub enum TurnAttachment<'a> {
@@ -189,6 +190,30 @@ impl TurnInput<'_> {
         enforce_input_size(&items)?;
         Ok(items)
     }
+}
+
+struct PreparedTurn<'a, 'b> {
+    input: TurnInput<'a>,
+    items: Vec<Value>,
+    control: TurnControl<'b>,
+}
+
+fn prepare_turn<'a, 'b>(
+    input: TurnInput<'a>,
+    control: TurnControl<'b>,
+) -> Result<PreparedTurn<'a, 'b>, ProbeError> {
+    let items = input.encode()?;
+    if control
+        .token_budget
+        .is_some_and(|budget| !(1..=MAX_STUDIO_TOKENS).contains(&budget))
+    {
+        return Err(ProbeError::Input);
+    }
+    Ok(PreparedTurn {
+        input,
+        items,
+        control,
+    })
 }
 
 fn enforce_input_size(items: &[Value]) -> Result<(), ProbeError> {
@@ -289,17 +314,8 @@ pub fn run_text_turn<'a, 'b>(
     control: impl Into<TurnControl<'b>>,
     mut event: impl FnMut(TextEvent) -> Result<(), ProbeError>,
 ) -> Result<TextTurnOutcome, ProbeError> {
-    let input = input.into();
-    let items = input.encode()?;
-    let control = control.into();
-    let stop = control.stop;
-    if control
-        .token_budget
-        .is_some_and(|budget| !(1..=MAX_STUDIO_TOKENS).contains(&budget))
-    {
-        return Err(ProbeError::Input);
-    }
-    if stop.load(Ordering::Relaxed) {
+    let prepared = prepare_turn(input.into(), control.into())?;
+    if prepared.control.stop.load(Ordering::Relaxed) {
         return Ok(TextTurnOutcome::Interrupted);
     }
     let home = scoped_home(home, project)?;
@@ -307,19 +323,53 @@ pub fn run_text_turn<'a, 'b>(
     command.args(["-c", "features.hooks=false"]);
     run_server(command, |transport| {
         initialize(transport, &home)?;
-        run_initialized_turn(
+        run_prepared_turn(
             transport,
             TurnWorkspace {
                 home: &home,
                 project,
+                resume_checkpoint: None,
             },
             thread_id,
-            input,
-            items,
-            control,
+            prepared,
             &mut event,
         )
     })
+}
+
+/// Execute another turn on an already initialized App Server connection.
+/// The caller owns the connection, authorized scope and idle-session policy.
+pub(super) fn run_text_turn_on_initialized_transport<'a, 'b>(
+    transport: &mut Transport<impl Write>,
+    workspace: TurnWorkspace<'_>,
+    thread_id: Option<&str>,
+    input: impl Into<TurnInput<'a>>,
+    control: impl Into<TurnControl<'b>>,
+    mut event: impl FnMut(TextEvent) -> Result<(), ProbeError>,
+) -> Result<TextTurnOutcome, ProbeError> {
+    let prepared = prepare_turn(input.into(), control.into())?;
+    if prepared.control.stop.load(Ordering::Relaxed) {
+        return Ok(TextTurnOutcome::Interrupted);
+    }
+    run_prepared_turn(transport, workspace, thread_id, prepared, &mut event)
+}
+
+fn run_prepared_turn(
+    transport: &mut Transport<impl Write>,
+    workspace: TurnWorkspace<'_>,
+    thread_id: Option<&str>,
+    prepared: PreparedTurn<'_, '_>,
+    event: &mut impl FnMut(TextEvent) -> Result<(), ProbeError>,
+) -> Result<TextTurnOutcome, ProbeError> {
+    run_initialized_turn(
+        transport,
+        workspace,
+        thread_id,
+        prepared.input,
+        prepared.items,
+        prepared.control,
+        event,
+    )
 }
 
 /// Execute a single explicitly requested turn on an already initialized
@@ -334,7 +384,11 @@ fn run_initialized_turn(
     control: TurnControl<'_>,
     event: &mut impl FnMut(TextEvent) -> Result<(), ProbeError>,
 ) -> Result<TextTurnOutcome, ProbeError> {
-    let TurnWorkspace { home, project } = workspace;
+    let TurnWorkspace {
+        home,
+        project,
+        resume_checkpoint,
+    } = workspace;
     let stop = control.stop;
     if stop.load(Ordering::Relaxed) {
         return Ok(TextTurnOutcome::Interrupted);
@@ -384,9 +438,10 @@ fn run_initialized_turn(
     if !selected.names.is_empty() {
         event(TextEvent::Skills(selected.names))?;
     }
-    let usage = UsageTracker::new(
+    let usage = UsageTracker::with_checkpoint(
         thread_id.is_some(),
         thread.restored_usage,
+        resume_checkpoint,
         control.token_budget,
     );
     run_turn(
@@ -913,6 +968,7 @@ mod tests {
                     TurnWorkspace {
                         home: &root,
                         project: &root,
+                        resume_checkpoint: None,
                     },
                     None,
                     input,

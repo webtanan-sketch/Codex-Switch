@@ -107,9 +107,18 @@ fn read_project_history_scoped(
             }
             verify_current_account_thread(transport, project, thread)?;
         }
-        verify_thread(transport, project, thread)?;
-        history_page(transport, thread, cursor)
+        read_project_history_on_transport(transport, project, thread, cursor)
     })
+}
+
+pub(super) fn read_project_history_on_transport(
+    transport: &mut Transport<impl Write>,
+    project: &Path,
+    thread: &str,
+    cursor: Option<&str>,
+) -> Result<ThreadHistory, ProbeError> {
+    verify_thread(transport, project, thread)?;
+    history_page(transport, thread, cursor)
 }
 
 pub(super) fn supports_account_scoped_history(user_agent: &str) -> bool {

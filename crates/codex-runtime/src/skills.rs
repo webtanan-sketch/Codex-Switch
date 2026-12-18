@@ -137,12 +137,20 @@ pub fn list_project_skills(
     command.args(["-c", "features.hooks=false"]);
     run_server(command, |transport| {
         initialize(transport, &home)?;
-        let (skills, skipped, discovery_errors) = discover(transport, &home, project)?;
-        Ok(ProjectSkills {
-            skills: skills.into_iter().map(|skill| skill.summary).collect(),
-            skipped,
-            discovery_errors,
-        })
+        read_project_skills_on_transport(transport, &home, project)
+    })
+}
+
+pub(super) fn read_project_skills_on_transport(
+    transport: &mut Transport<impl Write>,
+    home: &Path,
+    project: &Path,
+) -> Result<ProjectSkills, ProbeError> {
+    let (skills, skipped, discovery_errors) = discover(transport, home, project)?;
+    Ok(ProjectSkills {
+        skills: skills.into_iter().map(|skill| skill.summary).collect(),
+        skipped,
+        discovery_errors,
     })
 }
 

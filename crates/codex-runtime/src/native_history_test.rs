@@ -399,34 +399,49 @@ fn official_token_measurement_uses_the_native_resume_checkpoint() {
     fs::create_dir(&project).unwrap();
     let project = project.canonicalize().unwrap();
     let model = mock_model(&home, None);
-    let mut thread = None;
-    for (prompt, expected_thread_total) in [
-        ("First synthetic request.", 4),
-        ("Second synthetic request.", 8),
+    let mut session = crate::TextSession::open(&exe, &home, &project).unwrap();
+    let process_id = session.process_id().expect("App Server must be running");
+    let mut first_thread = None;
+    let mut second_thread = None;
+    for (index, prompt, expected_thread_total) in [
+        (0, "First synthetic request.", 4),
+        (1, "Second synthetic request.", 4),
+        (2, "Third synthetic request on the first chat.", 8),
     ] {
         let mut sample = None;
         let mut confirmed_thread = None;
+        let resume_thread = (index == 2).then_some(first_thread.as_deref()).flatten();
         let result = with_watchdog(|stop| {
-            run_text_turn(
-                &exe,
-                &home,
-                &project,
-                thread.as_deref(),
-                prompt,
-                stop,
-                |event| {
-                    match event {
-                        TextEvent::Thread { id, .. } => confirmed_thread = Some(id),
-                        TextEvent::Usage(usage) => sample = Some(usage),
-                        _ => (),
-                    }
-                    Ok(())
-                },
-            )
+            session.run_text_turn(resume_thread, prompt, stop, |event| {
+                match event {
+                    TextEvent::Thread { id, .. } => confirmed_thread = Some(id),
+                    TextEvent::Usage(usage) => sample = Some(usage),
+                    _ => (),
+                }
+                Ok(())
+            })
         });
         assert_eq!(result.unwrap(), TextTurnOutcome::Completed);
-        assert!(thread.is_none() || thread == confirmed_thread);
-        thread = confirmed_thread;
+        assert_eq!(session.process_id(), Some(process_id));
+        assert!(resume_thread.is_none() || resume_thread == confirmed_thread.as_deref());
+        if index == 0 {
+            first_thread = confirmed_thread;
+            let first_id = first_thread.as_deref().unwrap();
+            let catalog = session.list_project_threads_page(None, None).unwrap();
+            assert!(catalog.threads.iter().any(|thread| thread.id == first_id));
+            assert_eq!(session.process_id(), Some(process_id));
+            let history = session.read_thread_history(first_id, None).unwrap();
+            let history = serde_json::to_value(history).unwrap();
+            assert!(history["messages"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|message| { message["text"] == "First synthetic request." }));
+            assert_eq!(session.process_id(), Some(process_id));
+        } else if index == 1 {
+            second_thread = confirmed_thread;
+            assert_ne!(first_thread, second_thread);
+        }
         let sample = sample.expect("Codex must report a scoped usage update");
         assert_eq!(sample.thread.total_tokens, expected_thread_total);
         assert_eq!(
@@ -437,7 +452,8 @@ fn official_token_measurement_uses_the_native_resume_checkpoint() {
         assert_eq!(sample.latest.input_tokens, 2);
         assert_eq!(sample.latest.output_tokens, 2);
     }
-    assert_eq!(model.finish().len(), 2);
+    assert!(first_thread.is_some() && second_thread.is_some());
+    assert_eq!(model.finish().len(), 3);
 }
 
 #[test]

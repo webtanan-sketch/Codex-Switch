@@ -32,6 +32,7 @@ pub use usage::{TokenCounts, TurnUsage, MAX_STUDIO_TOKENS};
 use serde::{de::IgnoredAny, Deserialize, Serialize};
 use serde_json::json;
 use std::{
+    collections::{HashMap, VecDeque},
     fs,
     io::{BufReader, Write},
     path::{Path, PathBuf},
@@ -44,6 +45,7 @@ use transport::{read_frame, Frame, Transport, QUEUE_DEPTH};
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(30);
+const MAX_USAGE_CHECKPOINTS: usize = 256;
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum ProbeError {
@@ -219,13 +221,7 @@ fn list_project_threads_page_scoped(
     search_term: Option<&str>,
     current_account_only: bool,
 ) -> Result<ProjectThreads, ProbeError> {
-    if cursor.is_some_and(|value| !history::valid_cursor(value))
-        || search_term.is_some_and(|value| {
-            value.len() > 800 || value.chars().count() > 200 || value.chars().any(char::is_control)
-        })
-    {
-        return Err(ProbeError::Input);
-    }
+    validate_thread_catalog_request(cursor, search_term)?;
     let home = scoped_home(home, project)?;
     let command = app_server_command(executable, &home, "cli_auth_credentials_store=\"file\"")?;
     run_server(command, |transport| {
@@ -238,6 +234,20 @@ fn list_project_threads_page_scoped(
             current_account_only,
         )
     })
+}
+
+fn validate_thread_catalog_request(
+    cursor: Option<&str>,
+    search_term: Option<&str>,
+) -> Result<(), ProbeError> {
+    if cursor.is_some_and(|value| !history::valid_cursor(value))
+        || search_term.is_some_and(|value| {
+            value.len() > 800 || value.chars().count() > 200 || value.chars().any(char::is_control)
+        })
+    {
+        return Err(ProbeError::Input);
+    }
+    Ok(())
 }
 
 fn scoped_home(home: &Path, project: &Path) -> Result<PathBuf, ProbeError> {
@@ -414,6 +424,189 @@ impl Drop for ServerConnection {
     }
 }
 
+/// A persistent App Server connection bound to one authorized Codex home and
+/// one project directory. Reuse it for successive turns in that scope.
+pub struct TextSession {
+    connection: Option<ServerConnection>,
+    home: PathBuf,
+    project: PathBuf,
+    user_agent: String,
+    usage_checkpoints: HashMap<String, TokenCounts>,
+    usage_checkpoint_order: VecDeque<String>,
+}
+
+impl TextSession {
+    pub fn open(executable: &Path, home: &Path, project: &Path) -> Result<Self, ProbeError> {
+        let home = scoped_home(home, project)?;
+        let project = fs::canonicalize(project).map_err(|_| ProbeError::Scope)?;
+        let mut command =
+            app_server_command(executable, &home, "cli_auth_credentials_store=\"file\"")?;
+        command.args(["-c", "features.hooks=false"]);
+        let mut connection = ServerConnection::open(command)?;
+        let user_agent = initialize(connection.transport()?, &home)?;
+        Ok(Self {
+            connection: Some(connection),
+            home,
+            project,
+            user_agent,
+            usage_checkpoints: HashMap::new(),
+            usage_checkpoint_order: VecDeque::new(),
+        })
+    }
+
+    pub fn run_text_turn<'a, 'b>(
+        &mut self,
+        thread_id: Option<&str>,
+        input: impl Into<TurnInput<'a>>,
+        control: impl Into<TurnControl<'b>>,
+        mut event: impl FnMut(TextEvent) -> Result<(), ProbeError>,
+    ) -> Result<TextTurnOutcome, ProbeError> {
+        let mut active_thread = thread_id.map(str::to_owned);
+        let checkpoint = thread_id.and_then(|id| self.usage_checkpoints.get(id).copied());
+        if checkpoint.is_some() {
+            if let Some(thread) = thread_id {
+                self.usage_checkpoint_order
+                    .retain(|candidate| candidate != thread);
+                self.usage_checkpoint_order.push_back(thread.to_owned());
+            }
+        }
+        let result = (|| {
+            let Some(connection) = self.connection.as_mut() else {
+                return Err(ProbeError::Disconnected);
+            };
+            let usage_checkpoints = &mut self.usage_checkpoints;
+            let usage_checkpoint_order = &mut self.usage_checkpoint_order;
+            chat::run_text_turn_on_initialized_transport(
+                connection.transport()?,
+                chat::TurnWorkspace {
+                    home: &self.home,
+                    project: &self.project,
+                    resume_checkpoint: checkpoint,
+                },
+                thread_id,
+                input,
+                control,
+                |update| {
+                    match &update {
+                        TextEvent::Thread { id, .. } => active_thread = Some(id.clone()),
+                        TextEvent::Usage(usage) => {
+                            if let Some(thread) = active_thread.as_ref() {
+                                usage_checkpoint_order.retain(|candidate| candidate != thread);
+                                usage_checkpoint_order.push_back(thread.clone());
+                                usage_checkpoints.insert(thread.clone(), usage.thread);
+                                while usage_checkpoints.len() > MAX_USAGE_CHECKPOINTS {
+                                    let Some(evicted) = usage_checkpoint_order.pop_front() else {
+                                        break;
+                                    };
+                                    usage_checkpoints.remove(&evicted);
+                                }
+                            }
+                        }
+                        _ => (),
+                    }
+                    event(update)
+                },
+            )
+        })();
+        if result.is_err() {
+            self.connection.take();
+        } else {
+            self.settle_idle();
+        }
+        result
+    }
+
+    pub fn read_thread_history(
+        &mut self,
+        thread: &str,
+        cursor: Option<&str>,
+    ) -> Result<ThreadHistory, ProbeError> {
+        self.with_transport(|transport, _, project, _| {
+            history::read_project_history_on_transport(transport, project, thread, cursor)
+        })
+    }
+
+    pub fn list_project_threads_page(
+        &mut self,
+        cursor: Option<&str>,
+        search_term: Option<&str>,
+    ) -> Result<ProjectThreads, ProbeError> {
+        validate_thread_catalog_request(cursor, search_term)?;
+        self.with_transport(|transport, _, project, user_agent| {
+            read_project_threads_on_initialized_transport(
+                transport,
+                project,
+                cursor,
+                search_term,
+                false,
+                user_agent,
+            )
+        })
+    }
+
+    pub fn list_project_models(&mut self) -> Result<ModelCatalog, ProbeError> {
+        self.with_transport(|transport, _, _, _| models::read_catalog(transport))
+    }
+
+    pub fn list_project_skills(&mut self) -> Result<ProjectSkills, ProbeError> {
+        self.with_transport(|transport, home, project, _| {
+            skills::read_project_skills_on_transport(transport, home, project)
+        })
+    }
+
+    pub fn inspect_configuration(&mut self) -> Result<ConfigurationReport, ProbeError> {
+        self.with_transport(|transport, home, project, _| {
+            compatibility::inspect(transport, home, project)
+        })
+    }
+
+    fn with_transport<T>(
+        &mut self,
+        operation: impl FnOnce(&mut Transport<ChildStdin>, &Path, &Path, &str) -> Result<T, ProbeError>,
+    ) -> Result<T, ProbeError> {
+        let result = (|| {
+            let Some(connection) = self.connection.as_mut() else {
+                return Err(ProbeError::Disconnected);
+            };
+            operation(
+                connection.transport()?,
+                &self.home,
+                &self.project,
+                &self.user_agent,
+            )
+        })();
+        if result.is_err() {
+            self.connection.take();
+        } else {
+            self.settle_idle();
+        }
+        result
+    }
+
+    fn settle_idle(&mut self) {
+        let reusable = self
+            .connection
+            .as_mut()
+            .and_then(|connection| connection.transport().ok())
+            .is_some_and(|transport| {
+                transport.settle_before_close(Duration::from_millis(100));
+                transport.reusable()
+            });
+        if !reusable {
+            self.connection.take();
+        }
+    }
+
+    #[cfg(test)]
+    fn process_id(&self) -> Option<u32> {
+        self.connection
+            .as_ref()?
+            .server
+            .as_ref()
+            .map(|server| server.0.id())
+    }
+}
+
 fn run_server<T>(
     command: Command,
     operation: impl FnOnce(&mut Transport<ChildStdin>) -> Result<T, ProbeError>,
@@ -479,7 +672,25 @@ fn read_project_threads(
     current_account_only: bool,
 ) -> Result<ProjectThreads, ProbeError> {
     let user_agent = initialize(transport, home)?;
-    if current_account_only && !history::supports_account_scoped_history(&user_agent) {
+    read_project_threads_on_initialized_transport(
+        transport,
+        project,
+        cursor,
+        search_term,
+        current_account_only,
+        &user_agent,
+    )
+}
+
+fn read_project_threads_on_initialized_transport(
+    transport: &mut Transport<impl Write>,
+    project: &Path,
+    cursor: Option<&str>,
+    search_term: Option<&str>,
+    current_account_only: bool,
+    user_agent: &str,
+) -> Result<ProjectThreads, ProbeError> {
+    if current_account_only && !history::supports_account_scoped_history(user_agent) {
         return Err(ProbeError::Unsupported);
     }
     let mut params = json!({

@@ -104,9 +104,19 @@ pub(super) struct UsageTracker {
 }
 
 impl UsageTracker {
+    #[cfg(test)]
     pub(super) fn new(resumed: bool, restored: Option<UsageUpdate>, budget: Option<u64>) -> Self {
+        Self::with_checkpoint(resumed, restored, None, budget)
+    }
+
+    pub(super) fn with_checkpoint(
+        resumed: bool,
+        restored: Option<UsageUpdate>,
+        checkpoint: Option<TokenCounts>,
+        budget: Option<u64>,
+    ) -> Self {
         let base = if resumed {
-            None
+            checkpoint
         } else {
             Some(TokenCounts {
                 cache_write_input_tokens: Some(0),
@@ -217,6 +227,21 @@ mod tests {
         assert_eq!(sample.latest.total_tokens, 5);
         assert!(sample.turn.is_none());
         assert!(!tracker.budget_reached());
+    }
+
+    #[test]
+    fn a_persistent_session_checkpoint_measures_a_resumed_turn_without_a_replay() {
+        let checkpoint = TokenCounts {
+            input_tokens: 10,
+            cache_write_input_tokens: Some(0),
+            total_tokens: 10,
+            ..TokenCounts::default()
+        };
+        let mut tracker = UsageTracker::with_checkpoint(true, None, Some(checkpoint), Some(2));
+        let sample = tracker.received(update(12), Some("fixture-turn")).unwrap();
+        assert_eq!(sample.turn.unwrap().total_tokens, 2);
+        assert!(sample.budget_reached);
+        assert!(tracker.budget_reached());
     }
 
     #[test]

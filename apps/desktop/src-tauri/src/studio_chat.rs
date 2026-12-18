@@ -7,9 +7,10 @@ use crate::{
     App,
 };
 use codex_runtime::{
-    run_text_turn, ApprovalPrompt, CommandActivity, McpStartup, ProbeError, ReviewDecision,
-    SkillOptions, SteerRequest, SteerResult, TextEvent, TextTurnOutcome, TurnAttachment,
-    TurnControl, TurnInput, TurnUsage, CURRENT_DISPATCH_LIMIT, MAX_PROMPT_BYTES, MAX_STUDIO_TOKENS,
+    ApprovalPrompt, CommandActivity, McpStartup, ProbeError, ReviewDecision, SkillOptions,
+    SteerRequest, SteerResult, TextEvent, TextSession, TextTurnOutcome, ThreadHistory,
+    TurnAttachment, TurnControl, TurnInput, TurnUsage, CURRENT_DISPATCH_LIMIT, MAX_PROMPT_BYTES,
+    MAX_STUDIO_TOKENS,
 };
 use serde::{Deserialize, Serialize};
 use std::sync::{
@@ -80,6 +81,7 @@ struct ChatJob {
     steering_in_flight: Mutex<()>,
     identity: account_core::Profile,
     scope: RuntimeScope,
+    runtime: Mutex<Option<TextSession>>,
     snapshot: Mutex<ChatSnapshot>,
 }
 
@@ -167,9 +169,129 @@ impl ChatJobs {
         for job in self.0.values().filter(|job| job.profile == profile) {
             if let Ok(mut snapshot) = job.snapshot() {
                 job.request_stop(&mut snapshot);
+                let terminal = !matches!(snapshot.state, "starting" | "running" | "stopping");
+                drop(snapshot);
+                if terminal {
+                    if let Ok(mut runtime) = job.runtime.lock() {
+                        runtime.take();
+                    }
+                }
             }
         }
     }
+
+    fn retire_idle_sessions_except(&self, scope_id: &str) -> Result<(), &'static str> {
+        for job in self.0.values() {
+            if job.scope.id != scope_id && !job.blocks_replacement()? {
+                job.runtime.lock().map_err(|_| "storage")?.take();
+            }
+        }
+        Ok(())
+    }
+
+    fn retire_profile_sessions(&self, profile: &str) -> Result<(), &'static str> {
+        for job in self.0.values().filter(|job| job.profile == profile) {
+            if job.blocks_replacement()? {
+                return Err("turn-busy");
+            }
+            job.runtime.lock().map_err(|_| "storage")?.take();
+        }
+        Ok(())
+    }
+
+    fn read_history_on_session(
+        &self,
+        project: &str,
+        profile: &str,
+        identity_fingerprint: &str,
+        scope: &RuntimeScope,
+        thread: &str,
+        cursor: Option<&str>,
+    ) -> Result<Option<ThreadHistory>, &'static str> {
+        self.with_idle_runtime(project, profile, identity_fingerprint, scope, |session| {
+            session.read_thread_history(thread, cursor)
+        })
+    }
+
+    fn with_idle_runtime<T>(
+        &self,
+        project: &str,
+        profile: &str,
+        identity_fingerprint: &str,
+        scope: &RuntimeScope,
+        operation: impl FnOnce(&mut TextSession) -> Result<T, ProbeError>,
+    ) -> Result<Option<T>, &'static str> {
+        let Some(job) = self.0.get(project, profile) else {
+            return Ok(None);
+        };
+        if job.scope.id != scope.id
+            || job.scope.home != scope.home
+            || job.scope.project_folder != scope.project_folder
+            || job.identity.identity.fingerprint != identity_fingerprint
+        {
+            if !job.blocks_replacement()? {
+                job.runtime.lock().map_err(|_| "storage")?.take();
+            }
+            return Ok(None);
+        }
+        if job.blocks_replacement()? {
+            return Err("turn-busy");
+        }
+        let mut runtime = job.runtime.lock().map_err(|_| "storage")?;
+        let Some(session) = runtime.as_mut() else {
+            return Ok(None);
+        };
+        match operation(session) {
+            Ok(value) => Ok(Some(value)),
+            Err(error) => {
+                runtime.take();
+                Err(runtime_error(error))
+            }
+        }
+    }
+}
+
+pub(super) fn with_idle_runtime<T>(
+    app: &App,
+    project: &str,
+    profile: &str,
+    identity_fingerprint: &str,
+    scope: &RuntimeScope,
+    operation: impl FnOnce(&mut TextSession) -> Result<T, ProbeError>,
+) -> Result<Option<T>, &'static str> {
+    app.studio_chat
+        .lock()
+        .map_err(|_| "storage")?
+        .with_idle_runtime(project, profile, identity_fingerprint, scope, operation)
+}
+
+pub(super) fn retire_profile_runtime(app: &App, profile: &str) -> Result<(), &'static str> {
+    app.studio_chat
+        .lock()
+        .map_err(|_| "storage")?
+        .retire_profile_sessions(profile)
+}
+
+pub(super) fn read_history_on_runtime(
+    app: &App,
+    project: &str,
+    profile: &str,
+    identity_fingerprint: &str,
+    scope: &RuntimeScope,
+    thread: &str,
+    cursor: Option<&str>,
+) -> Result<Option<ThreadHistory>, &'static str> {
+    app.studio_chat
+        .lock()
+        .map_err(|_| "storage")?
+        .read_history_on_session(
+            project,
+            profile,
+            identity_fingerprint,
+            scope,
+            thread,
+            cursor,
+        )
 }
 
 fn active_turn_intent(
@@ -379,6 +501,17 @@ pub(super) async fn start_studio_chat(
             (None, None)
         };
         let (steering, steering_requests) = mpsc::sync_channel(1);
+        jobs.retire_idle_sessions_except(&scope.id)?;
+        let mut runtime = None;
+        if let Some(previous) = jobs.0.get(&project_id, &profile_id) {
+            let same_binding = previous.scope.id == scope.id
+                && previous.scope.home == scope.home
+                && previous.scope.project_folder == scope.project_folder
+                && previous.identity.identity.fingerprint == profile.identity.fingerprint;
+            if same_binding && !previous.blocks_replacement()? {
+                runtime = previous.runtime.lock().map_err(|_| "storage")?.take();
+            }
+        }
         let job = Arc::new(ChatJob {
             project: project_id,
             profile: profile_id,
@@ -388,6 +521,7 @@ pub(super) async fn start_studio_chat(
             steering_in_flight: Mutex::new(()),
             identity: profile,
             scope,
+            runtime: Mutex::new(runtime),
             snapshot: Mutex::new(snapshot.clone()),
         });
         // No worker is launched until admission succeeds. Close a recorded
@@ -435,103 +569,117 @@ pub(super) async fn start_studio_chat(
                 if retain_command_logs {
                     control = control.with_command_logs(&mut captured_logs);
                 }
-                run_text_turn(
-                    &executable,
-                    &scope.home,
-                    &scope.project_folder,
-                    thread_id.as_deref(),
-                    TurnInput {
-                        prompt: &prompt,
-                        attachments: &attachments,
-                        skills: SkillOptions {
-                            ids: &skill_ids,
-                            share_external: share_external_skills,
+                let mut runtime = job.runtime.lock().map_err(|_| ProbeError::Checkpoint)?;
+                if runtime.is_none() {
+                    *runtime = Some(TextSession::open(
+                        &executable,
+                        &scope.home,
+                        &scope.project_folder,
+                    )?);
+                }
+                runtime
+                    .as_mut()
+                    .ok_or(ProbeError::Disconnected)?
+                    .run_text_turn(
+                        thread_id.as_deref(),
+                        TurnInput {
+                            prompt: &prompt,
+                            attachments: &attachments,
+                            skills: SkillOptions {
+                                ids: &skill_ids,
+                                share_external: share_external_skills,
+                            },
                         },
-                    },
-                    control,
-                    |event| {
-                        if let TextEvent::Thread { id, model } = &event {
-                            let app = worker_handle.state::<App>();
-                            ensure_unchanged(&app, &job.project, &job.identity, scope)
-                                .map_err(|_| ProbeError::Scope)?;
-                            catalog
-                                .bind_turn_thread(intent, id)
-                                .map_err(|_| ProbeError::Checkpoint)?;
-                            active_model.clone_from(model);
-                        }
-                        if let TextEvent::Turn { id } = &event {
-                            catalog
-                                .bind_native_turn(intent, id)
-                                .map_err(|_| ProbeError::Checkpoint)?;
-                            if catalog
-                                .acknowledge_submission(
-                                    scope,
-                                    thread_id.as_deref().unwrap_or(""),
-                                    &submission,
-                                )
-                                .is_err()
-                            {
-                                draft_problem = Some("draft-storage");
+                        control,
+                        |event| {
+                            if let TextEvent::Thread { id, model } = &event {
+                                let app = worker_handle.state::<App>();
+                                ensure_unchanged(&app, &job.project, &job.identity, scope)
+                                    .map_err(|_| ProbeError::Scope)?;
+                                catalog
+                                    .bind_turn_thread(intent, id)
+                                    .map_err(|_| ProbeError::Checkpoint)?;
+                                active_model.clone_from(model);
                             }
-                        }
-                        let usage_failed = if let TextEvent::Usage(usage) = &event {
-                            catalog
-                                .record_codex_usage(
-                                    scope,
-                                    intent,
-                                    usage_record(&active_model, usage),
-                                )
-                                .is_err()
-                        } else {
-                            false
-                        };
-                        let mut snapshot = job.snapshot().map_err(|_| ProbeError::Checkpoint)?;
-                        match event {
-                            TextEvent::Thread { id, model } => {
-                                snapshot.thread_id = Some(id);
-                                snapshot.model = Some(model);
-                                if snapshot.state != "stopping" {
-                                    snapshot.state = "running";
-                                }
-                            }
-                            TextEvent::Turn { id } => snapshot.turn_id = Some(id),
-                            TextEvent::Delta { item, text } => {
-                                add_text(&mut snapshot, item, &text, false)
-                            }
-                            TextEvent::Message { item, text } => {
-                                add_text(&mut snapshot, item, &text, true)
-                            }
-                            TextEvent::Approval(prompt) => {
-                                if snapshot.state == "running" {
-                                    snapshot.approval = prompt;
-                                }
-                            }
-                            TextEvent::Command(command) => {
-                                if let Some(previous) = snapshot
-                                    .commands
-                                    .iter_mut()
-                                    .find(|item| item.id == command.id)
+                            if let TextEvent::Turn { id } = &event {
+                                catalog
+                                    .bind_native_turn(intent, id)
+                                    .map_err(|_| ProbeError::Checkpoint)?;
+                                if catalog
+                                    .acknowledge_submission(
+                                        scope,
+                                        thread_id.as_deref().unwrap_or(""),
+                                        &submission,
+                                    )
+                                    .is_err()
                                 {
-                                    *previous = command;
-                                } else {
-                                    snapshot.commands.push(command);
+                                    draft_problem = Some("draft-storage");
                                 }
                             }
-                            TextEvent::CommandLimit => snapshot.commands_limited = true,
-                            TextEvent::Skills(names) => snapshot.skill_names = names,
-                            TextEvent::McpStartup(update) => {
-                                update.record(&mut snapshot.mcp_startup)
+                            let usage_failed = if let TextEvent::Usage(usage) = &event {
+                                catalog
+                                    .record_codex_usage(
+                                        scope,
+                                        intent,
+                                        usage_record(&active_model, usage),
+                                    )
+                                    .is_err()
+                            } else {
+                                false
+                            };
+                            let mut snapshot =
+                                job.snapshot().map_err(|_| ProbeError::Checkpoint)?;
+                            match event {
+                                TextEvent::Thread { id, model } => {
+                                    snapshot.thread_id = Some(id);
+                                    snapshot.model = Some(model);
+                                    if snapshot.state != "stopping" {
+                                        snapshot.state = "running";
+                                    }
+                                }
+                                TextEvent::Turn { id } => snapshot.turn_id = Some(id),
+                                TextEvent::Delta { item, text } => {
+                                    add_text(&mut snapshot, item, &text, false)
+                                }
+                                TextEvent::Message { item, text } => {
+                                    add_text(&mut snapshot, item, &text, true)
+                                }
+                                TextEvent::Approval(prompt) => {
+                                    if snapshot.state == "running" {
+                                        snapshot.approval = prompt;
+                                    }
+                                }
+                                TextEvent::Command(command) => {
+                                    if let Some(previous) = snapshot
+                                        .commands
+                                        .iter_mut()
+                                        .find(|item| item.id == command.id)
+                                    {
+                                        *previous = command;
+                                    } else {
+                                        snapshot.commands.push(command);
+                                    }
+                                }
+                                TextEvent::CommandLimit => snapshot.commands_limited = true,
+                                TextEvent::Skills(names) => snapshot.skill_names = names,
+                                TextEvent::McpStartup(update) => {
+                                    update.record(&mut snapshot.mcp_startup)
+                                }
+                                TextEvent::Usage(usage) => {
+                                    snapshot.usage = Some(usage);
+                                    snapshot.usage_storage_problem = usage_failed;
+                                }
                             }
-                            TextEvent::Usage(usage) => {
-                                snapshot.usage = Some(usage);
-                                snapshot.usage_storage_problem = usage_failed;
-                            }
-                        }
-                        snapshot.revision = snapshot.revision.saturating_add(1);
-                        Ok(())
-                    },
-                )
+                            snapshot.revision = snapshot.revision.saturating_add(1);
+                            Ok(())
+                        },
+                    )
             });
+            if result.is_err() || job.stop.load(Ordering::Relaxed) {
+                if let Ok(mut runtime) = job.runtime.lock() {
+                    runtime.take();
+                }
+            }
             // Drop queued unsent requests before any potentially slow log work.
             drop(steering_requests);
             let command_log_problem = if captured_logs.is_empty() {

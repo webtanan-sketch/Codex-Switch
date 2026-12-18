@@ -243,7 +243,7 @@ pub fn inspect_project_configuration(
     })
 }
 
-fn inspect(
+pub(super) fn inspect(
     transport: &mut Transport<impl Write>,
     home: &Path,
     project: &Path,

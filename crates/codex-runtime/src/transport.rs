@@ -171,6 +171,10 @@ impl<W: Write> Transport<W> {
         }
     }
 
+    pub(super) fn reusable(&self) -> bool {
+        !self.tainted && !self.has_pending_replies()
+    }
+
     pub(super) fn ready(&mut self) -> Result<(), ProbeError> {
         self.send(&json!({"method": "initialized"}))
     }
