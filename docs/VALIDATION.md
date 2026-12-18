@@ -11,6 +11,20 @@ Current gate-by-gate summaries: [English](V2-ACCEPTANCE-STATUS.md) · [فارس�
 - A first version of the persistent-session integration failed on the resumed turn because the live process did not replay the native usage checkpoint. The session now carries a bounded 256-thread token checkpoint cache and seeds the next turn's reported usage from it; the corrected test passed on both official binaries. If native counts reset, subtraction fails closed and the turn delta remains unknown.
 - Still unverified: the owner's real signed-in account, live authorized turn, identity refresh by a running server, GUI chat switching, install/upgrade data retention, Windows 11, and release signing.
 
+## Final artifact rebuild after access-mode rename — 2026-12-18
+
+- Full build source: `5640532` on Windows 10 Enterprise x64, build 19045; package version `0.1.8`. `installer/build.ps1` completed through `target/build-v2-deps-env.cmd`, rebuilding the desktop release, NSIS installer and VSIX. After the access-mode enum rename in `ace9b4b`, the desktop release and NSIS installer were rebuilt with `npm run desktop:build`; the VSIX was rebuilt with `npm run extension:package`. The Tauri `studio-v2` tests (10/10), Clippy, desktop production build and extension packaging passed on `ace9b4b`.
+- Build validation passed: TypeScript, desktop tests (76/76), extension tests (4/4), credential scan (208 source paths), and workspace Rust tests (189 passed, 9 official-binary/sandbox cases ignored). The separate Tauri `studio-v2` test run passed 10/10. The native three-turn runtime test passed against both installed Codex CLI versions as recorded above.
+- `npm audit --omit=dev` exited successfully. `npm ci` reported 11 vulnerabilities in the complete npm dependency tree: 8 moderate, 2 high and 1 critical, including development dependencies. Vite repeated the existing 503.51 kB chunk-size warning.
+
+| Artifact | Local path | Size | SHA-256 |
+| --- | --- | ---: | --- |
+| Standalone EXE | `target/release/codex-account-manager.exe` | 21,863,936 bytes | `ECE4E5CF16C542EDECB6D51F462E84312A063423C113E9196F86CE69C6C4DAFE` |
+| NSIS installer | `target/release/bundle/nsis/Codex Account Manager_0.1.8_x64-setup.exe` | 5,620,297 bytes | `11B2408C8E5FD107400D4EC2E6873D535148799F77D8171A68CA7ED01542B348` |
+| VS Code extension | `apps/vscode-extension/codex-account-manager-0.1.8.vsix` | 10,854 bytes | `8DF2C985B9730FBC54831D04246271FA732420CCA1AD39CA885F419953F5D462` |
+
+- The listed artifacts were rebuilt from source `ace9b4b`. Windows Authenticode reports the EXE and installer as `NotSigned`. No install or upgrade was run against the active user profile, and no GitHub release was published. Disposable Windows 10/11 migration acceptance and verifiable code signing remain release blockers.
+
 ## Native Codex App Server smoke — 2026-12-18
 
 - Tested source: `a4bbad6` on Windows 10 x64. Installed official binaries: npm CLI `codex-cli 0.178.0`; VS Code extension CLI `codex-cli 0.179.0-alpha.5.1`.
