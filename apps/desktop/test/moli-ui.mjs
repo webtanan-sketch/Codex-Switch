@@ -2,9 +2,11 @@
 // started with --document-start-script-file test/moli-fixture.js.
 import assert from 'node:assert/strict';
 import {mkdir, readFile, writeFile} from 'node:fs/promises';
+import {join} from 'node:path';
 
 const base = process.env.MANAGER_TEST_URL || 'http://127.0.0.1:1421';
 const endpoint = process.env.MOLI_TEST_URL || 'http://127.0.0.1:19333';
+const screenshotDir = process.env.MOLI_SCREENSHOT_DIR;
 const workflowDialog = "[...document.querySelectorAll('dialog.studio-workflow-dialog:not(.studio-project-memory)')].find(dialog=>dialog.open)";
 const workflowQuery = selector => `(${workflowDialog} && ${workflowDialog}.querySelector(${JSON.stringify(selector)}))`;
 const workflowQueryAll = selector => `(${workflowDialog} && ${workflowDialog}.querySelectorAll(${JSON.stringify(selector)}))`;
@@ -30,6 +32,13 @@ function call(method,params={}) {
     const timer=setTimeout(()=>{pending.delete(id);reject(new Error(`CDP timeout: ${method}`));},15000);
     pending.set(id,{resolve,reject,timer}); socket.send(JSON.stringify({id,method,params}));
   });
+}
+async function saveScreenshot(name) {
+  if (!screenshotDir) return false;
+  await mkdir(screenshotDir,{recursive:true});
+  const screenshot=await call('Page.captureScreenshot',{format:'png'});
+  await writeFile(join(screenshotDir,name),Buffer.from(screenshot.data,'base64'));
+  return true;
 }
 async function evaluate(expression) {
   const result=await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});
@@ -101,10 +110,7 @@ try {
   await waitFor("window.testCalls.some(c=>c.command==='open_vscode'&&c.args.id==='b')");
   await noErrors();
   console.log('PASS: all-account quotas, saved priority changes, switching, and VS Code action');
-  await mkdir('target',{recursive:true});
-  const screenshot=await call('Page.captureScreenshot',{format:'png'});
-  await writeFile('target/moli-accounts-fa.png',Buffer.from(screenshot.data,'base64'));
-  console.log('PASS: Moli layout screenshot saved');
+  if (await saveScreenshot('moli-accounts-fa.png')) console.log('PASS: Moli layout screenshot saved');
   await call('Emulation.setDeviceMetricsOverride',{width:1120,height:1400,deviceScaleFactor:1,mobile:false});
   await navigate('provider-block');
   await waitFor("document.querySelectorAll('.quota-status.exhausted').length===1");
@@ -386,8 +392,7 @@ try {
   await waitFor(`${studioScope}.querySelector('.studio-native-history .studio-chat-transcript')?.textContent.includes('Saved Codex answer')`);
   assert.deepEqual(await evaluate("window.testCalls.find(call=>call.command==='read_codex_thread_history').args"),
     {projectId:'project-a',profileId:'b',threadId:'native-fixture-thread',cursor:null});
-  const nativeChatShot=await call('Page.captureScreenshot',{format:'png'});
-  await writeFile('target/moli-studio-native-chat-en.png',Buffer.from(nativeChatShot.data,'base64'));
+  await saveScreenshot('moli-studio-native-chat-en.png');
   await click('Codex app follow-up', `${studioScope}.querySelector('.studio-native-history')`);
   await waitFor(`${studioScope}.querySelector('.studio-native-history .studio-chat-transcript')?.textContent.includes('Second Codex answer')`);
   assert.deepEqual(await evaluate("window.testCalls.filter(call=>call.command==='read_codex_thread_history')[1].args"),
