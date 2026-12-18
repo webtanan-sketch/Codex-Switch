@@ -8,6 +8,7 @@ Current gate-by-gate summaries: [English](V2-ACCEPTANCE-STATUS.md) · [فارس�
 - For each binary, the `codex-runtime` probe passed its native `initialize` handshake and, separately, an empty `thread/list` catalog probe in a fresh temporary Codex home. No signed-in account was used, no model turn was started, and no existing conversation was resumed.
 - The first cold probe exceeded the previous 10-second initialization deadline. Initialization now has a 30-second deadline; ordinary RPC requests retain the 10-second deadline. Subsequent isolated-home probes passed for both binaries.
 - `cargo test --locked -p codex-runtime`: 68 passed, 9 ignored (official-binary or Windows-sandbox acceptance); `cargo fmt --all -- --check` and `cargo clippy --locked -p codex-runtime -- -D warnings`: passed.
+- With `CODEX_STUDIO_TEST_EXE` set separately to each installed binary, these previously ignored integration cases also passed on both versions: `official_project_catalog_in_an_empty_home`, `official_inventory_reads_effective_configuration_without_connecting_mcp`, and `official_skill_inventory_and_explicit_invocation`. The Skills turn used only the test's synthetic loopback Responses server. These results validate protocol handling against the installed binaries, not the owner's real native configuration or account.
 - This establishes protocol startup/catalog compatibility only. It does not complete the authorized-account turn, same-account resume, Skills/Rules/MCP comparison, or Windows 11 acceptance.
 
 ## Integrated V2 Windows build — 2026-12-18
