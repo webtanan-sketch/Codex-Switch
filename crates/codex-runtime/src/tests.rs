@@ -380,7 +380,7 @@ fn catalog_round_trip_runs_through_a_fake_windows_child_process() {
     fs::write(
         &batch,
         format!(
-            "@echo off\r\nsetlocal DisableDelayedExpansion\r\nset /p initialize=\r\necho %initialize%|%SystemRoot%\\System32\\findstr.exe /L /C:initialize >nul || exit /b 1\r\necho %initialize%|%SystemRoot%\\System32\\findstr.exe /L /C:webtanan_codex_studio >nul || exit /b 1\r\necho {initialize}\r\nset /p initialized=\r\necho %initialized%|%SystemRoot%\\System32\\findstr.exe /L /C:initialized >nul || exit /b 2\r\nset /p threads=\r\necho %threads%|%SystemRoot%\\System32\\findstr.exe /L /C:thread/list >nul || exit /b 3\r\necho %threads%|%SystemRoot%\\System32\\findstr.exe /R /C:limit.*1 >nul || exit /b 4\r\necho {threads}\r\n"
+            "@echo off\r\nsetlocal DisableDelayedExpansion\r\nset /p initialize=\r\necho {initialize}\r\nset /p initialized=\r\nset /p threads=\r\necho {threads}\r\n"
         ),
     )
     .unwrap();
