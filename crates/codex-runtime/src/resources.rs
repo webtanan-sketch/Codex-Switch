@@ -74,6 +74,9 @@ pub fn sample_host_resources(occupied: usize) -> HostResources {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const MIB: u64 = 1024 * 1024;
+
     #[test]
     fn memory_reserve_is_preserved_and_hint_is_bounded() {
         assert_eq!(worker_hint(Some(32), Some(2047), 0), Some(0));
