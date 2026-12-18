@@ -1,6 +1,6 @@
 # Codex Studio V2 acceptance status
 
-Snapshot: 2026-12-18 · runtime validation commit `deafd40` · latest artifact source commit `ace9b4b` · application version `0.1.8`.
+Snapshot: 2026-12-18 · runtime code commit `deafd40` · latest artifact build commit `0af038e` · application version `0.1.8`.
 
 This status maps the eight delivery gates in `engineering/v2/01-MASTER-ARCHITECTURE.md` to evidence currently available. It is an engineering record, not a release approval. A mock or fixture result never stands in for a live Codex account or a Windows installer acceptance.
 
@@ -16,7 +16,7 @@ This status maps the eight delivery gates in `engineering/v2/01-MASTER-ARCHITECT
 | 5 — local intelligence | Local search, Git diff review, safe excerpts and test-result presentation have automated and fixture coverage. | Disposable real-repository coding acceptance has not been run. |
 | 6 — resource/model | Admission, capacity, model/effort validation and no quota-based identity fallback are covered by tests. | Live model policy/budget acceptance and measured resource behavior remain open. |
 | 7 — concurrency | Scoped run registry, conflict rejection and manual workflow DAG/handoff/queue behavior have unit and fixture coverage. | Concurrent execution is intentionally limited; 50/100-profile scale, worktree isolation and independent-job recovery acceptance remain open. |
-| 8 — release | Rebuilt Windows 10 x64 EXE, NSIS installer and VSIX from source commit `ace9b4b`; SHA-256 values are recorded in `docs/VALIDATION.md`. | Installer upgrade/uninstall data retention, Windows 11, signing, owner approval and public release remain open. |
+| 8 — release | Windows 10 x64 EXE, NSIS installer and VSIX were rebuilt from checkout `0af038e`, including runtime code from `deafd40`; new SHA-256 values are recorded in `docs/VALIDATION.md`. | Installer upgrade/uninstall data retention, Windows 11, signing, owner approval and public release remain open. |
 
 ## Build and automated evidence
 
@@ -25,7 +25,7 @@ This status maps the eight delivery gates in `engineering/v2/01-MASTER-ARCHITECT
 - Native App Server probe: `cargo run --locked -p codex-runtime --example probe -- <codex.exe>` and the same command with `--thread-catalog` passed for both installed binaries. The first cold probe exceeded the prior 10-second startup deadline; the startup-only deadline is now 30 seconds. These probes used an isolated temporary `CODEX_HOME`, made no account request, and did not start a model turn.
 
 - Environment: Windows 10 Enterprise x64, build 19045; Node/npm, Rust MSVC and Windows SDK environment.
-- Full installer build and suite passed on `5640532`: TypeScript, desktop tests (76/76), extension tests (4/4), and secret scan (208 source paths). On `ace9b4b`, the access-mode enum rename was checked with the Tauri `studio-v2` tests, Clippy, formatting and fresh desktop/NSIS/VSIX builds.
+- Full installer build and suite passed on `5640532`: TypeScript, desktop tests (76/76), extension tests (4/4), and secret scan (208 source paths). On `ace9b4b`, the access-mode enum rename was checked with the Tauri `studio-v2` tests, Clippy, formatting and fresh desktop/NSIS/VSIX builds. After runtime fix `deafd40`, the EXE, NSIS installer and VSIX were rebuilt from checkout `0af038e`.
 - `cargo test --workspace --exclude codex-account-manager --locked`: 189 passed, 9 ignored. Ignored tests require an installed official Codex executable and/or supported sandbox behavior.
 - `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --features studio-v2 --locked`: 10 passed, 0 failed after the access-mode cleanup.
 - `cargo fmt --all -- --check`, Clippy with `-D warnings` for `codex-runtime` and desktop `studio-v2`, and desktop `studio-v2` feature build: passed.

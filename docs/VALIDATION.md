@@ -26,6 +26,19 @@ Current gate-by-gate summaries: [English](V2-ACCEPTANCE-STATUS.md) · [فارس�
 - Focused official-binary regression: 1 passed. Full `cargo test --locked -p codex-runtime`: 69 passed, 10 ignored. Runtime Clippy with `-D warnings` and `cargo fmt --all -- --check` passed.
 - No account credentials or external inference were used. This does not establish a live-account turn, GUI resume behavior, migration safety, Windows 11 acceptance, or installation behavior.
 
+## Artifact rebuild including resumed-turn permission fix — 2026-12-18
+
+- Build checkout: `0af038e` on Windows 10 Enterprise x64, build 19045; runtime change in `deafd40`; version `0.1.8`. `npm run desktop:build` produced the standalone EXE and NSIS installer, and `npm run extension:package` produced the VSIX.
+- SHA-256 and sizes:
+
+| Artifact | Local path | Size | SHA-256 |
+| --- | --- | ---: | --- |
+| Standalone EXE | `target/release/codex-account-manager.exe` | 21,863,936 bytes | `BDD15B03A875D1D584372A0406ABE94ADA19A9E11FD1015FC725746B71CF17DB` |
+| NSIS installer | `target/release/bundle/nsis/Codex Account Manager_0.1.8_x64-setup.exe` | 5,623,362 bytes | `01CCEB9E11A297056D5C5A50D987422AF786D28C81425E61508AD56BEFADB990` |
+| VS Code extension | `apps/vscode-extension/codex-account-manager-0.1.8.vsix` | 10,854 bytes | `1CD77C230438AB72E620DE5AD92BEC2338F5E4B754A107BCA337EC09470626D0` |
+
+- Windows Authenticode reports the EXE and installer as `NotSigned`; the VSIX has no publisher signature. No installation or upgrade was performed, no active account data was touched, and no public release was published.
+
 ## Final artifact rebuild after access-mode rename — 2026-12-18
 
 - Full build source: `5640532` on Windows 10 Enterprise x64, build 19045; package version `0.1.8`. `installer/build.ps1` completed through `target/build-v2-deps-env.cmd`, rebuilding the desktop release, NSIS installer and VSIX. After the access-mode enum rename in `ace9b4b`, the desktop release and NSIS installer were rebuilt with `npm run desktop:build`; the VSIX was rebuilt with `npm run extension:package`. The Tauri `studio-v2` tests (10/10), Clippy, desktop production build and extension packaging passed on `ace9b4b`.
