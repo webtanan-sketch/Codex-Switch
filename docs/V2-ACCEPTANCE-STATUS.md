@@ -1,6 +1,6 @@
 # Codex Studio V2 acceptance status
 
-Snapshot: 2026-12-18 · tested source commit `a4bbad6` · application version `0.1.8`.
+Snapshot: 2026-12-18 · tested source commit `9e2d0f7` · application version `0.1.8`.
 
 This status maps the eight delivery gates in `engineering/v2/01-MASTER-ARCHITECTURE.md` to evidence currently available. It is an engineering record, not a release approval. A mock or fixture result never stands in for a live Codex account or a Windows installer acceptance.
 
@@ -9,10 +9,10 @@ This status maps the eight delivery gates in `engineering/v2/01-MASTER-ARCHITECT
 | Gate | Current evidence | Status |
 | --- | --- | --- |
 | 0 — baseline | Windows 10 x64 workspace and Tauri tests, TypeScript, JS, credential scan, format and Clippy checks passed; existing account and DPAPI regressions are in the suites. | Automated checks passed; independent security review remains open. |
-| 1 — runtime | Bounded stdio/fake-server tests pass. The installed Codex CLI `0.178.0` and VS Code bundled CLI `0.179.0-alpha.5.1` passed startup, empty-catalog, isolated configuration-inventory, and Skills invocation tests using temporary homes and a loopback Responses fixture. | A live authorized turn, same-scope resume, and confirmation on a clean Windows profile remain open. |
+| 1 — runtime | Bounded stdio/fake-server tests pass. Both installed CLI versions passed startup, catalog/configuration/Skills checks, and a three-turn same-process conversation that listed and read history, opened a second chat, then resumed the first. | Synthetic same-process reuse passed; a live authorized turn, clean-profile confirmation, and Windows 11 acceptance remain open. |
 | 2 — workspace | Synthetic Edge UI suite covers project/chat navigation, drafts, attachments, changes, approvals, stop/recovery and RTL/LTR; Moli covers most scenarios but its long-transcript geometry assertion timed out. | Fixture coverage passed in Edge; real account, accessibility and target-window acceptance remain open. |
 | 3 — sessions/configuration | SQLite schema/migration and ownership tests pass. Both installed App Server versions also passed isolated synthetic configuration/Rules/MCP inventory and Skills discovery/invocation tests. | Existing-user install/migration and comparison with the owner's actual Skills, Rules, hooks and MCP setup remain open. |
-| 4 — measurement | Unit and fixture coverage for reported token events, quota, limits and model capability handling. | Real usage capture and the comparable official IDE benchmark have not been run. |
+| 4 — measurement | Unit and fixture coverage for reported token events, quota, limits and model capability handling. The synthetic three-turn session also verified per-turn usage while switching chats and reusing a process. | Real-account usage capture and the comparable official IDE benchmark have not been run. |
 | 5 — local intelligence | Local search, Git diff review, safe excerpts and test-result presentation have automated and fixture coverage. | Disposable real-repository coding acceptance has not been run. |
 | 6 — resource/model | Admission, capacity, model/effort validation and no quota-based identity fallback are covered by tests. | Live model policy/budget acceptance and measured resource behavior remain open. |
 | 7 — concurrency | Scoped run registry, conflict rejection and manual workflow DAG/handoff/queue behavior have unit and fixture coverage. | Concurrent execution is intentionally limited; 50/100-profile scale, worktree isolation and independent-job recovery acceptance remain open. |
@@ -20,7 +20,8 @@ This status maps the eight delivery gates in `engineering/v2/01-MASTER-ARCHITECT
 
 ## Build and automated evidence
 
-- Native App Server probe: `cargo run --locked -p codex-runtime --example probe -- <codex.exe>` and the same command with `--thread-catalog` passed for both installed binaries. The first cold probe exceeded the prior 10-second startup deadline; the startup-only deadline is now 30 seconds. These probes used an isolated temporary `CODEX_HOME`, made no account request, and did not start a model turn. Runtime crate tests passed 68/68 executable cases (9 ignored); formatting and Clippy with warnings denied passed.
+- Native App Server integration: `official_token_measurement_uses_the_native_resume_checkpoint` passed separately against installed npm CLI `0.178.0` and VS Code CLI `0.179.0-alpha.5.1`. With each official binary, three turns stayed on one App Server PID, switched to a second thread, listed the project chats, read history, then resumed the first thread. Per-turn token usage remained 4 tokens in the local fixture. No account credentials were used; inference requests went only to the loopback fixture. Runtime tests passed 69 cases (9 official-binary/sandbox cases remain ignored); Tauri `studio-v2` tests passed 10/10; formatting, Clippy with warnings denied, and the secret scan passed.
+- Native App Server probe: `cargo run --locked -p codex-runtime --example probe -- <codex.exe>` and the same command with `--thread-catalog` passed for both installed binaries. The first cold probe exceeded the prior 10-second startup deadline; the startup-only deadline is now 30 seconds. These probes used an isolated temporary `CODEX_HOME`, made no account request, and did not start a model turn.
 
 - Environment: Windows 10 Enterprise x64, build 19045; Node/npm, Rust MSVC and Windows SDK environment.
 - `npm run typecheck`; `npm test` (desktop 76/76, extension 4/4); `npm run check:secrets` (206 source paths): passed.

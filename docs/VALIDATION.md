@@ -2,6 +2,15 @@
 
 Current gate-by-gate summaries: [English](V2-ACCEPTANCE-STATUS.md) · [فارسی](V2-ACCEPTANCE-STATUS.fa.md).
 
+## Persistent Codex Studio session — 2026-12-18
+
+- Tested source: `9e2d0f7`, Windows 10 Enterprise x64, build 19045. The `TextSession` keeps one initialized official App Server process for one authorized Codex home and project. Turns, project chat pages, history, model/Skills inventory, and configuration reads can reuse it. The desktop transfers an idle connection only when project scope, home, and account identity fingerprint still match; a login retires idle sessions.
+- The ignored `official_token_measurement_uses_the_native_resume_checkpoint` integration passed separately against installed npm CLI `codex-cli 0.178.0` and VS Code bundled CLI `codex-cli 0.179.0-alpha.5.1`. It made three synthetic turns: first chat, second chat, then resume of the first. It also read the project catalog and first chat history between turns. The App Server PID stayed the same throughout; fixture usage was 4 tokens per turn and 8 total in the resumed first thread.
+- Each run used a fresh temporary Codex home and the test's loopback-only Responses fixture. No signed-in account, pre-existing user conversation, real prompt, or external model endpoint was used.
+- `cargo test --locked -p codex-runtime`: 69 passed, 9 ignored. `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --features studio-v2 --locked`: 10 passed. `cargo clippy --locked -p codex-runtime -- -D warnings`, `cargo fmt --all -- --check`, and `npm run check:secrets`: passed.
+- A first version of the persistent-session integration failed on the resumed turn because the live process did not replay the native usage checkpoint. The session now carries a bounded 256-thread token checkpoint cache and seeds the next turn's reported usage from it; the corrected test passed on both official binaries. If native counts reset, subtraction fails closed and the turn delta remains unknown.
+- Still unverified: the owner's real signed-in account, live authorized turn, identity refresh by a running server, GUI chat switching, install/upgrade data retention, Windows 11, and release signing.
+
 ## Native Codex App Server smoke — 2026-12-18
 
 - Tested source: `a4bbad6` on Windows 10 x64. Installed official binaries: npm CLI `codex-cli 0.178.0`; VS Code extension CLI `codex-cli 0.179.0-alpha.5.1`.
