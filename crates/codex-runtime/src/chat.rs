@@ -527,10 +527,18 @@ fn open_thread(
     if requested_model.is_some_and(|model| result.model != model) {
         return Err(ProbeError::ModelUnavailable);
     }
+    // A resumed thread reports its saved permissions. The requested policy
+    // for this operation is supplied again on turn/start below; the App Server
+    // schema defines approvalPolicy and sandboxPolicy as current-turn overrides:
+    // https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/app-server-protocol/schema/typescript/v2/TurnStartParams.ts
+    // New threads must acknowledge their initial policy before we continue.
+    let must_match_initial_policy = thread_id.is_none();
     if result.model_provider != "openai"
-        || result.approval_policy != policy
-        || (policy == "on-request" && result.approvals_reviewer.as_deref() != Some("user"))
-        || !sandbox_matches(&result.sandbox, full_access)
+        || (must_match_initial_policy
+            && (result.approval_policy != policy
+                || (policy == "on-request"
+                    && result.approvals_reviewer.as_deref() != Some("user"))
+                || !sandbox_matches(&result.sandbox, full_access)))
     {
         return Err(ProbeError::Policy);
     }

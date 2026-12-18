@@ -458,6 +458,81 @@ fn official_token_measurement_uses_the_native_resume_checkpoint() {
 
 #[test]
 #[ignore = "requires a native executable via CODEX_STUDIO_TEST_EXE"]
+fn official_full_access_can_be_downgraded_on_same_thread_resume() {
+    let exe = PathBuf::from(std::env::var_os("CODEX_STUDIO_TEST_EXE").unwrap());
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().join("studio-home");
+    let project = temp.path().join("full-access-resume-fixture");
+    fs::create_dir(&project).unwrap();
+    let project = project.canonicalize().unwrap();
+    let model = mock_model(&home, None);
+    let mut session = crate::TextSession::open(&exe, &home, &project).unwrap();
+    let process_id = session.process_id().expect("App Server must be running");
+    let stop = AtomicBool::new(false);
+    let mut thread_id = None;
+    let started = session.run_text_turn(
+        None,
+        TurnInput {
+            prompt: "First turn explicitly requests full access.",
+            attachments: &[],
+            skills: SkillOptions::default(),
+        },
+        TurnControl::full_access(&stop),
+        |event| {
+            if let TextEvent::Thread { id, .. } = event {
+                thread_id = Some(id);
+            }
+            Ok(())
+        },
+    );
+    assert_eq!(started.unwrap(), TextTurnOutcome::Completed);
+    assert_eq!(session.process_id(), Some(process_id));
+    let thread_id = thread_id.expect("full-access turn must return a thread");
+
+    let mut resumed_thread = None;
+    let resumed = session.run_text_turn(
+        Some(&thread_id),
+        TurnInput {
+            prompt: "A fresh view resumes this chat with read-only access.",
+            attachments: &[],
+            skills: SkillOptions::default(),
+        },
+        &stop,
+        |event| {
+            if let TextEvent::Thread { id, .. } = event {
+                resumed_thread = Some(id);
+            }
+            Ok(())
+        },
+    );
+    assert_eq!(resumed.unwrap(), TextTurnOutcome::Completed);
+    assert_eq!(resumed_thread.as_deref(), Some(thread_id.as_str()));
+    assert_eq!(session.process_id(), Some(process_id));
+
+    let mut opted_in_thread = None;
+    let opted_in = session.run_text_turn(
+        Some(&thread_id),
+        TurnInput {
+            prompt: "This view explicitly opts back into full access.",
+            attachments: &[],
+            skills: SkillOptions::default(),
+        },
+        TurnControl::full_access(&stop),
+        |event| {
+            if let TextEvent::Thread { id, .. } = event {
+                opted_in_thread = Some(id);
+            }
+            Ok(())
+        },
+    );
+    assert_eq!(opted_in.unwrap(), TextTurnOutcome::Completed);
+    assert_eq!(opted_in_thread.as_deref(), Some(thread_id.as_str()));
+    assert_eq!(session.process_id(), Some(process_id));
+    assert_eq!(model.finish().len(), 3);
+}
+
+#[test]
+#[ignore = "requires a native executable via CODEX_STUDIO_TEST_EXE"]
 fn official_chat_reports_unavailable_configured_mcp() {
     let exe = PathBuf::from(std::env::var_os("CODEX_STUDIO_TEST_EXE").unwrap());
     let temp = tempfile::tempdir().unwrap();
