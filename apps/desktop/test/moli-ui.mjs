@@ -1,4 +1,4 @@
-// Run against a local preview and an isolated `moli serve --lazy` instance
+// Run against a local preview and an isolated `moli serve --realtime --scrollbars` instance
 // started with --document-start-script-file test/moli-fixture.js.
 import assert from 'node:assert/strict';
 import {mkdir, readFile, writeFile} from 'node:fs/promises';
@@ -51,8 +51,7 @@ async function waitFor(expression) {
   throw new Error(`UI condition timed out: ${expression}; ${await evaluate('document.body.innerText')}`);
 }
 async function click(label,scope='document') {
-  // Dispatch functional DOM clicks. Moli's on-demand geometry does not reliably
-  // update scrolled coordinates; screenshot/layout inspection is separate below.
+  // Dispatch functional DOM clicks. Coordinate and native-window acceptance is separate.
   await evaluate(`(()=>{const root=${scope};const button=[...root.querySelectorAll('button')].find(b=>b.textContent.trim()===${JSON.stringify(label)});if(!button)throw new Error('Button not found');if(button.disabled)throw new Error('Button disabled');button.click();})()`);
 }
 async function navigate(scenario='') {
@@ -535,7 +534,7 @@ try {
   // The actual desktop fixture must have a bounded conversation viewport.
   await waitFor("(()=>{const el=document.querySelector('.studio-chat-scroll');return el.scrollHeight>el.clientHeight+150})()");
   await waitFor("(()=>{const el=document.querySelector('.studio-chat-scroll');return el.scrollHeight-el.clientHeight-el.scrollTop<65})()");
-  await evaluate("(()=>{const el=document.querySelector('.studio-chat-scroll');el.scrollTop=0;el.dispatchEvent(new Event('scroll'))})()");
+  await evaluate("(()=>{const el=document.querySelector('.studio-chat-scroll');el.dispatchEvent(new WheelEvent('wheel',{deltaY:-1,bubbles:true}));el.scrollTop=0;el.dispatchEvent(new Event('scroll'))})()");
   await waitFor("document.querySelector('.studio-jump-latest')!==null");
   await evaluate("window.streamStudioChat('long line\\n'.repeat(280)+'updated-end')");
   await waitFor("document.querySelector('.studio-chat .studio-chat-transcript')?.textContent.includes('updated-end')");
@@ -554,7 +553,7 @@ try {
   await waitFor("document.querySelector('.studio-mcp-startup')?.textContent.includes('MCP sign-in required')");
   await evaluate("window.streamStudioCommand('inProgress','live <b>safe</b>')");
   await waitFor("document.querySelector('.studio-commands summary')?.textContent.includes('Running')");
-  assert.equal(await evaluate("document.querySelector('.studio-activity-counts [data-state=inProgress] bdi')?.textContent"),"1");
+  assert.equal(await evaluate("document.querySelector('.studio-activity-counts [data-state=inProgress] bdi')?.textContent"),"۱");
   await evaluate("document.querySelector('.studio-commands summary').click()");
   await waitFor("document.querySelector('.studio-commands details')?.open");
   assert.equal(await evaluate("document.querySelector('.studio-commands pre').textContent"), 'live <b>safe</b>');
@@ -563,7 +562,7 @@ try {
   await evaluate("window.streamStudioCommand('failed','one merged stream',7,{summaries:{rust:{reports:2,counts:{passed:4,failed:1,skipped:2}}},details:['test parser::<b>invalid</b> ... FAILED'],detailsLimited:true})");
   await waitFor("document.querySelector('.studio-commands details[open]')?.textContent.includes('Exit code 7')");
   assert.equal(await evaluate("document.querySelector('.studio-commands summary').textContent.includes('Failed')"), true);
-  assert.equal(await evaluate("document.querySelector('.studio-activity-counts [data-state=failed] bdi')?.textContent"),"1");
+  assert.equal(await evaluate("document.querySelector('.studio-activity-counts [data-state=failed] bdi')?.textContent"),"۱");
   assert.equal(await evaluate("document.querySelector('.studio-activity-counts [data-state=inProgress]')"),null);
   assert.equal(await evaluate("document.querySelector('.studio-commands details').textContent.includes('sensitive information')"), true);
   await waitFor("document.querySelector('.studio-test-results')?.textContent.includes('Reported test results')");

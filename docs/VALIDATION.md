@@ -511,3 +511,10 @@ The Windows CI run above caught and verified a fix for guarded file replacement:
 - Moli `--layout` UI suite passed all 24 scenarios using isolated synthetic fixtures. Account records and credentials were not used.
 - Reviewed Persian account and English Codex workspace screenshots at the 1120 px test viewport.
 - These checks validate the frontend and fixture flows only. Windows installer, standalone EXE, VSIX, and Windows 10/11 installation acceptance remain separate gates.
+
+## Codex Studio scroll-follow regression — 2026-12-18
+
+- Moli `1.1.30`, served with `--realtime --scrollbars` and the isolated `test/moli-fixture.js`, reproduced a race where layout-generated scroll events disabled follow-latest as a transcript grew. The chat now changes follow mode only after wheel, touch, scroll-key, or scrollbar-pointer input; layout changes keep the latest response in view. The fixture also verifies scrolling away and returning with Jump to latest.
+- The complete Moli UI fixture suite passed all 39 reported checkpoints. It uses synthetic project/account data only and does not establish real-account, screenshot, coordinate-input, accessibility, or native-window acceptance.
+- `npm.cmd run test`: desktop 76/76 and VS Code extension 4/4 passed. `npm.cmd run typecheck`: all workspaces passed.
+- The first complete run exposed an assertion expecting Western digits in the Persian interface; the UI test now expects the rendered Persian digit. No application behavior changed for that correction.

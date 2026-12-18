@@ -99,6 +99,9 @@ export function StudioChat({projectId, profileId, selectedThread, disabled, onBu
   const scrollViewport = useRef<HTMLDivElement>(null);
   const scrollContent = useRef<HTMLDivElement>(null);
   const followLatest = useRef(true);
+  const userScrollIntent = useRef(false);
+  const userScrollIntentTimer = useRef<number | null>(null);
+  const scrollbarPointer = useRef(false);
   const [following, setFollowing] = useState(true);
   const [steeringCheck, setSteeringCheck] = useState<{thread:string; items:StudioSteeringIntent[]; error?:string} | null>(null);
   const [steeringRefresh, setSteeringRefresh] = useState(0);
@@ -122,12 +125,32 @@ export function StudioChat({projectId, profileId, selectedThread, disabled, onBu
     setPageCursor(cursor);
   }
 
+  function scheduleScrollIntentReset() {
+    if (userScrollIntentTimer.current !== null) window.clearTimeout(userScrollIntentTimer.current);
+    userScrollIntentTimer.current = window.setTimeout(() => {
+      userScrollIntent.current = false;
+      userScrollIntentTimer.current = null;
+    }, 180);
+  }
+
+  function noteUserScrollIntent() {
+    userScrollIntent.current = true;
+    scheduleScrollIntentReset();
+  }
+
   function trackScroll() {
     const viewport = scrollViewport.current;
     if (!viewport || pageCursor !== null) return;
+    // Layout changes can emit scroll events while a response grows. Only user
+    // input may turn off follow mode; otherwise keep the viewport at the end.
+    if (!userScrollIntent.current) {
+      if (followLatest.current) viewport.scrollTop = viewport.scrollHeight;
+      return;
+    }
     const near = isNearConversationEnd(viewport.scrollTop, viewport.clientHeight, viewport.scrollHeight);
     followLatest.current = near;
     setFollowing(near);
+    scheduleScrollIntentReset();
   }
 
   useLayoutEffect(() => {
@@ -141,7 +164,12 @@ export function StudioChat({projectId, profileId, selectedThread, disabled, onBu
     const observer = new ResizeObserver(follow);
     observer.observe(viewport);
     observer.observe(content);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      if (userScrollIntentTimer.current !== null) window.clearTimeout(userScrollIntentTimer.current);
+      userScrollIntentTimer.current = null;
+      userScrollIntent.current = false;
+    };
   }, [pageCursor]);
 
   useLayoutEffect(() => {
@@ -336,6 +364,18 @@ export function StudioChat({projectId, profileId, selectedThread, disabled, onBu
       {!following && <button className="studio-jump-latest" type="button" onClick={jumpToLatest}>{t("رفتن به آخرین پیام")}</button>}
     </div>
     <div className="studio-chat-scroll" ref={scrollViewport} onScroll={trackScroll}
+      onWheel={noteUserScrollIntent} onTouchStart={noteUserScrollIntent} onTouchMove={noteUserScrollIntent}
+      onKeyDown={event => {
+        if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " ", "Spacebar"].includes(event.key)) noteUserScrollIntent();
+      }}
+      onPointerDown={event => {
+        const bounds = event.currentTarget.getBoundingClientRect();
+        scrollbarPointer.current = event.button === 0 && (event.clientX - bounds.left <= 18 || bounds.right - event.clientX <= 18);
+        if (scrollbarPointer.current) noteUserScrollIntent();
+      }}
+      onPointerMove={event => { if (scrollbarPointer.current && event.buttons !== 0) noteUserScrollIntent(); }}
+      onPointerUp={() => { scrollbarPointer.current = false; }}
+      onPointerCancel={() => { scrollbarPointer.current = false; }}
       tabIndex={0} aria-label={t("تاریخچهٔ گفتگو")}>
       <div className="studio-chat-scroll-content" ref={scrollContent}>
         <details className="studio-chat-diagnostics">
