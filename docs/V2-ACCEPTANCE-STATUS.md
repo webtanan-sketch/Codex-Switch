@@ -1,6 +1,6 @@
 # Codex Studio V2 acceptance status
 
-Snapshot: 2026-12-18 · source commit `d643d08` · application version `0.1.8`.
+Snapshot: 2026-12-18 · tested source commit `a4bbad6` · application version `0.1.8`.
 
 This status maps the eight delivery gates in `engineering/v2/01-MASTER-ARCHITECTURE.md` to evidence currently available. It is an engineering record, not a release approval. A mock or fixture result never stands in for a live Codex account or a Windows installer acceptance.
 
@@ -9,7 +9,7 @@ This status maps the eight delivery gates in `engineering/v2/01-MASTER-ARCHITECT
 | Gate | Current evidence | Status |
 | --- | --- | --- |
 | 0 — baseline | Windows 10 x64 workspace and Tauri tests, TypeScript, JS, credential scan, format and Clippy checks passed; existing account and DPAPI regressions are in the suites. | Automated checks passed; independent security review remains open. |
-| 1 — runtime | Bounded stdio/fake-server protocol tests pass, including malformed frames, correlation and cleanup. | Live authorized Codex App Server smoke and same-scope resume remain open. |
+| 1 — runtime | Bounded stdio/fake-server protocol tests pass. On this Windows machine, the installed Codex CLI `0.178.0` and VS Code bundled CLI `0.179.0-alpha.5.1` both passed the native startup handshake and empty thread-catalog probe using an isolated temporary home. | A live authorized turn, same-scope resume, and confirmation on a clean Windows profile remain open. |
 | 2 — workspace | Synthetic Edge UI suite covers project/chat navigation, drafts, attachments, changes, approvals, stop/recovery and RTL/LTR; Moli covers most scenarios but its long-transcript geometry assertion timed out. | Fixture coverage passed in Edge; real account, accessibility and target-window acceptance remain open. |
 | 3 — sessions/configuration | SQLite schema and migration tests, ownership checks, encrypted storage, scoped history and recovery tests pass. | Existing-user install/migration and comparison with the installed Codex Skills, Rules and MCP setup remain open. |
 | 4 — measurement | Unit and fixture coverage for reported token events, quota, limits and model capability handling. | Real usage capture and the comparable official IDE benchmark have not been run. |
@@ -19,6 +19,8 @@ This status maps the eight delivery gates in `engineering/v2/01-MASTER-ARCHITECT
 | 8 — release | Windows 10 x64 EXE, NSIS installer and VSIX were built and hashed. | Installer upgrade/uninstall data retention, Windows 11, signing, owner approval and public release remain open. |
 
 ## Build and automated evidence
+
+- Native App Server probe: `cargo run --locked -p codex-runtime --example probe -- <codex.exe>` and the same command with `--thread-catalog` passed for both installed binaries. The first cold probe exceeded the prior 10-second startup deadline; the startup-only deadline is now 30 seconds. These probes used an isolated temporary `CODEX_HOME`, made no account request, and did not start a model turn. Runtime crate tests passed 68/68 executable cases (9 ignored); formatting and Clippy with warnings denied passed.
 
 - Environment: Windows 10 Enterprise x64, build 19045; Node/npm, Rust MSVC and Windows SDK environment.
 - `npm run typecheck`; `npm test` (desktop 76/76, extension 4/4); `npm run check:secrets` (206 source paths): passed.

@@ -2,6 +2,14 @@
 
 Current gate-by-gate summaries: [English](V2-ACCEPTANCE-STATUS.md) · [فارسی](V2-ACCEPTANCE-STATUS.fa.md).
 
+## Native Codex App Server smoke — 2026-12-18
+
+- Tested source: `a4bbad6` on Windows 10 x64. Installed official binaries: npm CLI `codex-cli 0.178.0`; VS Code extension CLI `codex-cli 0.179.0-alpha.5.1`.
+- For each binary, the `codex-runtime` probe passed its native `initialize` handshake and, separately, an empty `thread/list` catalog probe in a fresh temporary Codex home. No signed-in account was used, no model turn was started, and no existing conversation was resumed.
+- The first cold probe exceeded the previous 10-second initialization deadline. Initialization now has a 30-second deadline; ordinary RPC requests retain the 10-second deadline. Subsequent isolated-home probes passed for both binaries.
+- `cargo test --locked -p codex-runtime`: 68 passed, 9 ignored (official-binary or Windows-sandbox acceptance); `cargo fmt --all -- --check` and `cargo clippy --locked -p codex-runtime -- -D warnings`: passed.
+- This establishes protocol startup/catalog compatibility only. It does not complete the authorized-account turn, same-account resume, Skills/Rules/MCP comparison, or Windows 11 acceptance.
+
 ## Integrated V2 Windows build — 2026-12-18
 
 Validation started from `main` at `4181413`; the tested source was committed and pushed as `d643d08` after validation. Package version remains `0.1.8`. The build ran on Microsoft Windows 10 Enterprise x64, build 19045. `installer/build.ps1` completed through `target/build-v2-deps-env.cmd`, producing the Windows x64 executable, NSIS installer, and VS Code extension package.
