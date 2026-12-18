@@ -18,6 +18,14 @@ Current gate-by-gate summaries: [English](V2-ACCEPTANCE-STATUS.md) · [فارس�
 - Each case used a fresh temporary Codex home. Turn tests used a loopback Responses fixture; no signed-in account, real prompt, or external inference endpoint was used. This confirms protocol compatibility for these cases, not live account behavior or Windows 11 acceptance.
 - Version references: [Codex 0.179.0 release notes](https://github.com/openai/codex/releases/tag/rust-v0.179.0) and the [official App Server integration reference](https://github.com/openai/codex/blob/main/codex-rs/app-server/README.md).
 
+## Resumed-turn permission override — 2026-12-18
+
+- Tested source commit: `deafd40`, Windows 10 Enterprise x64, build 19045, against the official `@openai/codex@0.179.0` executable listed above.
+- Added `official_full_access_can_be_downgraded_on_same_thread_resume`. On one App Server PID and one thread, the synthetic test completes a Full Access turn, resumes that same thread in read-only mode, then explicitly opts back into Full Access. All three turns completed against the loopback Responses fixture.
+- The initial `thread/start` response is still checked against the requested model provider, approval policy, reviewer, and sandbox. On `thread/resume`, the persisted policy describes the saved thread; each `turn/start` carries the policy requested for that turn. This follows the official [`TurnStartParams` schema](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/app-server-protocol/schema/typescript/v2/TurnStartParams.ts), which defines `approvalPolicy` and `sandboxPolicy` as current-turn overrides.
+- Focused official-binary regression: 1 passed. Full `cargo test --locked -p codex-runtime`: 69 passed, 10 ignored. Runtime Clippy with `-D warnings` and `cargo fmt --all -- --check` passed.
+- No account credentials or external inference were used. This does not establish a live-account turn, GUI resume behavior, migration safety, Windows 11 acceptance, or installation behavior.
+
 ## Final artifact rebuild after access-mode rename — 2026-12-18
 
 - Full build source: `5640532` on Windows 10 Enterprise x64, build 19045; package version `0.1.8`. `installer/build.ps1` completed through `target/build-v2-deps-env.cmd`, rebuilding the desktop release, NSIS installer and VSIX. After the access-mode enum rename in `ace9b4b`, the desktop release and NSIS installer were rebuilt with `npm run desktop:build`; the VSIX was rebuilt with `npm run extension:package`. The Tauri `studio-v2` tests (10/10), Clippy, desktop production build and extension packaging passed on `ace9b4b`.
