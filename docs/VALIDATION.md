@@ -1,11 +1,14 @@
 # Validation record
 
+Current gate-by-gate summaries: [English](V2-ACCEPTANCE-STATUS.md) · [فارسی](V2-ACCEPTANCE-STATUS.fa.md).
+
 ## Integrated V2 Windows build — 2026-12-18
 
-The current local `main` checkout was at `4181413` when this validation ran. Package version is still `0.1.8`; the changes validated here were local and uncommitted at the time. `installer/build.ps1` completed successfully through `target/build-v2-deps-env.cmd`, producing the Windows x64 executable, NSIS installer, and VS Code extension package.
+Validation started from `main` at `4181413`; the tested source was committed and pushed as `d643d08` after validation. Package version remains `0.1.8`. The build ran on Microsoft Windows 10 Enterprise x64, build 19045. `installer/build.ps1` completed through `target/build-v2-deps-env.cmd`, producing the Windows x64 executable, NSIS installer, and VS Code extension package.
 
 - `npm ci`, workspace TypeScript checks, desktop tests (76/76), extension tests (4/4), and the credential-pattern scan (206 source paths) passed. `npm audit --omit=dev` reported no production dependency advisories; the full audit reported 11 advisories in the dependency tree, including development dependencies.
 - Rust workspace tests passed: 188 passed, 9 ignored. The ignored fixtures require the official Codex executable and/or a native Windows sandbox. Prior checks also passed `cargo fmt --check`, Clippy with warnings denied, and the desktop `studio-v2` feature check.
+- The Tauri application package was additionally tested with `cmd /c target\build-v2-deps-env.cmd cargo test --manifest-path apps\desktop\src-tauri\Cargo.toml --features studio-v2 --locked`: 10 passed, 0 failed on Windows 10 x64. These are desktop crate unit tests; they do not exercise installer upgrades or a live Codex session.
 - The complete synthetic UI suite passed through the Edge headless CDP session, including workflow transfer and confirmation that no run is dispatched automatically. Moli passed the workflow and transfer scenarios, then its scroll-geometry assertion timed out at the long-transcript check; this assertion passed in Edge with layout enabled.
 - Vite emitted a bundle-size advisory for the 503.51 kB minified JavaScript chunk. This is a build warning, not a failed build.
 
@@ -17,7 +20,7 @@ Build artifacts and SHA-256:
 | NSIS installer | `target/release/bundle/nsis/Codex Account Manager_0.1.8_x64-setup.exe` | `1EF3660EC0961539209D0847EA006F3581B7937568DF93F6A7F019A0F76205BD` |
 | VS Code extension | `apps/vscode-extension/codex-account-manager-0.1.8.vsix` | `4A29816F28236D425EA9E6528DD182A73F40B46270F0E155672E3452FF6E248A` |
 
-Still unverified: installation and upgrade against the user's existing account data, Windows 10/11 acceptance as separate systems, live authentication/runtime checks with an official Codex installation, and code signing. No GitHub release was published. The synthetic browser fixtures do not use real accounts or send real prompts.
+Still unverified: installation and upgrade against the user's existing account data, Windows 11 acceptance, live authentication/runtime checks with an official Codex installation, and code signing. Windows 10 build/test evidence above is not Windows 11 evidence. No GitHub release was published. The synthetic browser fixtures do not use real accounts or send real prompts.
 
 ## V2 course correction — durable workflow intent identity (2026-12-13)
 
