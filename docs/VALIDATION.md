@@ -11,6 +11,13 @@ Current gate-by-gate summaries: [English](V2-ACCEPTANCE-STATUS.md) · [فارس�
 - A first version of the persistent-session integration failed on the resumed turn because the live process did not replay the native usage checkpoint. The session now carries a bounded 256-thread token checkpoint cache and seeds the next turn's reported usage from it; the corrected test passed on both official binaries. If native counts reset, subtraction fails closed and the turn delta remains unknown.
 - Still unverified: the owner's real signed-in account, live authorized turn, identity refresh by a running server, GUI chat switching, install/upgrade data retention, Windows 11, and release signing.
 
+## Current stable Codex App Server compatibility — 2026-12-18
+
+- Tested with the official `@openai/codex@0.179.0` Windows x64 package. `codex.exe --version` returned `codex-cli 0.179.0`; executable SHA-256: `A6820F2E507DA17CA63F7D27B0AB1DAE8481895F99F8F3192924C6C0FDDD2213`.
+- At checkout commit `64360aa` (documentation-only commit after artifact source `ace9b4b`; runtime source unchanged), eight targeted official App Server integration tests passed on Windows 10 Enterprise x64: empty-home project catalog, read-only thread start, history/attachment/resume, Skills inventory and explicit invocation, usage checkpoints across chat switching and resume, unavailable MCP reporting, explicit file approval accept/decline/stop, and configuration/rules inventory without connecting to MCP.
+- Each case used a fresh temporary Codex home. Turn tests used a loopback Responses fixture; no signed-in account, real prompt, or external inference endpoint was used. This confirms protocol compatibility for these cases, not live account behavior or Windows 11 acceptance.
+- Version references: [Codex 0.179.0 release notes](https://github.com/openai/codex/releases/tag/rust-v0.179.0) and the [official App Server integration reference](https://github.com/openai/codex/blob/main/codex-rs/app-server/README.md).
+
 ## Final artifact rebuild after access-mode rename — 2026-12-18
 
 - Full build source: `5640532` on Windows 10 Enterprise x64, build 19045; package version `0.1.8`. `installer/build.ps1` completed through `target/build-v2-deps-env.cmd`, rebuilding the desktop release, NSIS installer and VSIX. After the access-mode enum rename in `ace9b4b`, the desktop release and NSIS installer were rebuilt with `npm run desktop:build`; the VSIX was rebuilt with `npm run extension:package`. The Tauri `studio-v2` tests (10/10), Clippy, desktop production build and extension packaging passed on `ace9b4b`.

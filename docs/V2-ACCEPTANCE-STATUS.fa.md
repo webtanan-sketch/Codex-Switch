@@ -20,6 +20,8 @@
 
 ## بیلد و شواهد خودکار
 
+نسخهٔ پایدار رسمی Codex CLI `0.179.0` روی Windows 10 x64 با هشت آزمون یکپارچهٔ App Server بررسی شد: فهرست چت، شروع read-only، تاریخچه/پیوست/ادامهٔ نشست، Skills، سنجش مصرف، وضعیت MCP، تأیید فایل و خواندن تنظیمات. همهٔ آزمون‌ها موفق شدند و از CODEX_HOME موقت و fixture محلی استفاده کردند؛ هیچ حساب واقعی یا درخواست inference خارجی درگیر نبود. [یادداشت انتشار رسمی](https://github.com/openai/codex/releases/tag/rust-v0.179.0) و جزئیات در `docs/VALIDATION.md` است.
+
 - محیط: Windows 10 Enterprise x64، بیلد 19045؛ Node/npm، Rust MSVC و Windows SDK.
 - ساخت کامل نصب‌کننده و مجموعهٔ آزمون‌ها روی `5640532` موفق بود: TypeScript، آزمون دسکتاپ (۷۶ از ۷۶)، افزونه (۴ از ۴) و بررسی اسرار (۲۰۸ مسیر). روی `ace9b4b`، نام enum حالت دسترسی تغییر کرد؛ آزمون‌های `studio-v2`، Clippy، قالب‌بندی و بیلد تازهٔ دسکتاپ/NSIS/VSIX دوباره بررسی شدند.
 - `cargo test --workspace --exclude codex-account-manager --locked`: ۱۸۹ موفق، ۹ نادیده‌گرفته‌شده. موارد نادیده‌گرفته‌شده به فایل اجرایی رسمی Codex یا قابلیت sandbox نیاز دارند.
