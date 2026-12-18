@@ -3,7 +3,6 @@
 use crate::server_slots::{MAX_SERVER_CONNECTIONS, SERVER_SLOTS};
 use serde::Serialize;
 
-const MIB: u64 = 1024 * 1024;
 const RESERVE_MIB: u64 = 2048;
 const WORKER_MIB: u64 = 2048;
 const MAX_PLANNED_WORKERS: usize = 4;
@@ -31,6 +30,7 @@ fn worker_hint(cpu: Option<usize>, available: Option<u64>, occupied: usize) -> O
 
 #[cfg(any(windows, test))]
 fn normalize_memory(total: u64, available: u64) -> Option<(u64, u64)> {
+    const MIB: u64 = 1024 * 1024;
     if total == 0 || available > total {
         return None;
     }
