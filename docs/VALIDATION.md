@@ -518,3 +518,11 @@ The Windows CI run above caught and verified a fix for guarded file replacement:
 - The complete Moli UI fixture suite passed all 39 reported checkpoints. It uses synthetic project/account data only and does not establish real-account, screenshot, coordinate-input, accessibility, or native-window acceptance.
 - `npm.cmd run test`: desktop 76/76 and VS Code extension 4/4 passed. `npm.cmd run typecheck`: all workspaces passed.
 - The first complete run exposed an assertion expecting Western digits in the Persian interface; the UI test now expects the rendered Persian digit. No application behavior changed for that correction.
+
+## Windows package status — `af17140`, 2026-12-18
+
+- `npm.cmd run desktop:build` completed the TypeScript/Vite production frontend, with a 504.32 kB JavaScript chunk warning, then stopped because Rust could not find the MSVC linker `link.exe`. No EXE or NSIS installer was produced from `af17140`; the existing Windows artifacts remain from `0af038e` and were not installed.
+- The existing EXE is 21,863,936 bytes, SHA-256 `BDD15B03A875D1D584372A0406ABE94ADA19A9E11FD1015FC725746B71CF17DB`. The existing NSIS installer is 5,623,362 bytes, SHA-256 `01CCEB9E11A297056D5C5A50D987422AF786D28C81425E61508AD56BEFADB990`.
+- `npm.cmd run extension:package` succeeded from `af17140`; VSIX: `apps/vscode-extension/codex-account-manager-0.1.8.vsix`, 10,854 bytes, SHA-256 `46EDAFD310A5F2E822141BC82A9180CA57AE29EAF41937798F77F3BA91CF8D1B`.
+- GitHub Actions [run #26](https://github.com/webtanan-sketch/Codex-Switch/actions/runs/50316830196): frontend passed, full-workspace Clippy failed on Ubuntu, Windows core was cancelled, and the Windows preview build was skipped. The public run summary does not contain the Clippy diagnostic; no preview artifact was produced.
+- The build tools available in this session lack `link.exe`; no compiler installation or system PATH change was made. A fresh desktop installer build remains blocked until an MSVC linker is available and the CI Clippy failure is resolved.
