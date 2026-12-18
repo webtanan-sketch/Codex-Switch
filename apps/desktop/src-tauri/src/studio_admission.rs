@@ -7,13 +7,13 @@ use std::path::Path;
 pub(super) enum Access {
     ReadOnly,
     Review,
-    FullAccess,
+    Full,
 }
 
 impl Access {
     pub(super) fn from_flags(review: bool, full: bool) -> Self {
         if full {
-            Self::FullAccess
+            Self::Full
         } else if review {
             Self::Review
         } else {
@@ -212,7 +212,7 @@ mod tests {
             f.path("homes/a"),
             f.path("homes/b"),
         );
-        for access in [Access::Review, Access::FullAccess] {
+        for access in [Access::Review, Access::Full] {
             let first = Claim {
                 project: "a",
                 scope: "a",
