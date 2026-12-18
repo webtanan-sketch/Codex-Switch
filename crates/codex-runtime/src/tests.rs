@@ -384,9 +384,11 @@ fn catalog_round_trip_runs_through_a_fake_windows_child_process() {
         ),
     )
     .unwrap();
+    let comspec = executable.clone();
     let mut fake = Command::new(executable);
     fake.env_clear()
         .env("SystemRoot", root)
+        .env("ComSpec", comspec)
         .env("CODEX_HOME", &home)
         .args(["/D", "/Q", "/C", "call"])
         .arg(batch);
