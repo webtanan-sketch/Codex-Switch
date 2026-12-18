@@ -48,11 +48,27 @@ jobs:
       - run: npm ci
       - run: npm run desktop:build
       - run: npm run extension:package
+      - name: Create SHA-256 manifest
+        shell: pwsh
+        run: |
+          $files = @(
+            Get-Item "target/release/codex-account-manager.exe"
+            Get-ChildItem "target/release/bundle/nsis/*-setup.exe"
+            Get-ChildItem "apps/vscode-extension/*.vsix"
+          )
+          if ($files.Count -ne 3) { throw "Expected a standalone EXE, an NSIS installer, and a VSIX." }
+          $lines = foreach ($file in $files) {
+            $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $($file.Name)"
+          }
+          $lines | Set-Content -LiteralPath "SHA256SUMS.txt" -Encoding utf8NoBOM
       - name: Upload unsigned preview artifacts
         uses: actions/upload-artifact@v4
         with:
           name: codex-account-manager-windows-preview
           if-no-files-found: error
           path: |
+            target/release/codex-account-manager.exe
             target/release/bundle/nsis/*-setup.exe
             apps/vscode-extension/*.vsix
+            SHA256SUMS.txt
