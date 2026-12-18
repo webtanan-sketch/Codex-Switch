@@ -56,6 +56,8 @@ export function StudioProjects({language, profiles, t}: {
       const selected = await choice();
       if (!selected) return;
       const {id} = selected.project;
+      setWorkflowOpen(false);
+      setMemoryOpen(false);
       setRecent(projects => [selected.project, ...projects.filter(project => project.id !== id)].slice(0, 32));
       setOpened(projects => projects.some(value => value.project.id === id)
         ? projects.map(value => value.project.id === id ? selected : value)
@@ -71,6 +73,8 @@ export function StudioProjects({language, profiles, t}: {
   const current = opened.find(value => value.project.id === activeId);
 
   function closeProject() {
+    setWorkflowOpen(false);
+    setMemoryOpen(false);
     const remaining = opened.filter(value => value.project.id !== activeId);
     setOpened(remaining);
     setActiveId(remaining.at(-1)?.project.id);
@@ -103,9 +107,9 @@ export function StudioProjects({language, profiles, t}: {
     <StudioActiveRuns projects={recent} profiles={profiles} activeId={activeId} disabled={busy}
       onOpen={id => void openProject(() => invoke<OpenedStudioProject>("open_studio_project", {id}))} t={t}/>
     <StudioResources t={t}/>
-    {current && memoryOpen && <StudioProjectMemory key={current.project.id}
+    {current && <StudioProjectMemory key={current.project.id} open={memoryOpen}
       projectId={current.project.id} projectName={current.project.name} onDismiss={()=>setMemoryOpen(false)} t={t}/>}
-    {current && workflowOpen && <StudioWorkflowStudio key={current.project.id}
+    {current && <StudioWorkflowStudio key={current.project.id} open={workflowOpen}
       projectId={current.project.id} projectName={current.project.name}
       transferPending={transfer!==null} onTransfer={value=>{setTransfer(previous=>previous??value);setWorkflowOpen(false);}}
       onDismiss={()=>setWorkflowOpen(false)} t={t}/>}

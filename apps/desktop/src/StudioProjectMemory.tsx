@@ -4,7 +4,8 @@ import {emptyNotes,sameNotes,validMemory,validNotes,MEMORY_FIELDS,MEMORY_FIELD_L
 const labels:Record<MemoryField,string>={
   architecture:"تصمیمات معماری",constraints:"محدودیت‌های پروژه",evidence:"شواهد و نتایج بررسی",openIssues:"مسائل باز",
 };
-export function StudioProjectMemory({projectId,projectName,onDismiss,t}:{
+export function StudioProjectMemory({open,projectId,projectName,onDismiss,t}:{
+  open:boolean;
   projectId:string;projectName:string;onDismiss:()=>void;t:(value:string)=>string;
 }){
   const dialog=useRef<HTMLDialogElement>(null);
@@ -18,10 +19,13 @@ export function StudioProjectMemory({projectId,projectName,onDismiss,t}:{
   const [confirm,setConfirm]=useState<"close"|"reload"|null>(null);
   const dirty=saved!==null&&!sameNotes(saved.notes,notes);
   useEffect(()=>{
-    const el=dialog.current;if(el&&!el.open)el.showModal();
+    const el=dialog.current;
+    if(open&&el&&!el.open)el.showModal();
+    else if(!open&&el?.open)el.close();
     return ()=>{if(el?.open)el.close();};
-  },[]);
+  },[open]);
   useEffect(()=>{
+    if(!open)return;
     let active=true;setSaved(null);setError("");setConflict(false);
     void invoke<ProjectMemory>("read_studio_project_memory",{projectId}).then(value=>{
       if(!active)return;
@@ -29,7 +33,7 @@ export function StudioProjectMemory({projectId,projectName,onDismiss,t}:{
       setSaved(value);setNotes(value.notes);setConfirm(null);
     }).catch(()=>{if(active)setError("خواندن حافظهٔ پروژه انجام نشد.");});
     return ()=>{active=false;};
-  },[projectId,reload]);
+  },[open,projectId,reload]);
   async function save(){
     if(!saved||!dirty||conflict||pending.current||!validNotes(notes))return;
     pending.current=true;setBusy(true);setError("");
@@ -45,7 +49,10 @@ export function StudioProjectMemory({projectId,projectName,onDismiss,t}:{
   function request(action:"close"|"reload"){
     if(pending.current)return;
     if(dirty){setConfirm(action);return;}
-    if(action==="close")onDismiss();else setReload(n=>n+1);
+    if(action==="close"){
+      if(dialog.current?.open)dialog.current.close();
+      onDismiss();
+    }else setReload(n=>n+1);
   }
   return <dialog ref={dialog} className="studio-workflow-dialog studio-project-memory" aria-labelledby="studio-memory-title"
     onCancel={event=>{event.preventDefault();request("close");}}>
@@ -64,7 +71,7 @@ export function StudioProjectMemory({projectId,projectName,onDismiss,t}:{
     {confirm&&<div className="studio-archive-confirm">
       <p>{t("تغییرات ذخیره‌نشده کنار گذاشته شوند؟")}</p>
       <button type="button" onClick={()=>setConfirm(null)}>{t("ادامهٔ ویرایش")}</button>
-      <button type="button" onClick={()=>{if(confirm==="close")onDismiss();else{setConfirm(null);setReload(n=>n+1);}}}>
+      <button type="button" onClick={()=>{if(confirm==="close"){if(dialog.current?.open)dialog.current.close();onDismiss();}else{setConfirm(null);setReload(n=>n+1);}}}>
         {t(confirm==="close"?"خروج بدون ذخیره":"کنار گذاشتن تغییرات و بازخوانی")}
       </button>
     </div>}

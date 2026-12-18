@@ -1,7 +1,7 @@
 //! Local resource observations and a conservative planning hint.
 //! Not a quota router, process limiter, or guarantee of available memory.
-use serde::Serialize;
 use crate::server_slots::{MAX_SERVER_CONNECTIONS, SERVER_SLOTS};
+use serde::Serialize;
 
 const MIB: u64 = 1024 * 1024;
 const RESERVE_MIB: u64 = 2048;
@@ -31,7 +31,9 @@ fn worker_hint(cpu: Option<usize>, available: Option<u64>, occupied: usize) -> O
 
 #[cfg(any(windows, test))]
 fn normalize_memory(total: u64, available: u64) -> Option<(u64, u64)> {
-    if total == 0 || available > total { return None; }
+    if total == 0 || available > total {
+        return None;
+    }
     Some((total / MIB, available / MIB))
 }
 
@@ -41,12 +43,16 @@ fn physical_memory() -> Option<(u64, u64)> {
     // Integer-only Win32 structure. dwLength must be initialized before the call.
     let mut status: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
     status.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
-    if unsafe { GlobalMemoryStatusEx(&mut status) } == 0 { return None; }
+    if unsafe { GlobalMemoryStatusEx(&mut status) } == 0 {
+        return None;
+    }
     normalize_memory(status.ullTotalPhys, status.ullAvailPhys)
 }
 
 #[cfg(not(windows))]
-fn physical_memory() -> Option<(u64, u64)> { None }
+fn physical_memory() -> Option<(u64, u64)> {
+    None
+}
 
 /// System-wide physical memory, not process RSS or CPU utilization.
 /// The hint estimates additional LOCAL workers only; dispatch stays single-turn.
@@ -86,8 +92,8 @@ mod tests {
     fn unavailable_data_remains_unknown() {
         assert_eq!(worker_hint(None, Some(8192), 0), None);
         assert_eq!(worker_hint(Some(8), None, 0), None);
-        assert_eq!(normalize_memory(0,0), None);
-        assert_eq!(normalize_memory(1,2), None);
-        assert_eq!(normalize_memory(16*MIB,4*MIB+1), Some((16,4)));
+        assert_eq!(normalize_memory(0, 0), None);
+        assert_eq!(normalize_memory(1, 2), None);
+        assert_eq!(normalize_memory(16 * MIB, 4 * MIB + 1), Some((16, 4)));
     }
 }

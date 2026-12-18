@@ -3,7 +3,11 @@
 //! correlated by both the transport request ID and expected native turn ID.
 use crate::{chat::MAX_PROMPT_BYTES, transport::Transport, ProbeError, TIMEOUT};
 use serde_json::{json, Value};
-use std::{io::Write, sync::mpsc, time::{Duration, Instant}};
+use std::{
+    io::Write,
+    sync::mpsc,
+    time::{Duration, Instant},
+};
 
 const MAX_QUEUE_AGE: Duration = Duration::from_secs(5);
 
@@ -28,7 +32,15 @@ pub struct SteerRequest {
 impl SteerRequest {
     pub fn new(expected_turn: String, prompt: String) -> (Self, mpsc::Receiver<SteerResult>) {
         let (reply, result) = mpsc::channel();
-        (Self { expected_turn, prompt, queued_at: Instant::now(), reply: Some(reply) }, result)
+        (
+            Self {
+                expected_turn,
+                prompt,
+                queued_at: Instant::now(),
+                reply: Some(reply),
+            },
+            result,
+        )
     }
 
     fn finish(&mut self, result: SteerResult) {
@@ -38,10 +50,16 @@ impl SteerRequest {
     }
 
     pub(super) fn dispatch(
-        mut self, transport: &mut Transport<impl Write>, thread: &str, turn: &str,
+        mut self,
+        transport: &mut Transport<impl Write>,
+        thread: &str,
+        turn: &str,
     ) -> Result<Option<PendingSteer>, ProbeError> {
-        if self.expected_turn != turn || self.prompt.trim().is_empty()
-            || self.prompt.len() > MAX_PROMPT_BYTES || self.queued_at.elapsed() >= MAX_QUEUE_AGE {
+        if self.expected_turn != turn
+            || self.prompt.trim().is_empty()
+            || self.prompt.len() > MAX_PROMPT_BYTES
+            || self.queued_at.elapsed() >= MAX_QUEUE_AGE
+        {
             self.finish(SteerResult::NotSent);
             return Ok(None);
         }
@@ -56,7 +74,10 @@ impl SteerRequest {
             }
         };
         Ok(Some(PendingSteer {
-            id, turn: turn.to_owned(), sent_at: Instant::now(), reply: self.reply.take(),
+            id,
+            turn: turn.to_owned(),
+            sent_at: Instant::now(),
+            reply: self.reply.take(),
         }))
     }
 }
@@ -101,7 +122,11 @@ impl PendingSteer {
     }
 
     pub(super) fn rejected(mut self, code: i64) {
-        self.report(if code == -32601 { SteerResult::Unsupported } else { SteerResult::Rejected });
+        self.report(if code == -32601 {
+            SteerResult::Unsupported
+        } else {
+            SteerResult::Rejected
+        });
     }
 }
 

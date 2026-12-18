@@ -18,13 +18,13 @@ cargo test --workspace --exclude codex-account-manager --locked
 npm run desktop:build -- --no-bundle
 ```
 
-The application is `target\release\codex-account-manager.exe`. Copy it to a trusted Windows x64 machine with WebView2 installed. This is the application executable, without an installer. It is unsigned unless you sign it yourself. The command does not require the Codex CLI or account credentials to compile; those are runtime requirements for signing in.
+The application is `target\release\codex-account-manager.exe`. Copy it to a trusted Windows x64 machine with WebView2 installed. This is the application executable, without an installer. It is unsigned unless you sign it yourself. The command does not require the Codex CLI or account credentials to compile; those are runtime requirements for signing in. The `desktop:build` script enables the `studio-v2` Cargo feature so the Workspace is included in the executable.
 
 ## Try the experimental Workspace
 
-From the V2 development branch, run `npm run desktop:dev -- --features studio-v2`. In **Workspace**, use **Choose a project folder** to open a local folder through the Windows picker. Open projects can be switched independently, and recent folders are stored locally under `%APPDATA%\CodexAccountManager\workspace`. **Check Codex connection** starts the configured CLI in a temporary private folder and checks its empty session catalog.
+Run `npm run desktop:dev` to start the V2 Workspace. In **Workspace**, use **Choose a project folder** to open a local folder through the Windows picker. Open projects can be switched independently, and recent folders are stored locally under `%APPDATA%\CodexAccountManager\workspace`. **Check Codex connection** starts the configured CLI in a temporary private folder and checks its empty session catalog. Both `desktop:dev` and `desktop:build` enable the `studio-v2` Cargo feature.
 
-در شاخهٔ توسعهٔ V2، دستور `npm run desktop:dev -- --features studio-v2` را اجرا کنید. در **فضای کاری**، با **انتخاب پوشهٔ پروژه** یک پوشهٔ محلی باز کنید. پروژه‌های باز در همان صفحه و پوشه‌های اخیر پس از اجرای دوبارهٔ برنامه هم در دسترس‌اند. دکمهٔ **بررسی اتصال Codex** نتیجهٔ آزمایش فهرست نشست‌ها را نشان می‌دهد.
+در شاخهٔ توسعهٔ V2، دستور `npm run desktop:dev` را اجرا کنید. در **فضای کاری**، با **انتخاب پوشهٔ پروژه** یک پوشهٔ محلی باز کنید. پروژه‌های باز در همان صفحه و پوشه‌های اخیر پس از اجرای دوبارهٔ برنامه هم در دسترس‌اند. دکمهٔ **بررسی اتصال Codex** نتیجهٔ آزمایش فهرست نشست‌ها را نشان می‌دهد.
 
 ## Build an installer and VS Code companion
 

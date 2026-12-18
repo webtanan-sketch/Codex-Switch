@@ -5,11 +5,11 @@ use crate::{
     compatibility::{mcp_startup, MCP_STARTUP_LIMIT},
     history::{valid_id, verify_thread},
     initialize, models, run_server, same_project, scoped_home, skills,
-    transport::{Frame, Transport},
     steer::{PendingSteer, SteerRequest},
+    transport::{Frame, Transport},
     usage::{usage_update, UsageTracker, UsageUpdate, USAGE_METHOD},
-    ApprovalPrompt, CapturedCommandLog, CommandActivity, McpStartup, ModelChoice, ProbeError, ReviewDecision,
-    SkillOptions, TurnUsage, MAX_STUDIO_TOKENS, TIMEOUT,
+    ApprovalPrompt, CapturedCommandLog, CommandActivity, McpStartup, ModelChoice, ProbeError,
+    ReviewDecision, SkillOptions, TurnUsage, MAX_STUDIO_TOKENS, TIMEOUT,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -85,7 +85,10 @@ impl<'a> TurnControl<'a> {
     /// Explicit caller opt-in. The native sandbox is disabled for this turn;
     /// the process retains its OS user privileges. Never use as a fallback.
     pub fn full_access(stop: &'a AtomicBool) -> Self {
-        Self { full_access: true, ..Self::from(stop) }
+        Self {
+            full_access: true,
+            ..Self::from(stop)
+        }
     }
 
     /// Optional text steering channel; the caller owns draft recovery and
@@ -137,6 +140,11 @@ pub struct TurnInput<'a> {
     pub prompt: &'a str,
     pub attachments: &'a [TurnAttachment<'a>],
     pub skills: SkillOptions<'a>,
+}
+
+struct TurnWorkspace<'a> {
+    home: &'a Path,
+    project: &'a Path,
 }
 
 pub enum TurnAttachment<'a> {
@@ -299,7 +307,18 @@ pub fn run_text_turn<'a, 'b>(
     command.args(["-c", "features.hooks=false"]);
     run_server(command, |transport| {
         initialize(transport, &home)?;
-        run_initialized_turn(transport, &home, project, thread_id, input, items, control, &mut event)
+        run_initialized_turn(
+            transport,
+            TurnWorkspace {
+                home: &home,
+                project,
+            },
+            thread_id,
+            input,
+            items,
+            control,
+            &mut event,
+        )
     })
 }
 
@@ -308,14 +327,14 @@ pub fn run_text_turn<'a, 'b>(
 /// here. The owner is responsible for serial access and connection lifetime.
 fn run_initialized_turn(
     transport: &mut Transport<impl Write>,
-    home: &Path,
-    project: &Path,
+    workspace: TurnWorkspace<'_>,
     thread_id: Option<&str>,
     input: TurnInput<'_>,
     mut items: Vec<Value>,
     control: TurnControl<'_>,
     event: &mut impl FnMut(TextEvent) -> Result<(), ProbeError>,
 ) -> Result<TextTurnOutcome, ProbeError> {
+    let TurnWorkspace { home, project } = workspace;
     let stop = control.stop;
     if stop.load(Ordering::Relaxed) {
         return Ok(TextTurnOutcome::Interrupted);
@@ -324,7 +343,10 @@ fn run_initialized_turn(
         // Use the same initialized connection and account for discovery and
         // execution. Never substitute another model on catalog failure.
         let catalog = models::read_catalog(transport)?;
-        let image = input.attachments.iter().any(|item| matches!(item, TurnAttachment::Image(_)));
+        let image = input
+            .attachments
+            .iter()
+            .any(|item| matches!(item, TurnAttachment::Image(_)));
         choice.validate(&catalog, image)?;
     }
     let selected = skills::select(transport, home, project, input.skills)?;
@@ -389,7 +411,11 @@ fn open_thread(
     if full_access && policy != "never" {
         return Err(ProbeError::Policy);
     }
-    let sandbox = if full_access { "danger-full-access" } else { "read-only" };
+    let sandbox = if full_access {
+        "danger-full-access"
+    } else {
+        "read-only"
+    };
     let mut params = json!({
         "cwd": project, "modelProvider": "openai", "approvalPolicy": policy, "sandbox": sandbox,
     });
@@ -578,8 +604,12 @@ fn run_turn(
         }
         // Only an acknowledged, live turn can receive user steering. Keep one
         // wire request in flight. Do not change sandbox, model or account.
-        if acknowledged && terminal.is_none() && !stopping && review.is_none()
-            && !steering_closed && pending_steer.is_none()
+        if acknowledged
+            && terminal.is_none()
+            && !stopping
+            && review.is_none()
+            && !steering_closed
+            && pending_steer.is_none()
         {
             if let (Some(requests), Some(turn)) = (steering, observed_turn.as_deref()) {
                 if let Ok(request) = requests.try_recv() {
@@ -594,7 +624,7 @@ fn run_turn(
             // process closes while a steering acknowledgement is outstanding.
             // PendingSteer::drop reports Unknown, not Accepted or NotSent.
             Err(ProbeError::Disconnected) if acknowledged && terminal.is_some() => {
-                return Ok(terminal.ok_or(ProbeError::Protocol)?);
+                return terminal.ok_or(ProbeError::Protocol);
             }
             Err(error) => return Err(error),
         };
@@ -618,14 +648,24 @@ fn run_turn(
                 }
             }
             Frame::Result(id, value)
-                if pending_steer.as_ref().is_some_and(|pending| pending.id == id) =>
+                if pending_steer
+                    .as_ref()
+                    .is_some_and(|pending| pending.id == id) =>
             {
-                pending_steer.take().ok_or(ProbeError::Protocol)?.accepted(&value)?;
+                pending_steer
+                    .take()
+                    .ok_or(ProbeError::Protocol)?
+                    .accepted(&value)?;
             }
             Frame::Rejected(id, code)
-                if pending_steer.as_ref().is_some_and(|pending| pending.id == id) =>
+                if pending_steer
+                    .as_ref()
+                    .is_some_and(|pending| pending.id == id) =>
             {
-                pending_steer.take().ok_or(ProbeError::Protocol)?.rejected(code);
+                pending_steer
+                    .take()
+                    .ok_or(ProbeError::Protocol)?
+                    .rejected(code);
                 if code == -32601 {
                     steering_closed = true;
                 }
@@ -841,40 +881,72 @@ mod tests {
     fn initialized_turn_operations_share_request_sequence_without_reinitializing() {
         let root = tempfile::tempdir().unwrap();
         let root = root.path().canonicalize().unwrap();
-        let thread = |id: u64, name: &str| json!({"id":id,"result":{
-            "thread":{"id":name,"cwd":root},"cwd":root,"model":"fixture",
-            "modelProvider":"openai","approvalPolicy":"never","sandbox":{"type":"readOnly"}
-        }});
-        let completed = |id: u64, name: &str| json!({"id":id,"result":{
-            "turn":{"id":name,"status":"completed"}
-        }});
+        let thread = |id: u64, name: &str| {
+            json!({"id":id,"result":{
+                "thread":{"id":name,"cwd":root},"cwd":root,"model":"fixture",
+                "modelProvider":"openai","approvalPolicy":"never","sandbox":{"type":"readOnly"}
+            }})
+        };
+        let completed = |id: u64, name: &str| {
+            json!({"id":id,"result":{
+                "turn":{"id":name,"status":"completed"}
+            }})
+        };
         let mut output = Vec::new();
-        let mut transport = frames(&mut output, &[
-            thread(1,"thread-one"), completed(2,"turn-one"),
-            thread(3,"thread-two"), completed(4,"turn-two"),
-        ]);
+        let mut transport = frames(
+            &mut output,
+            &[
+                thread(1, "thread-one"),
+                completed(2, "turn-one"),
+                thread(3, "thread-two"),
+                completed(4, "turn-two"),
+            ],
+        );
         let stop = AtomicBool::new(false);
         let mut observed = Vec::new();
         for prompt in ["first", "second"] {
             let input = TurnInput::from(prompt);
             let items = input.encode().unwrap();
-            assert_eq!(run_initialized_turn(
-                &mut transport, &root, &root, None, input, items,
-                TurnControl::from(&stop),
-                &mut |event| {
-                    if let TextEvent::Thread {id,..} = event { observed.push(id); }
-                    Ok(())
-                },
-            ).unwrap(), TextTurnOutcome::Completed);
+            assert_eq!(
+                run_initialized_turn(
+                    &mut transport,
+                    TurnWorkspace {
+                        home: &root,
+                        project: &root,
+                    },
+                    None,
+                    input,
+                    items,
+                    TurnControl::from(&stop),
+                    &mut |event| {
+                        if let TextEvent::Thread { id, .. } = event {
+                            observed.push(id);
+                        }
+                        Ok(())
+                    },
+                )
+                .unwrap(),
+                TextTurnOutcome::Completed
+            );
         }
         drop(transport);
-        assert_eq!(observed, ["thread-one","thread-two"]);
-        let sent: Vec<Value> = String::from_utf8(output).unwrap().lines()
-            .map(|line| serde_json::from_str(line).unwrap()).collect();
+        assert_eq!(observed, ["thread-one", "thread-two"]);
+        let sent: Vec<Value> = String::from_utf8(output)
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
         assert_eq!(sent.len(), 4);
         for (index, request) in sent.iter().enumerate() {
             assert_eq!(request["id"], (index + 1) as u64);
-            assert_eq!(request["method"], if index % 2 == 0 {"thread/start"} else {"turn/start"});
+            assert_eq!(
+                request["method"],
+                if index % 2 == 0 {
+                    "thread/start"
+                } else {
+                    "turn/start"
+                }
+            );
         }
     }
 
@@ -1024,34 +1096,62 @@ mod tests {
     fn explicit_model_mismatch_stops_before_turn_dispatch() {
         let root = tempfile::tempdir().unwrap();
         let root = root.path().canonicalize().unwrap();
-        let mut output=Vec::new();
-        let mut transport=frames(&mut output,&[json!({"id":1,"result":{
-            "thread":{"id":"fixture-thread","cwd":root},"cwd":root,"model":"other-model",
-            "modelProvider":"openai","approvalPolicy":"never","sandbox":{"type":"readOnly"}
-        }})]);
-        assert!(matches!(open_thread(&mut transport,&root,None,"never",false,Some("selected-model")),
-            Err(ProbeError::ModelUnavailable)));
+        let mut output = Vec::new();
+        let mut transport = frames(
+            &mut output,
+            &[json!({"id":1,"result":{
+                "thread":{"id":"fixture-thread","cwd":root},"cwd":root,"model":"other-model",
+                "modelProvider":"openai","approvalPolicy":"never","sandbox":{"type":"readOnly"}
+            }})],
+        );
+        assert!(matches!(
+            open_thread(
+                &mut transport,
+                &root,
+                None,
+                "never",
+                false,
+                Some("selected-model")
+            ),
+            Err(ProbeError::ModelUnavailable)
+        ));
         drop(transport);
-        let sent:Value=serde_json::from_slice(&output).unwrap();
-        assert_eq!(sent["params"]["model"],"selected-model");
-        assert_eq!(sent["method"],"thread/start");
+        let sent: Value = serde_json::from_slice(&output).unwrap();
+        assert_eq!(sent["params"]["model"], "selected-model");
+        assert_eq!(sent["method"], "thread/start");
     }
 
     #[test]
     fn explicit_effort_is_forwarded_to_native_turn() {
-        let mut output=Vec::new();
-        let mut transport=frames(&mut output,&[json!({"id":1,"result":{
-            "turn":{"id":"fixture-turn","status":"completed"}
-        }})]);
-        let stop=AtomicBool::new(false);
-        let choice=ModelChoice{model:"selected-model".into(),effort:"high".into()};
-        assert_eq!(run_turn(&mut transport,"fixture-thread",Path::new("."),json!([]),
-            TurnControl::from(&stop).with_model_choice(Some(&choice)),
-            UsageTracker::new(false,None,None),&mut |_|Ok(())).unwrap(),TextTurnOutcome::Completed);
+        let mut output = Vec::new();
+        let mut transport = frames(
+            &mut output,
+            &[json!({"id":1,"result":{
+                "turn":{"id":"fixture-turn","status":"completed"}
+            }})],
+        );
+        let stop = AtomicBool::new(false);
+        let choice = ModelChoice {
+            model: "selected-model".into(),
+            effort: "high".into(),
+        };
+        assert_eq!(
+            run_turn(
+                &mut transport,
+                "fixture-thread",
+                Path::new("."),
+                json!([]),
+                TurnControl::from(&stop).with_model_choice(Some(&choice)),
+                UsageTracker::new(false, None, None),
+                &mut |_| Ok(())
+            )
+            .unwrap(),
+            TextTurnOutcome::Completed
+        );
         drop(transport);
-        let sent:Value=serde_json::from_slice(&output).unwrap();
-        assert_eq!(sent["params"]["model"],"selected-model");
-        assert_eq!(sent["params"]["effort"],"high");
+        let sent: Value = serde_json::from_slice(&output).unwrap();
+        assert_eq!(sent["params"]["model"], "selected-model");
+        assert_eq!(sent["params"]["effort"], "high");
     }
 
     #[test]
@@ -1064,10 +1164,13 @@ mod tests {
             (false, "dangerFullAccess", false),
         ] {
             let mut input = Vec::new();
-            let mut transport = frames(&mut input, &[json!({"id":1,"result":{
-                "thread":{"id":"fixture-thread","cwd":root},"cwd":root,"model":"fixture",
-                "modelProvider":"openai","approvalPolicy":"never","sandbox":{"type":returned}
-            }})]);
+            let mut transport = frames(
+                &mut input,
+                &[json!({"id":1,"result":{
+                    "thread":{"id":"fixture-thread","cwd":root},"cwd":root,"model":"fixture",
+                    "modelProvider":"openai","approvalPolicy":"never","sandbox":{"type":returned}
+                }})],
+            );
             let opened = open_thread(&mut transport, &root, None, "never", requested, None);
             assert_eq!(opened.is_ok(), accepted);
             if !accepted {
@@ -1076,47 +1179,77 @@ mod tests {
             drop(transport);
             let request: Value = serde_json::from_slice(&input).unwrap();
             assert_eq!(request["params"]["approvalPolicy"], "never");
-            assert_eq!(request["params"]["sandbox"],
-                if requested { "danger-full-access" } else { "read-only" });
+            assert_eq!(
+                request["params"]["sandbox"],
+                if requested {
+                    "danger-full-access"
+                } else {
+                    "read-only"
+                }
+            );
         }
     }
 
     #[test]
     fn full_access_turn_uses_native_policy() {
         let mut input = Vec::new();
-        let mut connection = frames(&mut input, &[
-            turn_reply("inProgress"),
-            completed("completed", Value::Null),
-        ]);
-        assert_eq!(run_turn(
-            &mut connection, "fixture-thread", Path::new("."), json!([]),
-            TurnControl::full_access(&AtomicBool::new(false)),
-            UsageTracker::new(false, None, None), &mut |_| Ok(()),
-        ).unwrap(), TextTurnOutcome::Completed);
+        let mut connection = frames(
+            &mut input,
+            &[
+                turn_reply("inProgress"),
+                completed("completed", Value::Null),
+            ],
+        );
+        assert_eq!(
+            run_turn(
+                &mut connection,
+                "fixture-thread",
+                Path::new("."),
+                json!([]),
+                TurnControl::full_access(&AtomicBool::new(false)),
+                UsageTracker::new(false, None, None),
+                &mut |_| Ok(()),
+            )
+            .unwrap(),
+            TextTurnOutcome::Completed
+        );
         drop(connection);
         let request: Value = serde_json::from_slice(&input).unwrap();
         assert_eq!(request["params"]["approvalPolicy"], "never");
-        assert_eq!(request["params"]["sandboxPolicy"], json!({"type":"dangerFullAccess"}));
+        assert_eq!(
+            request["params"]["sandboxPolicy"],
+            json!({"type":"dangerFullAccess"})
+        );
         assert!(request["params"].get("approvalsReviewer").is_none());
     }
 
     #[test]
     fn full_access_does_not_automatically_accept_unexpected_server_requests() {
         let mut input = Vec::new();
-        let mut connection = frames(&mut input, &[
-            turn_reply("inProgress"),
-            json!({"id": "unexpected", "method":"item/commandExecution/requestApproval",
+        let mut connection = frames(
+            &mut input,
+            &[
+                turn_reply("inProgress"),
+                json!({"id": "unexpected", "method":"item/commandExecution/requestApproval",
                 "params":{"threadId":"fixture-thread","turnId":"fixture-turn","itemId":"command"}}),
-        ]);
+            ],
+        );
         let outcome = run_turn(
-            &mut connection, "fixture-thread", Path::new("."), json!([]),
+            &mut connection,
+            "fixture-thread",
+            Path::new("."),
+            json!([]),
             TurnControl::full_access(&AtomicBool::new(false)),
-            UsageTracker::new(false, None, None), &mut |_| Ok(()),
+            UsageTracker::new(false, None, None),
+            &mut |_| Ok(()),
         );
         assert!(matches!(outcome, Err(ProbeError::ServerRequest)));
         drop(connection);
-        let sent: Vec<Value> = String::from_utf8(input).unwrap().lines()
-            .map(|line| serde_json::from_str(line).unwrap()).collect();
+        let sent: Vec<Value> = String::from_utf8(input)
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
         assert_eq!(sent.len(), 1);
         assert_eq!(sent[0]["method"], "turn/start");
     }
@@ -1128,25 +1261,42 @@ mod tests {
         let (steer, result) = SteerRequest::new("fixture-turn".into(), "focus on tests".into());
         sender.send(steer).unwrap();
         let mut input = Vec::new();
-        let mut connection = frames(&mut input, &[
-            turn_reply("inProgress"),
-            json!({"id":2,"result":{"turnId":"fixture-turn"}}),
-            completed("completed", Value::Null),
-        ]);
-        assert_eq!(run_turn(
-            &mut connection, "fixture-thread", Path::new("."), json!([]),
-            TurnControl::from(&AtomicBool::new(false)).with_steering(&receiver),
-            UsageTracker::new(false, None, None), &mut |_| Ok(()),
-        ).unwrap(), TextTurnOutcome::Completed);
+        let mut connection = frames(
+            &mut input,
+            &[
+                turn_reply("inProgress"),
+                json!({"id":2,"result":{"turnId":"fixture-turn"}}),
+                completed("completed", Value::Null),
+            ],
+        );
+        assert_eq!(
+            run_turn(
+                &mut connection,
+                "fixture-thread",
+                Path::new("."),
+                json!([]),
+                TurnControl::from(&AtomicBool::new(false)).with_steering(&receiver),
+                UsageTracker::new(false, None, None),
+                &mut |_| Ok(()),
+            )
+            .unwrap(),
+            TextTurnOutcome::Completed
+        );
         assert_eq!(result.try_recv().unwrap(), SteerResult::Accepted);
         drop(connection);
-        let sent: Vec<Value> = String::from_utf8(input).unwrap().lines()
-            .map(|line| serde_json::from_str(line).unwrap()).collect();
+        let sent: Vec<Value> = String::from_utf8(input)
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
         assert_eq!(sent.len(), 2);
-        assert_eq!(sent[1], json!({"id":2,"method":"turn/steer","params":{
-            "threadId":"fixture-thread","expectedTurnId":"fixture-turn",
-            "input":[{"type":"text","text":"focus on tests","text_elements":[]}]
-        }}));
+        assert_eq!(
+            sent[1],
+            json!({"id":2,"method":"turn/steer","params":{
+                "threadId":"fixture-thread","expectedTurnId":"fixture-turn",
+                "input":[{"type":"text","text":"focus on tests","text_elements":[]}]
+            }})
+        );
     }
 
     #[test]
@@ -1156,14 +1306,26 @@ mod tests {
         let (steer, result) = SteerRequest::new("old-turn".into(), "do not replay".into());
         sender.send(steer).unwrap();
         let mut input = Vec::new();
-        let mut connection = frames(&mut input, &[
-            turn_reply("inProgress"), completed("completed", Value::Null),
-        ]);
-        assert_eq!(run_turn(
-            &mut connection, "fixture-thread", Path::new("."), json!([]),
-            TurnControl::from(&AtomicBool::new(false)).with_steering(&receiver),
-            UsageTracker::new(false, None, None), &mut |_| Ok(()),
-        ).unwrap(), TextTurnOutcome::Completed);
+        let mut connection = frames(
+            &mut input,
+            &[
+                turn_reply("inProgress"),
+                completed("completed", Value::Null),
+            ],
+        );
+        assert_eq!(
+            run_turn(
+                &mut connection,
+                "fixture-thread",
+                Path::new("."),
+                json!([]),
+                TurnControl::from(&AtomicBool::new(false)).with_steering(&receiver),
+                UsageTracker::new(false, None, None),
+                &mut |_| Ok(()),
+            )
+            .unwrap(),
+            TextTurnOutcome::Completed
+        );
         assert_eq!(result.try_recv().unwrap(), SteerResult::NotSent);
         drop(connection);
         assert_eq!(String::from_utf8(input).unwrap().lines().count(), 1);
@@ -1173,7 +1335,10 @@ mod tests {
     fn steering_distinguishes_unsupported_and_unacknowledged_completion() {
         use crate::SteerResult;
         for (reply, expected) in [
-            (Some(json!({"id":2,"error":{"code":-32601}})), SteerResult::Unsupported),
+            (
+                Some(json!({"id":2,"error":{"code":-32601}})),
+                SteerResult::Unsupported,
+            ),
             (None, SteerResult::Unknown),
         ] {
             let (sender, receiver) = mpsc::sync_channel(1);
@@ -1184,11 +1349,19 @@ mod tests {
             events.extend(reply);
             events.push(completed("completed", Value::Null));
             let mut connection = frames(&mut input, &events);
-            assert_eq!(run_turn(
-                &mut connection, "fixture-thread", Path::new("."), json!([]),
-                TurnControl::from(&AtomicBool::new(false)).with_steering(&receiver),
-                UsageTracker::new(false, None, None), &mut |_| Ok(()),
-            ).unwrap(), TextTurnOutcome::Completed);
+            assert_eq!(
+                run_turn(
+                    &mut connection,
+                    "fixture-thread",
+                    Path::new("."),
+                    json!([]),
+                    TurnControl::from(&AtomicBool::new(false)).with_steering(&receiver),
+                    UsageTracker::new(false, None, None),
+                    &mut |_| Ok(()),
+                )
+                .unwrap(),
+                TextTurnOutcome::Completed
+            );
             assert_eq!(result.try_recv().unwrap(), expected);
             drop(connection);
             assert_eq!(String::from_utf8(input).unwrap().lines().count(), 2);
@@ -1199,25 +1372,47 @@ mod tests {
     fn terminal_notification_before_steering_ack_preserves_both_outcomes() {
         use crate::SteerResult;
         for (reply, expected) in [
-            (json!({"id":2,"result":{"turnId":"fixture-turn"}}), SteerResult::Accepted),
-            (json!({"id":2,"error":{"code":-32602}}), SteerResult::Rejected),
+            (
+                json!({"id":2,"result":{"turnId":"fixture-turn"}}),
+                SteerResult::Accepted,
+            ),
+            (
+                json!({"id":2,"error":{"code":-32602}}),
+                SteerResult::Rejected,
+            ),
         ] {
             let (sender, receiver) = mpsc::sync_channel(1);
             let (steer, result) = SteerRequest::new("fixture-turn".into(), "follow up".into());
             sender.send(steer).unwrap();
             let mut input = Vec::new();
-            let mut connection = frames(&mut input, &[
-                turn_reply("inProgress"), completed("completed", Value::Null), reply,
-            ]);
-            assert_eq!(run_turn(
-                &mut connection, "fixture-thread", Path::new("."), json!([]),
-                TurnControl::from(&AtomicBool::new(false)).with_steering(&receiver),
-                UsageTracker::new(false, None, None), &mut |_| Ok(()),
-            ).unwrap(), TextTurnOutcome::Completed);
+            let mut connection = frames(
+                &mut input,
+                &[
+                    turn_reply("inProgress"),
+                    completed("completed", Value::Null),
+                    reply,
+                ],
+            );
+            assert_eq!(
+                run_turn(
+                    &mut connection,
+                    "fixture-thread",
+                    Path::new("."),
+                    json!([]),
+                    TurnControl::from(&AtomicBool::new(false)).with_steering(&receiver),
+                    UsageTracker::new(false, None, None),
+                    &mut |_| Ok(()),
+                )
+                .unwrap(),
+                TextTurnOutcome::Completed
+            );
             assert_eq!(result.try_recv().unwrap(), expected);
             drop(connection);
-            let sent: Vec<Value> = String::from_utf8(input).unwrap().lines()
-                .map(|line| serde_json::from_str(line).unwrap()).collect();
+            let sent: Vec<Value> = String::from_utf8(input)
+                .unwrap()
+                .lines()
+                .map(|line| serde_json::from_str(line).unwrap())
+                .collect();
             assert_eq!(sent.len(), 2);
             assert_eq!(sent[1]["method"], "turn/steer");
         }
@@ -1230,15 +1425,26 @@ mod tests {
         let (steer, result) = SteerRequest::new("fixture-turn".into(), "follow up".into());
         sender.send(steer).unwrap();
         let mut input = Vec::new();
-        let mut connection = frames(&mut input, &[
-            turn_reply("inProgress"), completed("completed", Value::Null),
-            json!({"id":2,"result":{"turnId":"foreign"}}),
-        ]);
-        assert_eq!(run_turn(
-            &mut connection, "fixture-thread", Path::new("."), json!([]),
-            TurnControl::from(&AtomicBool::new(false)).with_steering(&receiver),
-            UsageTracker::new(false, None, None), &mut |_| Ok(()),
-        ), Err(ProbeError::Protocol));
+        let mut connection = frames(
+            &mut input,
+            &[
+                turn_reply("inProgress"),
+                completed("completed", Value::Null),
+                json!({"id":2,"result":{"turnId":"foreign"}}),
+            ],
+        );
+        assert_eq!(
+            run_turn(
+                &mut connection,
+                "fixture-thread",
+                Path::new("."),
+                json!([]),
+                TurnControl::from(&AtomicBool::new(false)).with_steering(&receiver),
+                UsageTracker::new(false, None, None),
+                &mut |_| Ok(()),
+            ),
+            Err(ProbeError::Protocol)
+        );
         assert_eq!(result.try_recv().unwrap(), SteerResult::Unknown);
     }
 
@@ -1249,14 +1455,25 @@ mod tests {
         let (steer, result) = SteerRequest::new("fixture-turn".into(), "follow up".into());
         sender.send(steer).unwrap();
         let mut input = Vec::new();
-        let mut connection = frames(&mut input, &[
-            turn_reply("inProgress"), json!({"id":2,"result":{"turnId":"foreign"}}),
-        ]);
-        assert_eq!(run_turn(
-            &mut connection, "fixture-thread", Path::new("."), json!([]),
-            TurnControl::from(&AtomicBool::new(false)).with_steering(&receiver),
-            UsageTracker::new(false, None, None), &mut |_| Ok(()),
-        ), Err(ProbeError::Protocol));
+        let mut connection = frames(
+            &mut input,
+            &[
+                turn_reply("inProgress"),
+                json!({"id":2,"result":{"turnId":"foreign"}}),
+            ],
+        );
+        assert_eq!(
+            run_turn(
+                &mut connection,
+                "fixture-thread",
+                Path::new("."),
+                json!([]),
+                TurnControl::from(&AtomicBool::new(false)).with_steering(&receiver),
+                UsageTracker::new(false, None, None),
+                &mut |_| Ok(()),
+            ),
+            Err(ProbeError::Protocol)
+        );
         assert_eq!(result.try_recv().unwrap(), SteerResult::Unknown);
     }
 

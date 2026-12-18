@@ -84,48 +84,82 @@ pub(super) async fn open_studio_project(
 }
 
 #[tauri::command]
-pub(super) async fn list_studio_workflow_handoffs(handle: tauri::AppHandle, project_id: String, revision: u32)
-    -> Result<Vec<workspace_core::WorkflowHandoff>, &'static str> {
+pub(super) async fn list_studio_workflow_handoffs(
+    handle: tauri::AppHandle,
+    project_id: String,
+    revision: u32,
+) -> Result<Vec<workspace_core::WorkflowHandoff>, &'static str> {
     tauri::async_runtime::spawn_blocking(move || {
         Catalog::new(&handle.state::<App>().manager.root)
-            .workflow_handoffs(&project_id,revision).map_err(project_error)
-    }).await.map_err(|_| "storage")?
+            .workflow_handoffs(&project_id, revision)
+            .map_err(project_error)
+    })
+    .await
+    .map_err(|_| "storage")?
 }
 
 #[tauri::command]
-pub(super) async fn current_studio_workflow_handoffs(handle: tauri::AppHandle, project_id: String, revision: u32)
-    -> Result<Vec<workspace_core::WorkflowHandoff>, &'static str> {
+pub(super) async fn current_studio_workflow_handoffs(
+    handle: tauri::AppHandle,
+    project_id: String,
+    revision: u32,
+) -> Result<Vec<workspace_core::WorkflowHandoff>, &'static str> {
     tauri::async_runtime::spawn_blocking(move || {
         Catalog::new(&handle.state::<App>().manager.root)
-            .current_workflow_handoffs(&project_id,revision).map_err(project_error)
-    }).await.map_err(|_| "storage")?
+            .current_workflow_handoffs(&project_id, revision)
+            .map_err(project_error)
+    })
+    .await
+    .map_err(|_| "storage")?
 }
 
 #[tauri::command]
-pub(super) async fn list_studio_workflow_archive(handle: tauri::AppHandle, project_id: String, revision: u32)
-    -> Result<workspace_core::HandoffArchive, &'static str> {
+pub(super) async fn list_studio_workflow_archive(
+    handle: tauri::AppHandle,
+    project_id: String,
+    revision: u32,
+) -> Result<workspace_core::HandoffArchive, &'static str> {
     tauri::async_runtime::spawn_blocking(move || {
         Catalog::new(&handle.state::<App>().manager.root)
-            .workflow_handoff_archive(&project_id,revision).map_err(project_error)
-    }).await.map_err(|_| "storage")?
+            .workflow_handoff_archive(&project_id, revision)
+            .map_err(project_error)
+    })
+    .await
+    .map_err(|_| "storage")?
 }
 
 #[tauri::command]
-pub(super) async fn prune_studio_workflow_archive(handle: tauri::AppHandle, project_id: String, revision: u32,
-    archived: u32, expected_count: u32) -> Result<u32, &'static str> {
+pub(super) async fn prune_studio_workflow_archive(
+    handle: tauri::AppHandle,
+    project_id: String,
+    revision: u32,
+    archived: u32,
+    expected_count: u32,
+) -> Result<u32, &'static str> {
     tauri::async_runtime::spawn_blocking(move || {
         Catalog::new(&handle.state::<App>().manager.root)
-            .prune_workflow_handoffs(&project_id,revision,archived,expected_count).map_err(project_error)
-    }).await.map_err(|_| "storage")?
+            .prune_workflow_handoffs(&project_id, revision, archived, expected_count)
+            .map_err(project_error)
+    })
+    .await
+    .map_err(|_| "storage")?
 }
 
 #[tauri::command]
-pub(super) async fn record_studio_workflow_handoff(handle: tauri::AppHandle, project_id: String, revision: u32,
-    task_id: String, report: workspace_core::HandoffInput) -> Result<(), &'static str> {
+pub(super) async fn record_studio_workflow_handoff(
+    handle: tauri::AppHandle,
+    project_id: String,
+    revision: u32,
+    task_id: String,
+    report: workspace_core::HandoffInput,
+) -> Result<(), &'static str> {
     tauri::async_runtime::spawn_blocking(move || {
         Catalog::new(&handle.state::<App>().manager.root)
-            .record_workflow_handoff(&project_id,revision,&task_id,report).map_err(project_error)
-    }).await.map_err(|_| "storage")?
+            .record_workflow_handoff(&project_id, revision, &task_id, report)
+            .map_err(project_error)
+    })
+    .await
+    .map_err(|_| "storage")?
 }
 
 #[tauri::command]
@@ -220,35 +254,67 @@ pub(super) async fn search_studio_project(
 }
 
 #[tauri::command]
-pub(super) async fn read_studio_project_memory(handle:tauri::AppHandle,project_id:String)
-    ->Result<workspace_core::ProjectMemory,&'static str>{
-    tauri::async_runtime::spawn_blocking(move||{
-        Catalog::new(&handle.state::<App>().manager.root).read_project_memory(&project_id).map_err(project_error)
-    }).await.map_err(|_|"storage")?
-}
-
-#[tauri::command]
-pub(super) async fn save_studio_project_memory(handle:tauri::AppHandle,project_id:String,
-    revision:u32,notes:workspace_core::ProjectNotes)->Result<u32,&'static str>{
-    if !notes.valid(){return Err("memory-invalid");}
-    tauri::async_runtime::spawn_blocking(move||{
-        Catalog::new(&handle.state::<App>().manager.root).save_project_memory(&project_id,revision,notes).map_err(project_error)
-    }).await.map_err(|_|"storage")?
-}
-
-#[tauri::command]
-pub(super) async fn read_studio_workflow(handle: tauri::AppHandle, project_id: String)
-    -> Result<workspace_core::WorkflowPlan, &'static str> {
+pub(super) async fn read_studio_project_memory(
+    handle: tauri::AppHandle,
+    project_id: String,
+) -> Result<workspace_core::ProjectMemory, &'static str> {
     tauri::async_runtime::spawn_blocking(move || {
-        Catalog::new(&handle.state::<App>().manager.root).read_workflow(&project_id).map_err(project_error)
-    }).await.map_err(|_| "storage")?
+        Catalog::new(&handle.state::<App>().manager.root)
+            .read_project_memory(&project_id)
+            .map_err(project_error)
+    })
+    .await
+    .map_err(|_| "storage")?
 }
 
 #[tauri::command]
-pub(super) async fn save_studio_workflow(handle: tauri::AppHandle, project_id: String,
-    revision: u32, tasks: Vec<workspace_core::WorkflowTask>) -> Result<u32, &'static str> {
-    if !workspace_core::valid_workflow(&tasks) { return Err("workflow-invalid"); }
+pub(super) async fn save_studio_project_memory(
+    handle: tauri::AppHandle,
+    project_id: String,
+    revision: u32,
+    notes: workspace_core::ProjectNotes,
+) -> Result<u32, &'static str> {
+    if !notes.valid() {
+        return Err("memory-invalid");
+    }
     tauri::async_runtime::spawn_blocking(move || {
-        Catalog::new(&handle.state::<App>().manager.root).save_workflow(&project_id,revision,tasks).map_err(project_error)
-    }).await.map_err(|_| "storage")?
+        Catalog::new(&handle.state::<App>().manager.root)
+            .save_project_memory(&project_id, revision, notes)
+            .map_err(project_error)
+    })
+    .await
+    .map_err(|_| "storage")?
+}
+
+#[tauri::command]
+pub(super) async fn read_studio_workflow(
+    handle: tauri::AppHandle,
+    project_id: String,
+) -> Result<workspace_core::WorkflowPlan, &'static str> {
+    tauri::async_runtime::spawn_blocking(move || {
+        Catalog::new(&handle.state::<App>().manager.root)
+            .read_workflow(&project_id)
+            .map_err(project_error)
+    })
+    .await
+    .map_err(|_| "storage")?
+}
+
+#[tauri::command]
+pub(super) async fn save_studio_workflow(
+    handle: tauri::AppHandle,
+    project_id: String,
+    revision: u32,
+    tasks: Vec<workspace_core::WorkflowTask>,
+) -> Result<u32, &'static str> {
+    if !workspace_core::valid_workflow(&tasks) {
+        return Err("workflow-invalid");
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        Catalog::new(&handle.state::<App>().manager.root)
+            .save_workflow(&project_id, revision, tasks)
+            .map_err(project_error)
+    })
+    .await
+    .map_err(|_| "storage")?
 }

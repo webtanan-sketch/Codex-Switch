@@ -399,7 +399,9 @@ pub(super) async fn list_studio_models(
             codex_runtime::list_project_models(exe, &scope.home, &scope.project_folder)
                 .map_err(runtime_error)
         })
-    }).await.map_err(|_| "connection")?
+    })
+    .await
+    .map_err(|_| "connection")?
 }
 
 #[tauri::command]

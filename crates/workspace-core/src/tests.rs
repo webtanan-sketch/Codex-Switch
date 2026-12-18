@@ -571,7 +571,6 @@ fn refuses_to_retarget_a_saved_path_through_a_replacement_symlink() {
     );
 }
 
-
 #[test]
 fn project_default_requires_consent_and_survives_reopen_without_moving_threads() {
     let temp = tempfile::tempdir().unwrap();
@@ -600,9 +599,18 @@ fn project_default_requires_consent_and_survives_reopen_without_moving_threads()
     );
     let other = reopened.authorize_scope(&a.id, &second).unwrap();
     assert!(reopened.remember_project_profile(&a.id, &second).unwrap());
-    assert!(reopened.owned_threads(&other, ["owned-thread"]).unwrap().is_empty());
-    assert!(reopened.owned_threads(&scope, ["owned-thread"]).unwrap().contains("owned-thread"));
-    assert_eq!(reopened.project_default_profile(&a.id).unwrap(), Some(second));
+    assert!(reopened
+        .owned_threads(&other, ["owned-thread"])
+        .unwrap()
+        .is_empty());
+    assert!(reopened
+        .owned_threads(&scope, ["owned-thread"])
+        .unwrap()
+        .contains("owned-thread"));
+    assert_eq!(
+        reopened.project_default_profile(&a.id).unwrap(),
+        Some(second)
+    );
 }
 
 #[test]
@@ -621,7 +629,10 @@ fn v6_migration_restores_only_unambiguous_previously_authorized_project() {
         "DROP TRIGGER studio_workflow_stage_revision; DROP TRIGGER studio_workflow_stage_deleted; DROP TABLE studio_workflow_stage_links; DROP TABLE studio_workflow_runs; DROP TABLE studio_project_memory; DROP TABLE studio_workflow_handoffs; DROP TABLE studio_workflow_plans; DROP TABLE studio_deferred_drafts; DROP TABLE studio_steer_intents; DROP TABLE project_default_profiles; PRAGMA user_version = 6;",
     ).unwrap();
     let reopened = Catalog::new(temp.path());
-    assert_eq!(reopened.project_default_profile(&a.id).unwrap(), Some(first));
+    assert_eq!(
+        reopened.project_default_profile(&a.id).unwrap(),
+        Some(first)
+    );
     assert_eq!(reopened.project_default_profile(&b.id).unwrap(), None);
     assert_eq!(reopened.project_default_profile(&c.id).unwrap(), None);
 }

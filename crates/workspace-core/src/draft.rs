@@ -279,7 +279,9 @@ pub struct DraftSubmission {
 }
 
 impl DraftSubmission {
-    pub fn revision(&self) -> u32 { self.revision }
+    pub fn revision(&self) -> u32 {
+        self.revision
+    }
 }
 
 fn read_prompt(

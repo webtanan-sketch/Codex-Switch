@@ -123,7 +123,10 @@ impl<W: Write> Transport<W> {
     pub(super) fn receive(&mut self, timeout: Duration) -> Result<Option<Frame>, ProbeError> {
         let frame = match self.output.recv_timeout(timeout) {
             Ok(Ok(frame)) => frame,
-            Ok(Err(error)) => { self.tainted = true; return Err(error); }
+            Ok(Err(error)) => {
+                self.tainted = true;
+                return Err(error);
+            }
             Err(mpsc::RecvTimeoutError::Timeout) => return Ok(None),
             Err(mpsc::RecvTimeoutError::Disconnected) => {
                 self.tainted = true;
@@ -151,11 +154,18 @@ impl<W: Write> Transport<W> {
     pub(super) fn settle_before_close(&mut self, timeout: Duration) {
         let deadline = Instant::now() + timeout;
         while !self.tainted && self.has_pending_replies() {
-            let Some(remaining) = deadline.checked_duration_since(Instant::now()) else { break; };
-            if remaining.is_zero() { break; }
+            let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
+                break;
+            };
+            if remaining.is_zero() {
+                break;
+            }
             match self.receive(remaining) {
-                Ok(Some(Frame::Result(..) | Frame::Rejected(..) | Frame::Notification { .. })) => (),
-                Ok(Some(Frame::ServerRequest { .. })) => { self.tainted = true; break; }
+                Ok(Some(Frame::Result(..) | Frame::Rejected(..) | Frame::Notification { .. })) => {}
+                Ok(Some(Frame::ServerRequest { .. })) => {
+                    self.tainted = true;
+                    break;
+                }
                 Ok(None) | Err(_) => break,
             }
         }
@@ -179,10 +189,15 @@ impl<W: Write> Transport<W> {
         }
         let result = serde_json::to_writer(&mut self.input, frame)
             .map_err(|_| ProbeError::Disconnected)
-            .and_then(|()| self.input.write_all(b"\n")
-                .and_then(|()| self.input.flush())
-                .map_err(|_| ProbeError::Disconnected));
-        if result.is_err() { self.tainted = true; }
+            .and_then(|()| {
+                self.input
+                    .write_all(b"\n")
+                    .and_then(|()| self.input.flush())
+                    .map_err(|_| ProbeError::Disconnected)
+            });
+        if result.is_err() {
+            self.tainted = true;
+        }
         result
     }
 }
@@ -250,53 +265,96 @@ mod ledger_tests {
         sender.send(Ok(Frame::Result(second, json!({})))).unwrap();
         sender.send(Ok(Frame::Rejected(first, -32602))).unwrap();
         sender.send(Ok(Frame::Result(second, json!({})))).unwrap();
-        assert!(matches!(transport.receive(Duration::ZERO), Ok(Some(Frame::Result(id,_))) if id == second));
+        assert!(
+            matches!(transport.receive(Duration::ZERO), Ok(Some(Frame::Result(id,_))) if id == second)
+        );
         assert!(transport.has_pending_replies());
-        assert!(matches!(transport.receive(Duration::ZERO), Ok(Some(Frame::Rejected(id,_))) if id == first));
+        assert!(
+            matches!(transport.receive(Duration::ZERO), Ok(Some(Frame::Rejected(id,_))) if id == first)
+        );
         assert!(!transport.has_pending_replies());
-        assert!(matches!(transport.receive(Duration::ZERO), Err(ProbeError::Protocol)));
-        assert_eq!(transport.dispatch("again",json!({})),Err(ProbeError::Protocol));
+        assert!(matches!(
+            transport.receive(Duration::ZERO),
+            Err(ProbeError::Protocol)
+        ));
+        assert_eq!(
+            transport.dispatch("again", json!({})),
+            Err(ProbeError::Protocol)
+        );
     }
 
     #[test]
     fn bounded_ledger_does_not_send_extra_requests() {
-        let (_sender,receiver)=mpsc::channel();
-        let mut transport=Transport::new(Vec::new(),receiver);
+        let (_sender, receiver) = mpsc::channel();
+        let mut transport = Transport::new(Vec::new(), receiver);
         for _ in 0..MAX_OUTSTANDING {
-            transport.dispatch("test",json!({})).unwrap();
+            transport.dispatch("test", json!({})).unwrap();
         }
-        assert_eq!(transport.dispatch("extra",json!({})),Err(ProbeError::Protocol));
-        assert_eq!(transport.outstanding.len(),MAX_OUTSTANDING);
-        assert_eq!(transport.input.iter().filter(|byte| **byte == b'\n').count(),MAX_OUTSTANDING);
+        assert_eq!(
+            transport.dispatch("extra", json!({})),
+            Err(ProbeError::Protocol)
+        );
+        assert_eq!(transport.outstanding.len(), MAX_OUTSTANDING);
+        assert_eq!(
+            transport
+                .input
+                .iter()
+                .filter(|byte| **byte == b'\n')
+                .count(),
+            MAX_OUTSTANDING
+        );
     }
 
     #[test]
     fn write_failure_is_ambiguous_and_retires_transport() {
         struct Broken;
         impl Write for Broken {
-            fn write(&mut self,_:&[u8])->io::Result<usize>{Err(io::ErrorKind::BrokenPipe.into())}
-            fn flush(&mut self)->io::Result<()>{Ok(())}
+            fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+                Err(io::ErrorKind::BrokenPipe.into())
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
         }
-        let (_sender,receiver)=mpsc::channel();
-        let mut transport=Transport::new(Broken,receiver);
-        assert_eq!(transport.dispatch("test",json!({})),Err(ProbeError::Disconnected));
+        let (_sender, receiver) = mpsc::channel();
+        let mut transport = Transport::new(Broken, receiver);
+        assert_eq!(
+            transport.dispatch("test", json!({})),
+            Err(ProbeError::Disconnected)
+        );
         assert!(transport.has_pending_replies());
-        assert_eq!(transport.dispatch("retry",json!({})),Err(ProbeError::Protocol));
+        assert_eq!(
+            transport.dispatch("retry", json!({})),
+            Err(ProbeError::Protocol)
+        );
     }
 
     #[test]
     fn retirement_drains_only_existing_replies_and_never_approves() {
-        let (sender,receiver)=mpsc::channel();
-        let mut transport=Transport::new(Vec::new(),receiver);
-        let id=transport.dispatch("test",json!({})).unwrap();
-        sender.send(Ok(Frame::Result(id,json!({})))).unwrap();
+        let (sender, receiver) = mpsc::channel();
+        let mut transport = Transport::new(Vec::new(), receiver);
+        let id = transport.dispatch("test", json!({})).unwrap();
+        sender.send(Ok(Frame::Result(id, json!({})))).unwrap();
         transport.settle_before_close(Duration::from_secs(1));
         assert!(!transport.has_pending_replies());
-        let _id=transport.dispatch("test",json!({})).unwrap();
-        sender.send(Ok(Frame::ServerRequest{id:json!(99),method:"approval".into(),params:json!({})})).unwrap();
+        let _id = transport.dispatch("test", json!({})).unwrap();
+        sender
+            .send(Ok(Frame::ServerRequest {
+                id: json!(99),
+                method: "approval".into(),
+                params: json!({}),
+            }))
+            .unwrap();
         transport.settle_before_close(Duration::from_secs(1));
         assert!(transport.has_pending_replies());
         assert!(transport.tainted);
-        assert_eq!(transport.input.iter().filter(|byte| **byte == b'\n').count(),2);
+        assert_eq!(
+            transport
+                .input
+                .iter()
+                .filter(|byte| **byte == b'\n')
+                .count(),
+            2
+        );
     }
 }

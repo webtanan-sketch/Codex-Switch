@@ -324,7 +324,8 @@ impl ServerConnection {
     fn open(mut command: Command) -> Result<Self, ProbeError> {
         // Every managed caller (probe, history, skills, configuration, chat)
         // declares CODEX_HOME explicitly. Do not infer it from ambient env.
-        let home = command.get_envs()
+        let home = command
+            .get_envs()
             .find(|(key, _)| *key == std::ffi::OsStr::new("CODEX_HOME"))
             .and_then(|(_, value)| value)
             .map(PathBuf::from)
@@ -334,13 +335,14 @@ impl ServerConnection {
         if !home.is_dir() {
             return Err(ProbeError::Home);
         }
-        let lease = server_slots::SERVER_SLOTS.acquire(home).map_err(|error| {
-            match error {
-                server_slots::AdmissionError::HomeBusy | server_slots::AdmissionError::Capacity =>
-                    ProbeError::RuntimeBusy,
+        let lease = server_slots::SERVER_SLOTS
+            .acquire(home)
+            .map_err(|error| match error {
+                server_slots::AdmissionError::HomeBusy | server_slots::AdmissionError::Capacity => {
+                    ProbeError::RuntimeBusy
+                }
                 server_slots::AdmissionError::Poisoned => ProbeError::Launch,
-            }
-        })?;
+            })?;
         let mut server = AppServer(
             command
                 .stdin(Stdio::piped())
@@ -420,7 +422,9 @@ fn run_server<T>(
     if result.is_ok() {
         // Preserve the authoritative operation result; the short settlement
         // window only consumes late wire replies before one-shot shutdown.
-        connection.transport()?.settle_before_close(Duration::from_millis(100));
+        connection
+            .transport()?
+            .settle_before_close(Duration::from_millis(100));
     }
     connection.finish(result.is_ok());
     result

@@ -20,7 +20,10 @@ pub(super) struct ServerSlots {
 
 impl ServerSlots {
     const fn new(capacity: usize) -> Self {
-        Self { capacity, homes: Mutex::new(Vec::new()) }
+        Self {
+            capacity,
+            homes: Mutex::new(Vec::new()),
+        }
     }
 
     /// Observe occupied leases without exposing home paths.
@@ -63,13 +66,20 @@ impl Drop for ServerLease<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{panic::{catch_unwind, AssertUnwindSafe}, sync::{Arc, Barrier}, thread};
+    use std::{
+        panic::{catch_unwind, AssertUnwindSafe},
+        sync::{Arc, Barrier},
+        thread,
+    };
 
     #[test]
     fn one_connection_per_home_until_lease_is_dropped() {
         let slots = ServerSlots::new(4);
         let first = slots.acquire("home-a".into()).unwrap();
-        assert_eq!(slots.acquire("home-a".into()).err(), Some(AdmissionError::HomeBusy));
+        assert_eq!(
+            slots.acquire("home-a".into()).err(),
+            Some(AdmissionError::HomeBusy)
+        );
         let other = slots.acquire("home-b".into()).unwrap();
         drop(first);
         assert!(slots.acquire("home-a".into()).is_ok());
@@ -83,10 +93,16 @@ mod tests {
         let first = slots.acquire("a".into()).unwrap();
         let second = slots.acquire("b".into()).unwrap();
         assert_eq!(slots.occupied(), Some(2));
-        assert_eq!(slots.acquire("c".into()).err(), Some(AdmissionError::Capacity));
+        assert_eq!(
+            slots.acquire("c".into()).err(),
+            Some(AdmissionError::Capacity)
+        );
         drop(second);
         let third = slots.acquire("c".into()).unwrap();
-        assert_eq!(slots.acquire("d".into()).err(), Some(AdmissionError::Capacity));
+        assert_eq!(
+            slots.acquire("d".into()).err(),
+            Some(AdmissionError::Capacity)
+        );
         drop((first, third));
         assert_eq!(slots.occupied(), Some(0));
         assert!(slots.acquire("d".into()).is_ok());
@@ -108,17 +124,22 @@ mod tests {
         let slots = Arc::new(ServerSlots::new(2));
         let start = Arc::new(Barrier::new(2));
         let attempted = Arc::new(Barrier::new(2));
-        let workers: Vec<_> = (0..2).map(|_| {
-            let (slots, start, attempted) = (slots.clone(), start.clone(), attempted.clone());
-            thread::spawn(move || {
-                start.wait();
-                let lease = slots.acquire("same".into());
-                attempted.wait();
-                lease.is_ok()
+        let workers: Vec<_> = (0..2)
+            .map(|_| {
+                let (slots, start, attempted) = (slots.clone(), start.clone(), attempted.clone());
+                thread::spawn(move || {
+                    start.wait();
+                    let lease = slots.acquire("same".into());
+                    attempted.wait();
+                    lease.is_ok()
+                })
             })
-        }).collect();
-        let winners = workers.into_iter().map(|worker| worker.join().unwrap())
-            .filter(|won| *won).count();
+            .collect();
+        let winners = workers
+            .into_iter()
+            .map(|worker| worker.join().unwrap())
+            .filter(|won| *won)
+            .count();
         assert_eq!(winners, 1);
         assert!(slots.acquire("same".into()).is_ok());
     }

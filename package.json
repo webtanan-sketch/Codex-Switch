@@ -16,8 +16,8 @@
     "typecheck": "npm run typecheck --workspaces --if-present",
     "build": "npm run build --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
-    "desktop:dev": "cd apps/desktop && tauri dev",
-    "desktop:build": "cd apps/desktop && tauri build",
+    "desktop:dev": "cd apps/desktop && tauri dev --features studio-v2",
+    "desktop:build": "cd apps/desktop && tauri build --features studio-v2",
     "extension:package": "npm run package --workspace ./apps/vscode-extension",
     "check:secrets": "node scripts/check-secrets.mjs"
   },

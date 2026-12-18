@@ -38,7 +38,8 @@ const problems:Record<GraphProblem,string> = {
 const handoffLabels:Record<HandoffStatus,string>={
   reported:"گزارش دریافت شده",ready:"آمادهٔ ثبت گزارش",waiting:"منتظر گزارش پیش‌نیاز",incomplete:"مشخصات ناقص",
 };
-export function StudioWorkflowStudio({projectId,projectName,onDismiss,t,transferPending,onTransfer}:{
+export function StudioWorkflowStudio({open,projectId,projectName,onDismiss,t,transferPending,onTransfer}:{
+  open:boolean;
   projectId:string;projectName:string;onDismiss:()=>void;t:(value:string)=>string;
   transferPending:boolean;onTransfer:(value:WorkflowTransfer)=>void;
 }) {
@@ -72,7 +73,7 @@ export function StudioWorkflowStudio({projectId,projectName,onDismiss,t,transfer
   useEffect(()=>{
     let active=true;
     setSnapshot(null);setReportError(null);
-    if(reportKey!==null&&revision!==null) {
+    if(open&&reportKey!==null&&revision!==null) {
       void invoke<WorkflowHandoff[]>("current_studio_workflow_handoffs",{projectId,revision})
         .then(rows=>{if(active)setSnapshot({key:reportKey,rows});})
         .catch(error=>{if(active){
@@ -82,8 +83,9 @@ export function StudioWorkflowStudio({projectId,projectName,onDismiss,t,transfer
         }});
     }
     return ()=>{active=false;};
-  },[projectId,revision,reportKey,reportReload]);
+  },[open,projectId,revision,reportKey,reportReload]);
   useEffect(()=>{
+    if(!open)return;
     let active=true;
     setRevision(null);setStorageError("");setConflict(false);
     void invoke<{revision:number;tasks:WorkflowTask[]}>("read_studio_workflow",{projectId})
@@ -93,7 +95,7 @@ export function StudioWorkflowStudio({projectId,projectName,onDismiss,t,transfer
         setTasks(plan.tasks);setRevision(plan.revision);setDirty(false);setDiscardPrompt(false);
       }).catch(()=>{if(active)setStorageError("خواندن طرح ذخیره‌شده انجام نشد.");});
     return ()=>{active=false;};
-  },[projectId,reload]);
+  },[open,projectId,reload]);
   async function save() {
     if (revision===null||pending.current||handoffPending.current||!dirty||conflict) return;
     pending.current=true;setSaving(true);setStorageError("");
@@ -110,6 +112,7 @@ export function StudioWorkflowStudio({projectId,projectName,onDismiss,t,transfer
   function dismiss() {
     if(pending.current||handoffPending.current)return;
     if(dirty){setDiscardPrompt(true);return;}
+    if(dialog.current?.open)dialog.current.close();
     onDismiss();
   }
   const dialog=useRef<HTMLDialogElement>(null);
@@ -130,7 +133,10 @@ export function StudioWorkflowStudio({projectId,projectName,onDismiss,t,transfer
     if(locked||dirty||conflict||transferPending||!currentPrepared||!preparedText||revision===null)return;
     const transfer=makeWorkflowTransfer({projectId,planRevision:revision,taskId:currentPrepared.taskId,
       memoryRevision:currentPrepared.memoryRevision},preparedText,projectName);
-    if(transfer)onTransfer(transfer);
+    if(transfer){
+      if(dialog.current?.open)dialog.current.close();
+      onTransfer(transfer);
+    }
   }
   function selectTask(id:string) {
     if(handoffPending.current)return;
@@ -154,9 +160,10 @@ export function StudioWorkflowStudio({projectId,projectName,onDismiss,t,transfer
   const title=(task:WorkflowTask)=>task.title.trim()||t(labels[task.role]);
   useEffect(()=>{
     const element=dialog.current;
-    if (element && !element.open) element.showModal();
+    if (open&&element&&!element.open) element.showModal();
+    else if(!open&&element?.open)element.close();
     return ()=>{if (element?.open) element.close();};
-  },[]);
+  },[open]);
   function commit(next:WorkflowTask[]) {
     const result=analyzeWorkflow(next);
     if (!result.ok) {setProblem(result.problem);return false;}

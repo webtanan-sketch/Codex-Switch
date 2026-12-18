@@ -8,8 +8,8 @@ use crate::{
 };
 use codex_runtime::{
     run_text_turn, ApprovalPrompt, CommandActivity, McpStartup, ProbeError, ReviewDecision,
-    SkillOptions, SteerRequest, SteerResult, TextEvent, TextTurnOutcome, TurnAttachment, TurnControl, TurnInput, TurnUsage,
-    CURRENT_DISPATCH_LIMIT, MAX_PROMPT_BYTES, MAX_STUDIO_TOKENS,
+    SkillOptions, SteerRequest, SteerResult, TextEvent, TextTurnOutcome, TurnAttachment,
+    TurnControl, TurnInput, TurnUsage, CURRENT_DISPATCH_LIMIT, MAX_PROMPT_BYTES, MAX_STUDIO_TOKENS,
 };
 use serde::{Deserialize, Serialize};
 use std::sync::{
@@ -124,10 +124,17 @@ impl ChatJob {
 pub(super) struct ChatJobs(ScopedRuns<Arc<ChatJob>>);
 
 impl ChatJobs {
-    fn admit(&self, project: &str, scope: &RuntimeScope, access: Access) -> Result<(), &'static str> {
+    fn admit(
+        &self,
+        project: &str,
+        scope: &RuntimeScope,
+        access: Access,
+    ) -> Result<(), &'static str> {
         let mut active = Vec::new();
         for job in self.0.values() {
-            if !job.blocks_replacement()? { continue; }
+            if !job.blocks_replacement()? {
+                continue;
+            }
             let snapshot = job.snapshot()?;
             active.push(Claim {
                 project: &job.project,
@@ -144,8 +151,7 @@ impl ChatJobs {
             home: &scope.home,
             access,
         };
-        admission::check(&requested, &active, CURRENT_DISPATCH_LIMIT)
-            .map_err(|block| block.code())
+        admission::check(&requested, &active, CURRENT_DISPATCH_LIMIT).map_err(|block| block.code())
     }
 
     pub(super) fn running_for(&self, profile: &str) -> Result<bool, &'static str> {
@@ -243,8 +249,14 @@ pub(super) async fn start_studio_chat(
         } = options;
         // Queued execution is explicit and text-only in this increment.
         // Never inherit a queued access or skill grant.
-        if deferred_id.is_some() && (full_access || review_changes || share_external
-            || share_external_skills || !attachment_ids.is_empty() || !skill_ids.is_empty()) {
+        if deferred_id.is_some()
+            && (full_access
+                || review_changes
+                || share_external
+                || share_external_skills
+                || !attachment_ids.is_empty()
+                || !skill_ids.is_empty())
+        {
             return Err("queue-invalid");
         }
         if full_access && review_changes {
@@ -266,12 +278,19 @@ pub(super) async fn start_studio_chat(
         let scope = ready_scope(&app, &project_id, &profile)?;
         // Admission and publication share the registry lock. The current
         // limit stays one; disjoint-root policy alone cannot enable concurrency.
-        jobs.admit(&project_id, &scope, Access::from_flags(review_changes, full_access))?;
+        jobs.admit(
+            &project_id,
+            &scope,
+            Access::from_flags(review_changes, full_access),
+        )?;
         let executable = executable(&app)?;
         let catalog = catalog(&app);
         if let Some(thread) = &thread_id {
             require_owned_thread(&catalog, &scope, thread)?;
-            if catalog.has_unresolved_steering(&scope, thread).map_err(project_error)? {
+            if catalog
+                .has_unresolved_steering(&scope, thread)
+                .map_err(project_error)?
+            {
                 return Err("steering-blocked");
             }
         }
@@ -288,19 +307,38 @@ pub(super) async fn start_studio_chat(
             let id = id.parse::<i64>().map_err(|_| "queue-invalid")?;
             let slot = thread_id.as_deref().unwrap_or("");
             let draft = catalog.read_draft(&scope, slot).map_err(project_error)?;
-            if draft.prompt != prompt || draft.revision != submission.revision()
-                || !draft.attachments.is_empty() {
+            if draft.prompt != prompt
+                || draft.revision != submission.revision()
+                || !draft.attachments.is_empty()
+            {
                 return Err("queue-invalid");
             }
             ensure_unchanged(&app, &project_id, &profile, &scope)?;
-            catalog.claim_deferred_draft(&scope, id, slot, submission.revision())
-                .map_err(project_error)?.ok_or("queue-invalid")?
+            catalog
+                .claim_deferred_draft(&scope, id, slot, submission.revision())
+                .map_err(project_error)?
+                .ok_or("queue-invalid")?
         } else if thread_id.is_none() {
             ensure_unchanged(&app, &project_id, &profile, &scope)?;
-            catalog.record_new_chat_intent(&scope,submission.revision(),&prompt,
-                !full_access && !review_changes && !share_external && !share_external_skills
-                && attachment_ids.is_empty() && skill_ids.is_empty())
-                .map_err(|error| if error==workspace_core::WorkspaceError::DraftConflict {"workflow-run-conflict"}else{project_error(error)})?
+            catalog
+                .record_new_chat_intent(
+                    &scope,
+                    submission.revision(),
+                    &prompt,
+                    !full_access
+                        && !review_changes
+                        && !share_external
+                        && !share_external_skills
+                        && attachment_ids.is_empty()
+                        && skill_ids.is_empty(),
+                )
+                .map_err(|error| {
+                    if error == workspace_core::WorkspaceError::DraftConflict {
+                        "workflow-run-conflict"
+                    } else {
+                        project_error(error)
+                    }
+                })?
         } else {
             catalog.record_turn_intent(&scope).map_err(project_error)?
         };
@@ -355,10 +393,14 @@ pub(super) async fn start_studio_chat(
         // No worker is launched until admission succeeds. Close a recorded
         // but undispatched intent if the cache cannot admit this run.
         if let Err(error) = jobs.0.try_insert(
-            job.project.clone(), job.profile.clone(), job.clone(),
+            job.project.clone(),
+            job.profile.clone(),
+            job.clone(),
             |cached| Ok(!cached.blocks_replacement()?),
         ) {
-            catalog.finish_turn_intent(intent, "failed").map_err(project_error)?;
+            catalog
+                .finish_turn_intent(intent, "failed")
+                .map_err(project_error)?;
             return Err(error);
         }
         drop(jobs);
@@ -378,10 +420,12 @@ pub(super) async fn start_studio_chat(
                 let mut control = decisions
                     .as_ref()
                     .map_or_else(
-                        || if full_access {
-                            TurnControl::full_access(&job.stop)
-                        } else {
-                            TurnControl::from(&job.stop)
+                        || {
+                            if full_access {
+                                TurnControl::full_access(&job.stop)
+                            } else {
+                                TurnControl::from(&job.stop)
+                            }
                         },
                         |receiver| TurnControl::reviewed(&job.stop, receiver),
                     )
@@ -690,12 +734,16 @@ pub(super) async fn read_studio_resources(
             let jobs = app.studio_chat.lock().map_err(|_| "storage")?;
             let mut count = 0;
             for job in jobs.0.values() {
-                if job.blocks_replacement()? { count += 1; }
+                if job.blocks_replacement()? {
+                    count += 1;
+                }
             }
             count
         };
         Ok(codex_runtime::sample_host_resources(occupied))
-    }).await.map_err(|_| "storage")?
+    })
+    .await
+    .map_err(|_| "storage")?
 }
 
 #[derive(Serialize)]
@@ -716,28 +764,45 @@ pub(super) async fn list_studio_active_runs(
 ) -> Result<Vec<ActiveStudioRun>, &'static str> {
     tauri::async_runtime::spawn_blocking(move || {
         let app = handle.state::<App>();
-        let candidates: Vec<_> = app.studio_chat.lock().map_err(|_| "storage")?
-            .0.values().cloned().collect();
+        let candidates: Vec<_> = app
+            .studio_chat
+            .lock()
+            .map_err(|_| "storage")?
+            .0
+            .values()
+            .cloned()
+            .collect();
         let mut protected = Vec::new();
         for job in candidates {
-            if job.blocks_replacement()? { protected.push(job); }
+            if job.blocks_replacement()? {
+                protected.push(job);
+            }
         }
         // Avoid vault/catalog reads while the workspace is idle.
-        if protected.is_empty() { return Ok(Vec::new()); }
+        if protected.is_empty() {
+            return Ok(Vec::new());
+        }
         let profiles = app.manager.state().map_err(|_| "storage")?.profiles;
         let catalog = catalog(&app);
         let mut active = Vec::new();
         for job in protected {
-            if !profiles.iter().any(|profile| profile.id == job.profile && !profile.disabled
-                && profile.identity.fingerprint == job.identity.identity.fingerprint)
-            {
+            if !profiles.iter().any(|profile| {
+                profile.id == job.profile
+                    && !profile.disabled
+                    && profile.identity.fingerprint == job.identity.identity.fingerprint
+            }) {
                 continue;
             }
-            let Some(scope) = catalog.authorized_scope(&job.project, &job.profile).map_err(project_error)? else {
+            let Some(scope) = catalog
+                .authorized_scope(&job.project, &job.profile)
+                .map_err(project_error)?
+            else {
                 continue;
             };
-            if scope.id != job.scope.id || scope.home != job.scope.home
-                || scope.project_folder != job.scope.project_folder {
+            if scope.id != job.scope.id
+                || scope.home != job.scope.home
+                || scope.project_folder != job.scope.project_folder
+            {
                 continue;
             }
             let snapshot = job.snapshot()?;
@@ -750,13 +815,17 @@ pub(super) async fn list_studio_active_runs(
                 },
             };
             active.push(ActiveStudioRun {
-                project_id: job.project.clone(), profile_id: job.profile.clone(),
-                id: snapshot.id.clone(), state,
+                project_id: job.project.clone(),
+                profile_id: job.profile.clone(),
+                id: snapshot.id.clone(),
+                state,
                 awaiting_approval: snapshot.approval.is_some(),
             });
         }
         Ok(active)
-    }).await.map_err(|_| "storage")?
+    })
+    .await
+    .map_err(|_| "storage")?
 }
 
 #[tauri::command]
@@ -893,30 +962,43 @@ pub(super) async fn steer_studio_chat(
         let _in_flight = job.steering_in_flight.try_lock().map_err(|_| "busy")?;
         let (intent, receiver, prompt) = {
             let snapshot = job.snapshot()?;
-            if snapshot.id != id || snapshot.thread_id.as_deref() != Some(thread_id.as_str())
+            if snapshot.id != id
+                || snapshot.thread_id.as_deref() != Some(thread_id.as_str())
                 || snapshot.turn_id.as_deref() != Some(turn_id.as_str())
-                || snapshot.state != "running" || snapshot.review_changes
-                || snapshot.approval.is_some() || job.stop.load(Ordering::Relaxed)
+                || snapshot.state != "running"
+                || snapshot.review_changes
+                || snapshot.approval.is_some()
+                || job.stop.load(Ordering::Relaxed)
                 || snapshot.steered_messages.len() >= MAX_STEER_MESSAGES
-                || snapshot.usage.as_ref().is_some_and(|usage| usage.budget_reached)
+                || snapshot
+                    .usage
+                    .as_ref()
+                    .is_some_and(|usage| usage.budget_reached)
             {
                 return Err("steering-unavailable");
             }
             ensure_unchanged(&app, &job.project, &job.identity, &job.scope)?;
-            if catalog.has_unresolved_steering(&job.scope, &thread_id).map_err(project_error)? {
+            if catalog
+                .has_unresolved_steering(&job.scope, &thread_id)
+                .map_err(project_error)?
+            {
                 return Err("steering-blocked");
             }
-            let draft = catalog.read_draft(&job.scope, &thread_id).map_err(project_error)?;
+            let draft = catalog
+                .read_draft(&job.scope, &thread_id)
+                .map_err(project_error)?;
             if draft.revision != revision {
                 return Err("draft-conflict");
             }
-            if draft.prompt.trim().is_empty() || draft.prompt.len() > MAX_PROMPT_BYTES
+            if draft.prompt.trim().is_empty()
+                || draft.prompt.len() > MAX_PROMPT_BYTES
                 || !draft.attachments.is_empty()
             {
                 return Err("steering-input");
             }
             let parent = id.parse::<i64>().map_err(|_| "scope")?;
-            let intent = catalog.begin_steering(&job.scope, parent, &thread_id, &turn_id, revision)
+            let intent = catalog
+                .begin_steering(&job.scope, parent, &thread_id, &turn_id, revision)
                 .map_err(project_error)?;
             let (request, receiver) = SteerRequest::new(turn_id, draft.prompt.clone());
             // On a full or disconnected channel the request is dropped without
@@ -926,7 +1008,9 @@ pub(super) async fn steer_studio_chat(
             }
             (intent, receiver, draft.prompt)
         };
-        let result = receiver.recv_timeout(STEER_WAIT).unwrap_or(SteerResult::Unknown);
+        let result = receiver
+            .recv_timeout(STEER_WAIT)
+            .unwrap_or(SteerResult::Unknown);
         let (outcome, status) = match result {
             SteerResult::Accepted => (SteeringOutcome::Accepted, "accepted"),
             SteerResult::Rejected => (SteeringOutcome::Rejected, "rejected"),
@@ -934,15 +1018,24 @@ pub(super) async fn steer_studio_chat(
             SteerResult::NotSent => (SteeringOutcome::NotSent, "not-sent"),
             SteerResult::Unknown => (SteeringOutcome::Unknown, "unknown"),
         };
-        let cleared = catalog.finish_steering(&job.scope, intent, outcome)
+        let cleared = catalog
+            .finish_steering(&job.scope, intent, outcome)
             .map_err(|_| "steering-unknown")?;
         if outcome == SteeringOutcome::Accepted {
             let mut snapshot = job.snapshot()?;
-            snapshot.steered_messages.push(Message {id: intent.to_string(), text: prompt});
+            snapshot.steered_messages.push(Message {
+                id: intent.to_string(),
+                text: prompt,
+            });
             snapshot.revision = snapshot.revision.saturating_add(1);
         }
-        Ok(StudioSteerReply {status, draft_cleared: cleared})
-    }).await.map_err(|_| "steering-unknown")?
+        Ok(StudioSteerReply {
+            status,
+            draft_cleared: cleared,
+        })
+    })
+    .await
+    .map_err(|_| "steering-unknown")?
 }
 
 #[tauri::command]
@@ -958,8 +1051,12 @@ pub(super) async fn list_studio_steering(
         let scope = ready_scope(&app, &project_id, &profile)?;
         let catalog = catalog(&app);
         require_owned_thread(&catalog, &scope, &thread_id)?;
-        catalog.steering_recoveries(&scope, Some(&thread_id)).map_err(project_error)
-    }).await.map_err(|_| "storage")?
+        catalog
+            .steering_recoveries(&scope, Some(&thread_id))
+            .map_err(project_error)
+    })
+    .await
+    .map_err(|_| "storage")?
 }
 
 #[tauri::command]
@@ -978,19 +1075,28 @@ pub(super) async fn mark_studio_steering_reviewed(
         require_owned_thread(&catalog, &scope, &thread_id)?;
         let intent = intent_id.parse::<i64>().map_err(|_| "turn-intent")?;
         // Use the thread-filtered recovery page to reject foreign IDs.
-        if !catalog.steering_recoveries(&scope, Some(&thread_id)).map_err(project_error)?
-            .iter().any(|item| item.id == intent_id)
+        if !catalog
+            .steering_recoveries(&scope, Some(&thread_id))
+            .map_err(project_error)?
+            .iter()
+            .any(|item| item.id == intent_id)
         {
             return Err("turn-intent");
         }
         let jobs = app.studio_chat.lock().map_err(|_| "storage")?;
-        if jobs.0.get(&project_id, &profile_id).is_some_and(|job|
-            job.is_running().unwrap_or(true))
+        if jobs
+            .0
+            .get(&project_id, &profile_id)
+            .is_some_and(|job| job.is_running().unwrap_or(true))
         {
             return Err("turn-busy");
         }
-        catalog.mark_steering_reviewed(&scope, intent).map_err(project_error)
-    }).await.map_err(|_| "storage")?
+        catalog
+            .mark_steering_reviewed(&scope, intent)
+            .map_err(project_error)
+    })
+    .await
+    .map_err(|_| "storage")?
 }
 
 #[tauri::command]
