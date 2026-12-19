@@ -21,6 +21,29 @@ jobs:
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --exclude codex-account-manager --all-targets --locked -- -D warnings
       - run: cargo test --workspace --exclude codex-account-manager --locked
+      - uses: actions/setup-node@v4
+        if: runner.os == 'Windows'
+        with:
+          node-version: 22
+      - name: Install official stable Codex CLI for App Server checks
+        if: runner.os == 'Windows'
+        run: npm install --global @openai/codex@0.179.0
+      - name: Verify native App Server against official stable Codex
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $globalRoot = (& npm root --global).Trim()
+          if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($globalRoot)) { throw "Could not locate global npm packages." }
+          $openaiRoot = Join-Path $globalRoot "@openai"
+          $executables = @(Get-ChildItem -LiteralPath $openaiRoot -Filter "codex.exe" -File -Recurse)
+          if ($executables.Count -ne 1) { throw "Expected one official native Codex executable, found $($executables.Count)." }
+          $codex = $executables[0].FullName
+          $version = (& $codex --version | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0 -or $version -notmatch '^codex-cli 0\.179\.0$') { throw "Unexpected Codex CLI version: $version" }
+          $env:CODEX_STUDIO_TEST_EXE = $codex
+          cargo test --locked -p codex-runtime official_ -- --ignored --skip official_command_output_and_exit_against_local_responses --test-threads=1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   frontend:
     runs-on: ubuntu-latest
     steps:
