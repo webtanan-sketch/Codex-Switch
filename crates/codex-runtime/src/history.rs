@@ -195,6 +195,19 @@ pub(super) fn verify_thread(
         TIMEOUT,
     )?;
     if result.thread.id != thread || !same_project(&result.thread.cwd, project) {
+        #[cfg(test)]
+        eprintln!(
+            "history thread scope mismatch: id_match={}, cwd_exact_match={}, cwd_ascii_case_insensitive_match={}, reported_cwd={:?}, requested_project={:?}",
+            result.thread.id == thread,
+            same_project(&result.thread.cwd, project),
+            result
+                .thread
+                .cwd
+                .to_string_lossy()
+                .eq_ignore_ascii_case(&project.to_string_lossy()),
+            result.thread.cwd,
+            project
+        );
         return Err(ProbeError::Scope);
     }
     if result.thread.model_provider != "openai" {
