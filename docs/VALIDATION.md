@@ -526,3 +526,23 @@ The Windows CI run above caught and verified a fix for guarded file replacement:
 - `npm.cmd run extension:package` succeeded from `af17140`; VSIX: `apps/vscode-extension/codex-account-manager-0.1.8.vsix`, 10,854 bytes, SHA-256 `46EDAFD310A5F2E822141BC82A9180CA57AE29EAF41937798F77F3BA91CF8D1B`.
 - GitHub Actions [run #26](https://github.com/webtanan-sketch/Codex-Switch/actions/runs/50316830196): frontend passed, full-workspace Clippy failed on Ubuntu, Windows core was cancelled, and the Windows preview build was skipped. The public run summary does not contain the Clippy diagnostic; no preview artifact was produced.
 - The build tools available in this session lack `link.exe`; no compiler installation or system PATH change was made. A fresh desktop installer build remains blocked until an MSVC linker is available and the CI Clippy failure is resolved.
+
+## Windows V2 preview artifact verification — 2026-12-19
+
+- Source commit: `7d82348607334c7dfd7a522af29d07601a11a248`. GitHub Actions [run #36](https://github.com/webtanan-sketch/Codex-Switch/actions/runs/50492514769) passed Ubuntu core, Windows core, frontend, and Windows preview. The Windows `codex-runtime` test binary reported 69 passed and 10 ignored; the complete Windows core job passed.
+- The run uploaded artifact `codex-account-manager-windows-preview` (13,645,125 bytes). Its archive SHA-256 is `c40839c18415a735414840edaac851461e4a7104c3a59650f5e824eb4bab5523`. The downloaded archive is retained in the ignored local directory `release-artifacts/run-36-v2-preview-2026-12-19/` with an extracted copy of each file.
+- `target/release/codex-account-manager.exe` — 21,874,176 bytes; SHA-256 `dce24e46ca2446dc5ee1e0eb5eccad9aced520f19690d390189059c107a8acff`. The PE machine type is x64 (`0x8664`); file version is `0.1.8`.
+- `target/release/bundle/nsis/Codex Account Manager_0.1.8_x64-setup.exe` — 5,625,300 bytes; SHA-256 `0ca6d828819ef7b16875aac21b5d65d60ea029f438b26dd0e95565ad1a20bb2c`. It is the x64 NSIS package; its setup bootstrapper is a 32-bit PE (`0x014C`).
+- `apps/vscode-extension/codex-account-manager-0.1.8.vsix` — 10,854 bytes; SHA-256 `e4a668d8de35f994deaffb7044989156426b35a321d805f8eed30eb6c986d114`. The VSIX metadata reports version `0.1.8`, publisher `webtanan`.
+- `SHA256SUMS.txt` has three entries. Each listed file was found once in the downloaded archive and its hash independently matched with `Get-FileHash -Algorithm SHA256`. The EXE and installer report `NotSigned` under Authenticode.
+- The current machine is Windows 10 Enterprise x64, build 19045, and already has Codex Account Manager `0.1.8` installed. No in-place installation or migration was attempted against its active user profile. Windows 11 installer acceptance, live authorized-account acceptance, upgrade/uninstall data retention, signing, independent security review, and public release remain unverified.
+
+## بررسی خروجی preview نسخهٔ V2 — ۲۰۲۶-۱۲-۱۹
+
+- commit منبع `7d82348607334c7dfd7a522af29d07601a11a248` است. اجرای [شمارهٔ ۳۶ Actions](https://github.com/webtanan-sketch/Codex-Switch/actions/runs/50492514769) در Ubuntu core، Windows core، فرانت‌اند و ساخت preview ویندوز موفق شد. آزمون‌های `codex-runtime` روی ویندوز ۶۹ موفق و ۱۰ مورد نادیده‌گرفته‌شده داشتند؛ کل job ویندوز نیز موفق بود.
+- artifact با نام `codex-account-manager-windows-preview` و اندازهٔ ۱۳٬۶۴۵٬۱۲۵ بایت بارگذاری شد. SHA-256 آرشیو `c40839c18415a735414840edaac851461e4a7104c3a59650f5e824eb4bab5523` است. آرشیو و فایل‌های استخراج‌شده در مسیر محلیِ نادیده‌گرفته‌شدهٔ `release-artifacts/run-36-v2-preview-2026-12-19/` نگهداری می‌شوند.
+- `target/release/codex-account-manager.exe` — اندازهٔ ۲۱٬۸۷۴٬۱۷۶ بایت؛ SHA-256 برابر `dce24e46ca2446dc5ee1e0eb5eccad9aced520f19690d390189059c107a8acff`؛ معماری x64 و نسخهٔ فایل `0.1.8`.
+- `target/release/bundle/nsis/Codex Account Manager_0.1.8_x64-setup.exe` — اندازهٔ ۵٬۶۲۵٬۳۰۰ بایت؛ SHA-256 برابر `0ca6d828819ef7b16875aac21b5d65d60ea029f438b26dd0e95565ad1a20bb2c`؛ بستهٔ NSIS برای x64 است و bootstrapper آن PE سی‌ودوبیتی است.
+- `apps/vscode-extension/codex-account-manager-0.1.8.vsix` — اندازهٔ ۱۰٬۸۵۴ بایت؛ SHA-256 برابر `e4a668d8de35f994deaffb7044989156426b35a321d805f8eed30eb6c986d114`؛ فرادادهٔ افزونه نسخهٔ `0.1.8` و ناشر `webtanan` را نشان می‌دهد.
+- فایل `SHA256SUMS.txt` سه مدخل دارد و هش هر سه فایل پس از دانلود با `Get-FileHash -Algorithm SHA256` مستقل تطبیق داده شد. وضعیت Authenticode برای EXE و نصب‌کننده `NotSigned` است.
+- این سیستم Windows 10 Enterprise x64 با build `19045` است و نسخهٔ `0.1.8` برنامه از قبل روی آن نصب است؛ نصب یا مهاجرت روی پروفایل فعال انجام نشد. پذیرش نصب Windows 11، حساب مجاز واقعی، نگهداری داده هنگام ارتقا/حذف، امضای فایل، بازبینی مستقل امنیت و انتشار عمومی هنوز تأیید نشده‌اند.
