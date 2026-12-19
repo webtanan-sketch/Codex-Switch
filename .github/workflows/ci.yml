@@ -54,10 +54,10 @@ jobs:
             "official_project_catalog_in_an_empty_home"
           )
           foreach ($test in $tests) {
-            $output = @(& cargo test --locked -p codex-runtime $test -- --ignored --test-threads=1 2>&1)
+            $output = @(& cargo test --locked -p codex-runtime $test -- --ignored --nocapture --test-threads=1 2>&1)
             $exitCode = $LASTEXITCODE
             if ($exitCode -ne 0) {
-              $details = @($output | ForEach-Object { $_.ToString() } | Select-Object -Last 12) -join ' | '
+              $details = @($output | ForEach-Object { $_.ToString() } | Where-Object { $_ -match 'history request|history thread scope|failed to read|FAILED|panicked|error:|test result:' } | Select-Object -Last 12) -join ' | '
               $message = "$test failed with exit code $exitCode. $details"
               $message = $message.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A').Replace(':', '%3A').Replace(',', '%2C')
               Write-Output "::error title=Official Codex App Server test failed::$message"
