@@ -42,8 +42,31 @@ jobs:
           $version = (& $codex --version | Out-String).Trim()
           if ($LASTEXITCODE -ne 0 -or $version -notmatch '^codex-cli 0\.179\.0$') { throw "Unexpected Codex CLI version: $version" }
           $env:CODEX_STUDIO_TEST_EXE = $codex
-          cargo test --locked -p codex-runtime official_ -- --ignored --skip official_command_output_and_exit_against_local_responses --test-threads=1
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $tests = @(
+            "official_chat_reports_unavailable_configured_mcp",
+            "official_file_approval_writes_only_after_accepting",
+            "official_full_access_can_be_downgraded_on_same_thread_resume",
+            "official_history_and_resume_against_a_local_responses_fixture",
+            "official_skill_inventory_and_explicit_invocation",
+            "official_token_measurement_uses_the_native_resume_checkpoint",
+            "official_read_only_thread_without_inference",
+            "official_inventory_reads_effective_configuration_without_connecting_mcp",
+            "official_project_catalog_in_an_empty_home"
+          )
+          foreach ($test in $tests) {
+            $output = @(& cargo test --locked -p codex-runtime $test -- --ignored --test-threads=1 2>&1)
+            $exitCode = $LASTEXITCODE
+            if ($exitCode -ne 0) {
+              $details = @($output | ForEach-Object { $_.ToString() } | Where-Object { $_ -match 'FAILED|panicked|error:|test result:' } | Select-Object -Last 8) -join ' | '
+              $message = "$test failed with exit code $exitCode. $details"
+              $message = $message.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A').Replace(':', '%3A').Replace(',', '%2C')
+              Write-Output "::error title=Official Codex App Server test failed::$message"
+              $output | ForEach-Object { Write-Output $_ }
+              exit $exitCode
+            }
+            $summary = @($output | ForEach-Object { $_.ToString() } | Where-Object { $_ -match '^test result:' } | Select-Object -Last 1)
+            Write-Host "PASS $test $summary"
+          }
   frontend:
     runs-on: ubuntu-latest
     steps:
