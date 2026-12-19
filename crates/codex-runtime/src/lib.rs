@@ -633,6 +633,14 @@ fn run_server<T>(
     result
 }
 
+fn verify_server(
+    transport: &mut Transport<impl Write>,
+    home: &Path,
+    check_catalog: bool,
+) -> Result<(), ProbeError> {
+    verify_server_with_startup_timeout(transport, home, check_catalog, STARTUP_TIMEOUT)
+}
+
 fn verify_server_with_startup_timeout(
     transport: &mut Transport<impl Write>,
     home: &Path,
