@@ -95,9 +95,28 @@ fn read_project_history_scoped(
     current_account_only: bool,
 ) -> Result<ThreadHistory, ProbeError> {
     if !valid_id(thread) || !cursor.is_none_or(valid_cursor) {
+        #[cfg(test)]
+        eprintln!(
+            "history request rejected before App Server: thread_id_valid={}, cursor_valid={}",
+            valid_id(thread),
+            cursor.is_none_or(valid_cursor)
+        );
         return Err(ProbeError::Scope);
     }
-    let home = scoped_home(home, project)?;
+    let home = match scoped_home(home, project) {
+        Ok(home) => home,
+        Err(error) => {
+            #[cfg(test)]
+            eprintln!(
+                "history request rejected by home scope: home_absolute={}, home_exists={}, project_absolute={}, project_exists={}",
+                home.is_absolute(),
+                home.is_dir(),
+                project.is_absolute(),
+                project.is_dir()
+            );
+            return Err(error);
+        }
+    };
     let command = app_server_command(executable, &home, "cli_auth_credentials_store=\"file\"")?;
     run_server(command, |transport| {
         let user_agent = initialize(transport, &home)?;
