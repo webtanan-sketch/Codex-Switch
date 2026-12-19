@@ -2,6 +2,13 @@
 
 Current gate-by-gate summaries: [English](V2-ACCEPTANCE-STATUS.md) · [فارسی](V2-ACCEPTANCE-STATUS.fa.md).
 
+## Expanded Windows install/uninstall preservation smoke — GitHub Actions run #38 (2026-12-19)
+
+- Source commit: `ecdd677da00610b3eb4a0dbeab016fd08a094108`. GitHub Actions [run #38](https://github.com/webtanan-sketch/Codex-Switch/actions/runs/50498495551) passed Ubuntu core, Windows core, frontend, and Windows preview.
+- The Windows preview job built the EXE, NSIS setup, and VSIX, then passed the expanded `Smoke-test install and uninstall data preservation` step. In addition to verifying per-user registration and executable install/removal, the smoke checks eight synthetic files in the application data directory, a generated `.codex-hub` profile and its VS Code user-data/extensions directories. It asserts every file's contents survive both install and uninstall, then removes only the generated fixtures and empty directories. The account-shaped `auth.json` contains a dummy test string, not credentials. The app is not launched and no real user profile is inspected.
+- Uploaded artifact ID `17313719051`, `codex-account-manager-windows-preview`, is 13,642,068 bytes. GitHub's artifact metadata reports archive digest `sha256:9c27f92f8dd144c42bf321e3bc1ca3cec7ae38452701367f131b4e8e875a9d6f`. An unauthenticated download returned HTTP 401 and no local copy was obtained, so no individual hashes for run #38 are claimed here.
+- The latest locally downloaded and individually hash-verified files remain the run #37 preview in `release-artifacts/run-37-v2-preview-2026-12-19/` (hashes are recorded below). The product sources are identical between runs #37 and #38; `ecdd677` changes only the CI smoke script. Real-profile migration and Windows 10/11 client acceptance remain open.
+
 ## Windows V2 preview artifact and installer smoke — GitHub Actions run #37 (2026-12-19)
 
 - Source commit: `aab311bda19a70bc54a9116cff3e884e6106beb5`. GitHub Actions [run #37](https://github.com/webtanan-sketch/Codex-Switch/actions/runs/50496020551) passed Ubuntu core, Windows core, frontend, and Windows preview.
@@ -15,6 +22,13 @@ Current gate-by-gate summaries: [English](V2-ACCEPTANCE-STATUS.md) · [فارس�
 | VS Code extension | 10,854 bytes | `975d83cab256f746ed46e1acc8c6005b6338a5762df24e274859aba15a02403d` | VSIX version `0.1.8`, publisher `webtanan` |
 
 - `SHA256SUMS.txt` contains the three artifact entries shown above, and all three hashes independently matched the extracted files. This is an unsigned preview artifact, not a public GitHub release. The current Windows 10 profile already has version `0.1.8`; no in-place upgrade or migration was attempted. Windows 11 acceptance, real-profile retention, live authorized-account acceptance, signing, independent security review, and owner-approved publication remain open.
+
+## آزمون گستردهٔ نگهداری داده هنگام نصب/حذف ویندوز — اجرای GitHub Actions شمارهٔ ۳۸ (۲۰۲۶-۱۲-۱۹)
+
+- commit منبع `ecdd677da00610b3eb4a0dbeab016fd08a094108` است. اجرای [شمارهٔ ۳۸ Actions](https://github.com/webtanan-sketch/Codex-Switch/actions/runs/50498495551) در Ubuntu core، Windows core، فرانت‌اند و ساخت preview ویندوز موفق شد.
+- job ویندوز EXE، نصب‌کنندهٔ NSIS و VSIX را ساخت و گام گسترش‌یافتهٔ `Smoke-test install and uninstall data preservation` را گذراند. علاوه بر ثبت نصب per-user و نصب/حذف EXE، هشت فایل ساختگی در پوشهٔ دادهٔ برنامه، یک پروفایل ساختگی `.codex-hub` و پوشه‌های VS Code آن را بررسی کرد. محتوای فایل‌ها پس از نصب و حذف باید ثابت بماند؛ سپس فقط fixtureهای تولیدشده و پوشه‌های خالی پاک می‌شوند. `auth.json` شامل متن آزمایشی ساختگی است و اعتبارنامه نیست. برنامه اجرا و پروفایل واقعی کاربر بررسی نشد.
+- artifact با شناسهٔ `17313719051` و نام `codex-account-manager-windows-preview` اندازهٔ ۱۳٬۶۴۲٬۰۶۸ بایت دارد. metadata گیت‌هاب digest آرشیو `sha256:9c27f92f8dd144c42bf321e3bc1ca3cec7ae38452701367f131b4e8e875a9d6f` را نشان می‌دهد. دانلود بدون احراز هویت با HTTP 401 رد شد و نسخهٔ محلی این artifact دریافت نشد؛ بنابراین هش جداگانهٔ فایل‌های اجرای ۳۸ را ادعا نمی‌کنیم.
+- آخرین فایل‌هایی که به‌طور محلی دریافت و هش تک‌تکشان بررسی شد، preview اجرای ۳۷ در `release-artifacts/run-37-v2-preview-2026-12-19/` است و هش‌هایش در بخش پایین ثبت شده. سورس محصول بین اجرای ۳۷ و ۳۸ یکسان است؛ commit `ecdd677` فقط اسکریپت smoke-test در CI را تغییر داد. مهاجرت پروفایل واقعی و پذیرش کاربر در Windows 10/11 همچنان باز است.
 
 ## بررسی خروجی preview ویندوز و آزمون نصب — اجرای GitHub Actions شمارهٔ ۳۷ (۲۰۲۶-۱۲-۱۹)
 
