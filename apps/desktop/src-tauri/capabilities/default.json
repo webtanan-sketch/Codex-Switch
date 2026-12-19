@@ -1,1 +1,1 @@
-{"identifier":"main","description":"Local manager window","windows":["main"],"permissions":["core:default"]}
+{"identifier":"main","description":"Local manager window","windows":["main"],"permissions":["core:default",{"identifier":"opener:allow-open-url","allow":[{"url":"https://*"},{"url":"http://*"}]}]}

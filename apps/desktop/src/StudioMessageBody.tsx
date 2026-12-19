@@ -1,7 +1,8 @@
-import {useMemo, useState} from "react";
+import {lazy, Suspense, useCallback, useMemo, useState} from "react";
 import {parseStudioMessage, type MessageBlock} from "./studio-message-format";
 
 type Translate = (message: string) => string;
+const StudioMarkdown = lazy(() => import("./StudioMarkdown"));
 
 function CodeBlock({block, t}: {
   block: Extract<MessageBlock, {kind:"code"}>; t: Translate;
@@ -32,13 +33,26 @@ function CodeBlock({block, t}: {
 }
 
 export function StudioMessageBody({text, t}: {text:string; t:Translate}) {
+  const [linkError, setLinkError] = useState(false);
   const blocks = useMemo(() => parseStudioMessage(text), [text]);
+  const handleOpenLink = useCallback(async (url: string) => {
+    setLinkError(false);
+    try {
+      const {openUrl} = await import("@tauri-apps/plugin-opener");
+      await openUrl(url);
+    } catch {
+      setLinkError(true);
+    }
+  }, []);
+
   return <div className="studio-message-body" dir="auto">
     {blocks.map((block, index) => {
       if (block.kind === "code") return <CodeBlock key={index} block={block} t={t}/>;
-      if (block.kind === "heading") return <p key={index} className="studio-message-heading"
-        role="heading" aria-level={Math.min(6, block.level + 2)}>{block.text}</p>;
-      return <p key={index} className="studio-message-prose">{block.text}</p>;
+      const markdown = block.kind === "heading" ? `${"#".repeat(block.level)} ${block.text}` : block.text;
+      return <Suspense key={index} fallback={<div className="studio-markdown-fallback">{markdown}</div>}>
+        <StudioMarkdown text={markdown} onOpenLink={handleOpenLink} t={t}/>
+      </Suspense>;
     })}
+    {linkError && <p className="hint" role="status" dir="auto">{t("پیوند در مرورگر سیستم باز نشد.")}</p>}
   </div>;
 }

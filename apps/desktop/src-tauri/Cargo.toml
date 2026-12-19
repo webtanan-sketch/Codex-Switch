@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 [features]
-studio-v2 = ["dep:codex-runtime", "dep:tauri-plugin-dialog", "dep:tempfile", "dep:workspace-core"]
+studio-v2 = ["dep:codex-runtime", "dep:tauri-plugin-dialog", "dep:tauri-plugin-opener", "dep:tempfile", "dep:workspace-core"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -13,6 +13,7 @@ tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-single-instance = "2"
 tauri-plugin-notification = "=2.3.3"
 tauri-plugin-dialog = { version = "=2.8.4", optional = true }
+tauri-plugin-opener = { version = "=2.7.3", optional = true }
 account-core = { path = "../../../crates/account-core" }
 codex-auth = { path = "../../../crates/codex-auth" }
 codex-runtime = { path = "../../../crates/codex-runtime", optional = true }

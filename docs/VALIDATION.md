@@ -2,6 +2,13 @@
 
 Current gate-by-gate summaries: [English](V2-ACCEPTANCE-STATUS.md) · [فارسی](V2-ACCEPTANCE-STATUS.fa.md).
 
+## Safe chat Markdown checkpoint — local, pending CI (2026-12-19)
+
+- Assistant prose now renders through `react-markdown` with GFM and `rehype-sanitize`; raw HTML is skipped. Images never load remote sources and display alt text only. Links are limited to explicit HTTP(S) URLs without embedded credentials and open through the scoped Tauri opener permission only after a click. Existing fenced-code copy, LTR direction and streaming behavior remain.
+- Verified locally: desktop production build on Vite `6.4.6`; 79 Node tests; complete Moli UI flow plus assertions for GFM, safe link routing, inert images and skipped raw HTML; `cargo fmt --all -- --check`; `npm audit --omit=dev` (0 advisories). Full npm audit still reports 7 moderate development-only advisories through `@vscode/vsce`.
+- The Vite build emits a 506.05 kB main JS chunk and a separate 174.95 kB lazy Markdown chunk. The previous critical Vite advisory affecting versions through `6.4.5` is resolved by lockfile version `6.4.6`.
+- `cargo check -p codex-account-manager --features studio-v2` updated the lockfile with `tauri-plugin-opener 2.7.3` but could not compile native dependencies because `link.exe` is not installed in this shell. The native Windows build and plugin permission schema are pending CI; actual system-browser launch from the native application remains untested. The Moli fixture makes no external network request and does not launch a system browser.
+
 ## Windows project-path alias fix and latest V2 preview — GitHub Actions run #46 (2026-12-19)
 
 - Source commit: `cd05e186765cca8b442b15f3a086c97e467268c0` (documentation-only changes after runtime fix `a9ab0c50916b8d7a65e3875d0553f840847e5328`). GitHub Actions [run #46](https://github.com/webtanan-sketch/Codex-Switch/actions/runs/50511215394) passed Ubuntu core, Windows core, frontend, and Windows preview. The runtime fix and Windows regression test were first validated in [run #45](https://github.com/webtanan-sketch/Codex-Switch/actions/runs/50509703494), then passed again in run #46.

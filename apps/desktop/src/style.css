@@ -362,8 +362,29 @@ footer > span:last-child { margin-inline-start: auto; }
 }
 .studio-chat-transcript pre { font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; margin-block: 4px; }
 .studio-message-body { min-inline-size: 0; display: grid; gap: 8px; line-height: 1.8; }
-.studio-message-body .studio-message-prose { white-space: pre-wrap; overflow-wrap: anywhere; }
 .studio-message-body .studio-message-heading { font-size: 1.05rem; font-weight: 700; overflow-wrap: anywhere; }
+.studio-markdown { min-inline-size: 0; max-inline-size: 100%; overflow-wrap: anywhere; }
+.studio-markdown > :first-child { margin-block-start: 0; }
+.studio-markdown > :last-child { margin-block-end: 0; }
+.studio-markdown p { margin-block: 0; }
+.studio-markdown .studio-message-prose { white-space: pre-wrap; overflow-wrap: anywhere; }
+.studio-markdown .studio-markdown-heading { margin-block: 0.35em; line-height: 1.4; }
+.studio-markdown h1.studio-markdown-heading { font-size: 1.25rem; }
+.studio-markdown h2.studio-markdown-heading { font-size: 1.15rem; }
+.studio-markdown h3.studio-markdown-heading,
+.studio-markdown h4.studio-markdown-heading,
+.studio-markdown h5.studio-markdown-heading,
+.studio-markdown h6.studio-markdown-heading { font-size: 1.05rem; }
+.studio-markdown .studio-markdown-list { margin-block: 0; padding-inline-start: 1.6em; }
+.studio-markdown .studio-markdown-quote { margin-inline: 0; padding-inline: 12px; border-inline-start: 3px solid var(--line); color: var(--muted); }
+.studio-markdown a { color: var(--link, #82c8ff); text-decoration-thickness: 1px; text-underline-offset: 2px; }
+.studio-markdown a:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.studio-markdown .studio-markdown-inline-code { direction: ltr; unicode-bidi: isolate; padding-inline: 4px; border-radius: 4px; background: var(--raised); font: 0.92em ui-monospace, Consolas, monospace; }
+.studio-markdown .studio-markdown-table-wrap { max-inline-size: 100%; overflow-x: auto; }
+.studio-markdown table { border-collapse: collapse; min-inline-size: 100%; }
+.studio-markdown th, .studio-markdown td { padding: 5px 8px; border: 1px solid var(--line); text-align: start; }
+.studio-markdown th { background: var(--raised); }
+.studio-markdown .studio-markdown-image-label { display: inline-block; padding-inline: 4px; border: 1px solid var(--line); border-radius: 4px; color: var(--muted); font-size: 0.9em; }
 .studio-code-block { min-inline-size: 0; border: 1px solid var(--line); border-radius: 9px; background: #101718; }
 .studio-code-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 10px; border-block-end: 1px solid var(--line); color: var(--muted); font-size: 12px; }
 .studio-code-toolbar button { min-height: 28px; padding: 2px 8px; }

@@ -524,11 +524,24 @@ try {
       reviewChanges:false,skillIds:[],shareExternalSkills:false,tokenBudget:null,retainCommandLogs:false}});
   console.log('PASS: picker, clipboard, file drop, preview, removal, draft restoration and explicit attachment consent');
   await evaluate("window.streamStudioChat('پاسخ Codex <b>safe</b>')");
-  await waitFor("document.querySelector('.studio-chat .studio-chat-transcript')?.textContent.includes('پاسخ Codex <b>safe</b>')");
+  await waitFor("document.querySelector('.studio-chat .studio-chat-transcript')?.textContent.includes('پاسخ Codex safe')");
+  assert.equal(await evaluate("document.querySelector('.studio-message-body b')===null"),true);
   await evaluate("window.streamStudioChat('## Result\\n~~~python\\nprint(1)\\n~~~\\n<img src=x>')");
   await waitFor("document.querySelector('.studio-chat .studio-code-block code')?.textContent==='print(1)'");
-  assert.equal(await evaluate("document.querySelector('.studio-message-heading')?.textContent"),'Result');
+  assert.equal(await evaluate("document.querySelector('.studio-markdown-heading')?.textContent"),'Result');
   assert.equal(await evaluate("document.querySelector('.studio-message-body img')===null"),true);
+  await evaluate("window.streamStudioChat('**قالب‌بندی**\\n\\n- مورد یک\\n\\n[سند](https://example.com)\\n\\n![tracker](https://example.com/px.gif)\\n\\n[پیوند ناامن](javascript:alert(1))\\n\\n<img src=x onerror=alert(1)>')");
+  await waitFor("document.querySelector('.studio-message-body .studio-markdown-list li')?.textContent==='مورد یک'");
+  assert.equal(await evaluate("document.querySelector('.studio-message-body strong')?.textContent"),'قالب‌بندی');
+  assert.equal(await evaluate("document.querySelectorAll('.studio-message-body a').length"),1);
+  assert.equal(await evaluate("document.querySelector('.studio-message-body a')?.getAttribute('href')"),'https://example.com/');
+  assert.equal(await evaluate("document.querySelector('.studio-message-body .studio-markdown-image-label')?.textContent.includes('tracker')"),true);
+  assert.equal(await evaluate("document.querySelector('.studio-message-body img, .studio-message-body script, .studio-message-body [onerror]')===null"),true);
+  assert.equal(await evaluate("[...document.querySelectorAll('.studio-message-body span')].some(item=>item.textContent==='پیوند ناامن'&&item.closest('a')===null)"),true);
+  await evaluate("document.querySelector('.studio-message-body a').click()");
+  await waitFor("window.testCalls.some(call=>call.command==='plugin:opener|open_url'&&call.args.url==='https://example.com/')");
+  await noErrors();
+  console.log('PASS: GFM rendering, safe external links, inert remote images, and raw HTML suppression');
   await evaluate("window.streamStudioChat('long line\\n'.repeat(240)+'initial-end')");
   await waitFor("document.querySelector('.studio-chat .studio-chat-transcript')?.textContent.includes('initial-end')");
   // The actual desktop fixture must have a bounded conversation viewport.
@@ -542,7 +555,7 @@ try {
   await click('Jump to latest', "document.querySelector('.studio-chat-toolbar')");
   await waitFor("(()=>{const el=document.querySelector('.studio-chat-scroll');return el.scrollHeight-el.clientHeight-el.scrollTop<65})()");
   await evaluate("window.streamStudioChat('پاسخ Codex <b>safe</b>')");
-  await waitFor("document.querySelector('.studio-chat .studio-chat-transcript')?.textContent.includes('پاسخ Codex <b>safe</b>')");
+  await waitFor("document.querySelector('.studio-chat .studio-chat-transcript')?.textContent.includes('پاسخ Codex safe')");
   await waitFor("document.querySelector('#studio-prompt')?.disabled===false");
   assert.equal(await evaluate("document.querySelector('.studio-composer button[type=submit]').disabled"),true);
   const nextDraft = 'Prepare follow-up while the response runs';
@@ -576,7 +589,7 @@ try {
   console.log('PASS: live command output, native exit status, structured test counts and safe failure details');
   assert.equal(await evaluate("document.querySelector('.studio-chat .studio-chat-transcript b')===null"),true);
   await click('Saved project discussion', studioScope);
-  await waitFor("document.querySelector('.studio-chat .studio-chat-transcript')?.textContent.includes('پاسخ ذخیره‌شده <b>safe</b>')");
+  await waitFor("document.querySelector('.studio-chat .studio-chat-transcript')?.textContent.includes('پاسخ ذخیره‌شده safe')");
   assert.equal(await evaluate("document.querySelector('.studio-catalog')?.textContent.includes('Saved project discussion')"),false);
   assert.equal(await evaluate("document.querySelector('.studio-conversation-nav [aria-current=page]')?.getAttribute('aria-label')?.endsWith('Saved project discussion')"),true);
   await waitFor(`${studioScope}.textContent.includes('A response is running in another conversation.')`);
@@ -599,7 +612,7 @@ try {
   await click('Close active project', "document.querySelector('.studio-project-actions')");
   await waitFor("document.querySelector('.studio-global-activity-list [data-run-state=running]')!==null");
   await evaluate("(()=>{const panel=document.querySelector('.studio-global-activity');panel.open=true;panel.querySelector('.studio-global-activity-list button').click();})()");
-  await waitFor(`document.querySelector('.studio-chat .studio-chat-transcript')?.textContent.includes('پاسخ Codex <b>safe</b>') && document.querySelector('#studio-prompt')?.value===${JSON.stringify(nextDraft)}`);
+  await waitFor(`document.querySelector('.studio-chat .studio-chat-transcript')?.textContent.includes('پاسخ Codex safe') && document.querySelector('#studio-prompt')?.value===${JSON.stringify(nextDraft)}`);
   assert.equal(await evaluate("window.testCalls.filter(call=>call.command==='start_studio_chat').length"),1);
   await waitFor("window.testCalls.some(call=>call.command==='read_studio_chat' && call.args.knownId==='1')");
   console.log('PASS: reopening project reattaches to active run without redispatch');
@@ -633,7 +646,7 @@ try {
   console.log('PASS: scoped composer, safe text streaming, and stopping through Workspace');
   await waitFor("document.querySelector('.studio-session-list button')?.disabled===false");
   await click('Saved project discussion', studioScope);
-  await waitFor("document.querySelector('.studio-chat .studio-chat-transcript')?.textContent.includes('پاسخ ذخیره‌شده <b>safe</b>')");
+  await waitFor("document.querySelector('.studio-chat .studio-chat-transcript')?.textContent.includes('پاسخ ذخیره‌شده safe')");
   assert.equal(await evaluate("document.querySelector('.studio-chat .studio-chat-transcript b')===null"),true);
   const chatScope = "document.querySelector('.studio-chat')";
   await click('Older messages', chatScope);

@@ -806,6 +806,8 @@ export const english: Record<string,string> = {
   "کپی کد": "Copy code",
   "کد کپی شد": "Code copied",
   "کپی انجام نشد؛ متن کد را انتخاب کنید.": "Copy failed; select the code text manually.",
+  "تصویر": "Image",
+  "پیوند در مرورگر سیستم باز نشد.": "The link could not be opened in your system browser.",
   "بستن گفت‌وگو": "Close conversation",
   "سازگاری و ابزارها": "Compatibility and tools",
   "این پروژه برای گفت‌وگو آماده نیست": "This project is not ready for a conversation",

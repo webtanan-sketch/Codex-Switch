@@ -366,6 +366,8 @@ fn main() {
     let builder = tauri::Builder::default();
     #[cfg(feature = "studio-v2")]
     let builder = builder.plugin(tauri_plugin_dialog::init());
+    #[cfg(feature = "studio-v2")]
+    let builder = builder.plugin(tauri_plugin_opener::init());
     builder
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_single_instance::init(|handle, _, _| {

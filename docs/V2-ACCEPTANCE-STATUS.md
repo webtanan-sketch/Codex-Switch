@@ -4,13 +4,21 @@ Snapshot: 2026-12-19 · latest code commit verified by CI `a9ab0c5` · Windows p
 
 This status maps the eight delivery gates in `engineering/v2/01-MASTER-ARCHITECTURE.md` to evidence currently available. It is an engineering record, not a release approval. A mock or fixture result never stands in for a live Codex account or a Windows installer acceptance.
 
+## Latest local checkpoint — safe chat Markdown (2026-12-19)
+
+These changes are ready for `main` but have not yet been verified by GitHub Actions. `react-markdown` with GFM and `rehype-sanitize` renders assistant prose with raw HTML disabled. Remote images are shown as alt text only; only explicit HTTP(S) links without user-info are clickable, and the Tauri opener permission is scoped to HTTP(S). Existing copyable LTR code blocks remain intact. The Markdown renderer is split into a lazy chunk.
+
+- Local checks: desktop production build passed with Vite `6.4.6`; Node suite passed 79/79; the full Moli UI flow passed with additional Markdown, image, HTML, and link assertions; `cargo fmt --all -- --check` passed.
+- `npm audit --omit=dev` reports 0 vulnerabilities. The full audit reports 7 moderate advisories, all through development-only `@vscode/vsce` packaging dependencies; the previous critical Vite advisory is cleared. The production JS entry is 506.05 kB minified, with the Markdown renderer isolated in its own 174.95 kB chunk.
+- Local Rust `cargo check -p codex-account-manager --features studio-v2` could not compile because MSVC `link.exe` is absent in this shell. CI must verify the native opener dependency and Windows build. The Moli fixture verifies URL filtering and click routing, not launching a real system browser from the native application.
+
 ## Gate status
 
 | Gate | Current evidence | Status |
 | --- | --- | --- |
 | 0 — baseline | Account and DPAPI regressions remain in the suites. GitHub Actions [run #46](https://github.com/webtanan-sketch/Codex-Switch/actions/runs/50511215394) passed Ubuntu core, Windows core, frontend, and Windows preview for the documentation commit `cd05e18`; the runtime change is from `a9ab0c5`. | Automated CI gates are green for the current source; independent security review remains open. |
 | 1 — runtime | Windows path checks now canonicalize both absolute paths, covering Codex returning a long path when the caller supplied its 8.3 alias. A Windows regression test and all nine official CLI `0.179.0` App Server integration tests passed in runs #45 and #46. | Synthetic same-process reuse, native history/resume, and per-turn permission override passed; a live authorized turn, clean-profile confirmation, and Windows 11 acceptance remain open. |
-| 2 — workspace | Synthetic Edge UI suite covers project/chat navigation, drafts, attachments, changes, approvals, stop/recovery and RTL/LTR. The complete 39-checkpoint Moli UI suite now passes with live layout, including long-transcript auto-follow, manual scroll-away, and jump-to-latest. | Fixture coverage passed in Edge and Moli; real account, accessibility and target-window acceptance remain open. |
+| 2 — workspace | Synthetic Edge UI suite covers project/chat navigation, drafts, attachments, changes, approvals, stop/recovery and RTL/LTR. The complete Moli UI suite passes with live layout, including long-transcript auto-follow, manual scroll-away, jump-to-latest and the new safe Markdown checks. | Fixture coverage passed in Edge and Moli; real account, accessibility, native browser handoff and target-window acceptance remain open. |
 | 3 — sessions/configuration | SQLite schema/migration and ownership tests pass. Both installed App Server versions also passed isolated synthetic configuration/Rules/MCP inventory and Skills discovery/invocation tests. | Existing-user install/migration and comparison with the owner's actual Skills, Rules, hooks and MCP setup remain open. |
 | 4 — measurement | Unit and fixture coverage for reported token events, quota, limits and model capability handling. The synthetic three-turn session also verified per-turn usage while switching chats and reusing a process. | Real-account usage capture and the comparable official IDE benchmark have not been run. |
 | 5 — local intelligence | Local search, Git diff review, safe excerpts and test-result presentation have automated and fixture coverage. | Disposable real-repository coding acceptance has not been run. |
@@ -33,8 +41,8 @@ This status maps the eight delivery gates in `engineering/v2/01-MASTER-ARCHITECT
 - `cargo fmt --all -- --check`, Clippy with `-D warnings` for `codex-runtime` and desktop `studio-v2`, and desktop `studio-v2` feature build: passed.
 - At `af17140`, the Vite production build passed with a 504.32 kB JavaScript chunk warning. The Tauri build then stopped at Rust linking because `link.exe` was not found; no new EXE or NSIS installer was produced. The existing EXE and installer retain the `0af038e` hashes. The VSIX was rebuilt from `af17140`.
 - GitHub Actions [run #26](https://github.com/webtanan-sketch/Codex-Switch/actions/runs/50316830196): frontend passed, Ubuntu full-workspace Clippy failed, Windows core was cancelled, and Windows preview was skipped. No preview artifacts were produced.
-- Synthetic UI: the complete Edge CDP suite passed, including explicit workflow draft transfer and no implicit dispatch. The complete 39-checkpoint Moli suite passed using `moli serve --realtime --scrollbars`; it includes bounded long-transcript auto-follow, a simulated user scroll away, and jump-to-latest. See `docs/VALIDATION.md` for detail.
-- Production dependency audit: 0 advisories. Full npm audit: 11 advisories in the complete dependency tree, including development dependencies. The Vite build reports a 503.51 kB minified JS chunk warning.
+- Synthetic UI: the complete Edge CDP suite passed, including explicit workflow draft transfer and no implicit dispatch. The Moli suite passed using `moli serve --realtime --scrollbars`; it includes bounded long-transcript auto-follow, a simulated user scroll away, jump-to-latest, and the safe Markdown checks. See `docs/VALIDATION.md` for detail.
+- Current local dependency audit: 0 production advisories; 7 moderate advisories remain only in the development-only `@vscode/vsce` packaging chain. Vite is locked at patched `6.4.6`; the production build reports a 506.05 kB main JS chunk and a separate 174.95 kB Markdown chunk.
 
 Artifacts and checksums are recorded in `docs/VALIDATION.md`. They are local build outputs; no public GitHub release was published.
 
