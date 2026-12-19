@@ -253,7 +253,8 @@ fn official_history_and_resume_against_a_local_responses_fixture() {
         },
     );
     fs::remove_file(&image).unwrap();
-    let history = crate::read_project_history(&exe, &home, &project, &id, None).unwrap();
+    let history = crate::read_project_history(&exe, &home, &project, &id, None)
+        .unwrap_or_else(|error| panic!("failed to read persisted thread history: {error:?}"));
     let data = serde_json::to_value(history).unwrap();
     let messages = data["messages"].as_array().unwrap();
     assert!(
