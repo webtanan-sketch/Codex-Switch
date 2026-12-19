@@ -2,6 +2,34 @@
 
 Current gate-by-gate summaries: [English](V2-ACCEPTANCE-STATUS.md) · [فارسی](V2-ACCEPTANCE-STATUS.fa.md).
 
+## Windows V2 preview artifact and installer smoke — GitHub Actions run #37 (2026-12-19)
+
+- Source commit: `aab311bda19a70bc54a9116cff3e884e6106beb5`. GitHub Actions [run #37](https://github.com/webtanan-sketch/Codex-Switch/actions/runs/50496020551) passed Ubuntu core, Windows core, frontend, and Windows preview.
+- The Windows preview job's `Smoke-test install and uninstall data preservation` step passed on the disposable hosted runner. Its fail-closed checks install the NSIS package silently, verify one per-user uninstall registration and the installed EXE, ensure a synthetic marker under the app-data directory is unchanged after install and uninstall, and confirm the installed EXE is removed. This is an isolated package smoke test; it does not migrate or inspect a real account profile.
+- Uploaded artifact `codex-account-manager-windows-preview` is 13,647,870 bytes; archive SHA-256: `6ab32a5208fbd72860ec58991419870d07f50896203b6595ffc4f2501c0bbd6d`. The downloaded archive and extracted files are retained under the ignored local directory `release-artifacts/run-37-v2-preview-2026-12-19/`.
+
+| Artifact | Size | SHA-256 | Metadata |
+| --- | ---: | --- | --- |
+| Standalone EXE | 21,874,176 bytes | `351668636add4302f06a54e3edc230943b40e71b261255a8c638d4332ce8ed83` | x64 PE (`0x8664`), version `0.1.8`, Authenticode `NotSigned` |
+| NSIS setup | 5,628,040 bytes | `5526f2a8b7b0629e31f93236505b0cc6fc366e0876cd8efe9183611d3bc58cf5` | x64 package, 32-bit bootstrapper PE (`0x014C`), version `0.1.8`, Authenticode `NotSigned` |
+| VS Code extension | 10,854 bytes | `975d83cab256f746ed46e1acc8c6005b6338a5762df24e274859aba15a02403d` | VSIX version `0.1.8`, publisher `webtanan` |
+
+- `SHA256SUMS.txt` contains the three artifact entries shown above, and all three hashes independently matched the extracted files. This is an unsigned preview artifact, not a public GitHub release. The current Windows 10 profile already has version `0.1.8`; no in-place upgrade or migration was attempted. Windows 11 acceptance, real-profile retention, live authorized-account acceptance, signing, independent security review, and owner-approved publication remain open.
+
+## بررسی خروجی preview ویندوز و آزمون نصب — اجرای GitHub Actions شمارهٔ ۳۷ (۲۰۲۶-۱۲-۱۹)
+
+- commit منبع `aab311bda19a70bc54a9116cff3e884e6106beb5` است. اجرای [شمارهٔ ۳۷ Actions](https://github.com/webtanan-sketch/Codex-Switch/actions/runs/50496020551) در Ubuntu core، Windows core، فرانت‌اند و ساخت preview ویندوز موفق شد.
+- گام `Smoke-test install and uninstall data preservation` روی runner موقت Windows موفق شد. اسکریپت fail-closed نصب بی‌صدا را انجام می‌دهد، ثبت uninstall per-user و وجود EXE را می‌سنجد، ثابت‌ماندن نشانگر ساختگی در پوشهٔ app-data بعد از نصب و حذف را بررسی می‌کند و حذف EXE نصب‌شده را تأیید می‌کند. این smoke ایزوله، پروفایل واقعی حساب را مهاجرت یا بررسی نمی‌کند.
+- artifact با نام `codex-account-manager-windows-preview` اندازهٔ ۱۳٬۶۴۷٬۸۷۰ بایت دارد؛ SHA-256 آرشیو `6ab32a5208fbd72860ec58991419870d07f50896203b6595ffc4f2501c0bbd6d` است. آرشیو و فایل‌های استخراج‌شده در مسیر محلیِ نادیده‌گرفته‌شدهٔ `release-artifacts/run-37-v2-preview-2026-12-19/` نگهداری می‌شوند.
+
+| فایل | اندازه | SHA-256 | فراداده |
+| --- | ---: | --- | --- |
+| EXE مستقل | ۲۱٬۸۷۴٬۱۷۶ بایت | `351668636add4302f06a54e3edc230943b40e71b261255a8c638d4332ce8ed83` | PE x64 (`0x8664`)، نسخهٔ `0.1.8`، Authenticode برابر `NotSigned` |
+| نصب‌کنندهٔ NSIS | ۵٬۶۲۸٬۰۴۰ بایت | `5526f2a8b7b0629e31f93236505b0cc6fc366e0876cd8efe9183611d3bc58cf5` | بستهٔ x64 با bootstrapper سی‌ودوبیتی (`0x014C`)، نسخهٔ `0.1.8`، Authenticode برابر `NotSigned` |
+| افزونهٔ VS Code | ۱۰٬۸۵۴ بایت | `975d83cab256f746ed46e1acc8c6005b6338a5762df24e274859aba15a02403d` | نسخهٔ VSIX `0.1.8`، ناشر `webtanan` |
+
+- سه مدخل `SHA256SUMS.txt` با هش فایل‌های استخراج‌شده مستقل تطبیق داده شد. این artifact پیش‌نمایش و بدون امضا است و نسخهٔ عمومی GitHub نیست. نسخهٔ `0.1.8` روی پروفایل Windows 10 فعلی از قبل نصب است؛ ارتقا یا مهاجرت روی آن انجام نشد. پذیرش Windows 11، نگهداری دادهٔ پروفایل واقعی، حساب مجاز زنده، امضای فایل، بازبینی مستقل امنیت و انتشار با تأیید مالک همچنان باز هستند.
+
 ## Persistent Codex Studio session — 2026-12-18
 
 - Tested source: `9e2d0f7`, Windows 10 Enterprise x64, build 19045. The `TextSession` keeps one initialized official App Server process for one authorized Codex home and project. Turns, project chat pages, history, model/Skills inventory, and configuration reads can reuse it. The desktop transfers an idle connection only when project scope, home, and account identity fingerprint still match; a login retires idle sessions.
