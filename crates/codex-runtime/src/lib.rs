@@ -772,10 +772,21 @@ fn same_project(reported: &Path, expected: &Path) -> bool {
             let path = path.to_str()?;
             Some(path.strip_prefix(r"\\?\").unwrap_or(path))
         }
-        reported.is_absolute()
-            && drive_path(reported)
-                .zip(drive_path(expected))
-                .is_some_and(|(reported, expected)| reported == expected)
+
+        // Codex can report the long form of a Windows path while the caller
+        // supplied its 8.3 alias (for example RUNNER~1 vs runneradmin).
+        if !reported.is_absolute() || !expected.is_absolute() {
+            return false;
+        }
+        let Ok(reported) = fs::canonicalize(reported) else {
+            return false;
+        };
+        let Ok(expected) = fs::canonicalize(expected) else {
+            return false;
+        };
+        drive_path(&reported)
+            .zip(drive_path(&expected))
+            .is_some_and(|(reported, expected)| reported == expected)
     }
     #[cfg(not(windows))]
     {

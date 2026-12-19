@@ -95,28 +95,9 @@ fn read_project_history_scoped(
     current_account_only: bool,
 ) -> Result<ThreadHistory, ProbeError> {
     if !valid_id(thread) || !cursor.is_none_or(valid_cursor) {
-        #[cfg(test)]
-        eprintln!(
-            "history request rejected before App Server: thread_id_valid={}, cursor_valid={}",
-            valid_id(thread),
-            cursor.is_none_or(valid_cursor)
-        );
         return Err(ProbeError::Scope);
     }
-    let home = match scoped_home(home, project) {
-        Ok(home) => home,
-        Err(error) => {
-            #[cfg(test)]
-            eprintln!(
-                "history request rejected by home scope: home_absolute={}, home_exists={}, project_absolute={}, project_exists={}",
-                home.is_absolute(),
-                home.is_dir(),
-                project.is_absolute(),
-                project.is_dir()
-            );
-            return Err(error);
-        }
-    };
+    let home = scoped_home(home, project)?;
     let command = app_server_command(executable, &home, "cli_auth_credentials_store=\"file\"")?;
     run_server(command, |transport| {
         let user_agent = initialize(transport, &home)?;
@@ -214,19 +195,6 @@ pub(super) fn verify_thread(
         TIMEOUT,
     )?;
     if result.thread.id != thread || !same_project(&result.thread.cwd, project) {
-        #[cfg(test)]
-        eprintln!(
-            "history thread scope mismatch: id_match={}, cwd_exact_match={}, cwd_ascii_case_insensitive_match={}, reported_cwd={:?}, requested_project={:?}",
-            result.thread.id == thread,
-            same_project(&result.thread.cwd, project),
-            result
-                .thread
-                .cwd
-                .to_string_lossy()
-                .eq_ignore_ascii_case(&project.to_string_lossy()),
-            result.thread.cwd,
-            project
-        );
         return Err(ProbeError::Scope);
     }
     if result.thread.model_provider != "openai" {
@@ -341,7 +309,7 @@ pub(super) fn valid_id(id: &str) -> bool {
 mod tests {
     use super::*;
     use crate::transport::read_frame;
-    use std::{io::Cursor, sync::mpsc};
+    use std::{fs, io::Cursor, sync::mpsc};
 
     #[test]
     fn account_scoped_history_requires_the_stable_supported_protocol_version() {
@@ -360,7 +328,8 @@ mod tests {
 
     #[test]
     fn native_history_requires_current_account_visibility_for_the_exact_thread() {
-        let project = Path::new("C:/Project");
+        let project = tempfile::tempdir().unwrap();
+        let project = fs::canonicalize(project.path()).unwrap();
         let reply = json!({
             "id":1,
             "result":{"data":[{"id":"thread-current","cwd":project}],"nextCursor":null}
@@ -374,7 +343,7 @@ mod tests {
         let mut input = Vec::new();
         verify_current_account_thread(
             &mut Transport::new(&mut input, receiver),
-            project,
+            &project,
             "thread-current",
         )
         .unwrap();
@@ -401,7 +370,7 @@ mod tests {
         assert_eq!(
             verify_current_account_thread(
                 &mut Transport::new(Vec::new(), receiver),
-                project,
+                &project,
                 "thread-other-account",
             )
             .unwrap_err(),

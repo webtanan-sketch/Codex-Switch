@@ -21,10 +21,15 @@ fn project_catalog_passes_cwd_and_discards_responses_from_other_projects() {
     let temp = tempfile::tempdir().unwrap();
     let home = fs::canonicalize(temp.path()).unwrap();
     let project = home.join("Project A");
+    let other_project = home.join("Project B");
+    let nested_project = project.join("nested");
+    fs::create_dir(&project).unwrap();
+    fs::create_dir(&other_project).unwrap();
+    fs::create_dir(&nested_project).unwrap();
     for (cwd, accepted) in [
         (project.clone(), true),
-        (home.join("Project B"), false),
-        (home.join("project A"), false),
+        (other_project, false),
+        (nested_project, false),
         (PathBuf::from("Project A"), false),
     ] {
         let (sender, receiver) = mpsc::sync_channel(QUEUE_DEPTH);
@@ -74,6 +79,7 @@ fn project_catalog_forwards_title_search_and_opaque_page_cursor() {
     let temp = tempfile::tempdir().unwrap();
     let home = fs::canonicalize(temp.path()).unwrap();
     let project = home.join("Project A");
+    fs::create_dir(&project).unwrap();
     let frames = format!(
         "{}\n{}\n",
         initialize_reply(&home),
@@ -117,6 +123,7 @@ fn native_catalog_requests_only_current_account_threads_and_requires_supported_s
     let temp = tempfile::tempdir().unwrap();
     let home = fs::canonicalize(temp.path()).unwrap();
     let project = home.join("Project A");
+    fs::create_dir(&project).unwrap();
     let frames = format!(
         "{}\n{}\n",
         initialize_reply(&home),
@@ -357,6 +364,29 @@ fn duplicate_responses_and_unexpected_catalog_data_fail_closed() {
         exchange_probe(&home, frames.as_bytes(), true).1,
         Err(ProbeError::Scope)
     );
+}
+
+#[cfg(windows)]
+#[test]
+fn same_project_resolves_short_windows_path_aliases() {
+    use std::{
+        ffi::OsString,
+        os::windows::ffi::{OsStrExt, OsStringExt},
+    };
+    use windows_sys::Win32::Storage::FileSystem::GetShortPathNameW;
+
+    let temp = tempfile::tempdir().unwrap();
+    let long = fs::canonicalize(temp.path()).unwrap();
+    let wide: Vec<u16> = long.as_os_str().encode_wide().chain([0]).collect();
+    let mut buffer = vec![0u16; 32_768];
+    let length =
+        unsafe { GetShortPathNameW(wide.as_ptr(), buffer.as_mut_ptr(), buffer.len() as u32) };
+    assert!(length > 0 && (length as usize) < buffer.len());
+
+    let short = PathBuf::from(OsString::from_wide(&buffer[..length as usize]));
+    assert!(short.is_dir());
+    assert!(same_project(&short, &long));
+    assert!(!same_project(Path::new("relative-project"), &long));
 }
 
 #[cfg(windows)]
