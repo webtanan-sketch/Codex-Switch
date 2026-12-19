@@ -314,8 +314,17 @@ fn app_server_command(
 }
 
 fn run_probe(command: Command, home: &Path, check_catalog: bool) -> Result<(), ProbeError> {
+    run_probe_with_startup_timeout(command, home, check_catalog, STARTUP_TIMEOUT)
+}
+
+fn run_probe_with_startup_timeout(
+    command: Command,
+    home: &Path,
+    check_catalog: bool,
+    startup_timeout: Duration,
+) -> Result<(), ProbeError> {
     run_server(command, |transport| {
-        verify_server(transport, home, check_catalog)
+        verify_server_with_startup_timeout(transport, home, check_catalog, startup_timeout)
     })
 }
 
@@ -624,12 +633,13 @@ fn run_server<T>(
     result
 }
 
-fn verify_server(
+fn verify_server_with_startup_timeout(
     transport: &mut Transport<impl Write>,
     home: &Path,
     check_catalog: bool,
+    startup_timeout: Duration,
 ) -> Result<(), ProbeError> {
-    initialize(transport, home)?;
+    initialize_with_startup_timeout(transport, home, startup_timeout)?;
     if check_catalog {
         let page: ThreadListResponse<IgnoredAny> =
             transport.request("thread/list", json!({"limit": 1}), TIMEOUT)?;
@@ -641,12 +651,20 @@ fn verify_server(
 }
 
 fn initialize(transport: &mut Transport<impl Write>, home: &Path) -> Result<String, ProbeError> {
+    initialize_with_startup_timeout(transport, home, STARTUP_TIMEOUT)
+}
+
+fn initialize_with_startup_timeout(
+    transport: &mut Transport<impl Write>,
+    home: &Path,
+    startup_timeout: Duration,
+) -> Result<String, ProbeError> {
     let response: InitializeResponse = transport.request(
         "initialize",
         json!({
             "clientInfo": {"name": "webtanan_codex_studio", "version": env!("CARGO_PKG_VERSION")}
         }),
-        STARTUP_TIMEOUT,
+        startup_timeout,
     )?;
     if !response.codex_home.is_absolute()
         || fs::canonicalize(response.codex_home).as_deref().ok() != Some(home)

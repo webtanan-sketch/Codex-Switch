@@ -364,33 +364,40 @@ fn duplicate_responses_and_unexpected_catalog_data_fail_closed() {
 fn catalog_round_trip_runs_through_a_fake_windows_child_process() {
     let temp = tempfile::tempdir().unwrap();
     let home = fs::canonicalize(temp.path()).unwrap();
-    let root = std::env::var_os("SystemRoot").unwrap();
-    let executable = Path::new(&root).join("System32/cmd.exe");
-    let batch = home.join("fake-app-server.cmd");
-    let initialize = json!({
-        "id": 1,
-        "result": {
-            "codexHome": home,
-            "platformFamily": "windows",
-            "platformOs": "windows",
-            "userAgent": "synthetic"
-        }
-    });
-    let threads = json!({"id": 2, "result": {"data": [], "nextCursor": null}});
-    fs::write(
-        &batch,
-        format!(
-            "@echo off\r\nsetlocal DisableDelayedExpansion\r\nset /p initialize=\r\necho {initialize}\r\nset /p initialized=\r\nset /p threads=\r\necho {threads}\r\n"
-        ),
-    )
-    .unwrap();
-    let comspec = executable.clone();
-    let mut fake = Command::new(executable);
+    let system_root = std::env::var_os("SystemRoot").unwrap();
+    let shell = Path::new(&system_root).join("System32/WindowsPowerShell/v1.0/powershell.exe");
+    let comspec = Path::new(&system_root).join("System32/cmd.exe");
+    let mut fake = Command::new(shell);
     fake.env_clear()
-        .env("SystemRoot", root)
+        .env("SystemRoot", &system_root)
+        .env("WINDIR", &system_root)
         .env("ComSpec", comspec)
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .env("TEMP", &home)
+        .env("TMP", &home)
         .env("CODEX_HOME", &home)
-        .args(["/D", "/Q", "/C", "call"])
-        .arg(batch);
-    assert_eq!(run_probe(fake, &home, true), Ok(()));
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            r#"
+                $request = [Console]::ReadLine() | ConvertFrom-Json
+                if ($request.method -ne 'initialize' -or $request.id -ne 1) { exit 1 }
+                $reply = @{id=$request.id; result=@{
+                    codexHome=$env:CODEX_HOME; platformFamily='windows'
+                    platformOs='windows'; userAgent='synthetic'
+                }}
+                [Console]::WriteLine(($reply | ConvertTo-Json -Compress))
+                $ready = [Console]::ReadLine() | ConvertFrom-Json
+                if ($ready.method -ne 'initialized') { exit 2 }
+                $list = [Console]::ReadLine() | ConvertFrom-Json
+                if ($list.id -ne 2 -or $list.method -ne 'thread/list' -or $list.params.limit -ne 1) { exit 3 }
+                $reply = @{id=$list.id; result=@{data=@(); nextCursor=$null}}
+                [Console]::WriteLine(($reply | ConvertTo-Json -Compress))
+            "#,
+        ]);
+    assert_eq!(
+        run_probe_with_startup_timeout(fake, &home, true, Duration::from_secs(60)),
+        Ok(())
+    );
 }
