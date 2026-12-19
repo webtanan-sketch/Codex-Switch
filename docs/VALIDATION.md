@@ -2,12 +2,14 @@
 
 Current gate-by-gate summaries: [English](V2-ACCEPTANCE-STATUS.md) · [فارسی](V2-ACCEPTANCE-STATUS.fa.md).
 
-## Safe chat Markdown checkpoint — local, pending CI (2026-12-19)
+## Safe chat Markdown and current Windows preview — CI run #47 (2026-12-19)
 
-- Assistant prose now renders through `react-markdown` with GFM and `rehype-sanitize`; raw HTML is skipped. Images never load remote sources and display alt text only. Links are limited to explicit HTTP(S) URLs without embedded credentials and open through the scoped Tauri opener permission only after a click. Existing fenced-code copy, LTR direction and streaming behavior remain.
-- Verified locally: desktop production build on Vite `6.4.6`; 79 Node tests; complete Moli UI flow plus assertions for GFM, safe link routing, inert images and skipped raw HTML; `cargo fmt --all -- --check`; `npm audit --omit=dev` (0 advisories). Full npm audit still reports 7 moderate development-only advisories through `@vscode/vsce`.
+- Source commit `f63f5932f0d2ca4df9610382a731dcc49ed33166` passed GitHub Actions [run #47](https://github.com/webtanan-sketch/Codex-Switch/actions/runs/50518472076) and GitHub Pages [run #98](https://github.com/webtanan-sketch/Codex-Switch/actions/runs/50518471585). The native Windows EXE/NSIS build compiled `tauri-plugin-opener 2.7.3`, VSIX packaging succeeded, and the synthetic per-user install/uninstall preservation smoke passed.
+- Assistant prose renders through `react-markdown` with GFM and `rehype-sanitize`; raw HTML is skipped. Images never load remote sources and display alt text only. Links are limited to explicit HTTP(S) URLs without embedded credentials and open through the scoped Tauri opener permission only after a click. Existing fenced-code copy, LTR direction and streaming behavior remain.
+- Local checks: desktop production build on Vite `6.4.6`; 79 Node tests; complete Moli UI flow plus assertions for GFM, safe link routing, inert images and skipped raw HTML; `cargo fmt --all -- --check`; `git diff --check`; secret scan; and `npm audit --omit=dev` (0 advisories). Full npm audit still reports 7 moderate development-only advisories through `@vscode/vsce`.
 - The Vite build emits a 506.05 kB main JS chunk and a separate 174.95 kB lazy Markdown chunk. The previous critical Vite advisory affecting versions through `6.4.5` is resolved by lockfile version `6.4.6`.
-- `cargo check -p codex-account-manager --features studio-v2` updated the lockfile with `tauri-plugin-opener 2.7.3` but could not compile native dependencies because `link.exe` is not installed in this shell. The native Windows build and plugin permission schema are pending CI; actual system-browser launch from the native application remains untested. The Moli fixture makes no external network request and does not launch a system browser.
+- The local `cargo check -p codex-account-manager --features studio-v2` could not compile because `link.exe` is absent in this shell; CI's native Windows build passed. The Moli fixture makes no external network request and does not launch a system browser, so actual browser launch from the installed native application remains untested.
+- GitHub artifact ID `17321389947`, name `codex-account-manager-windows-preview`, size 13,917,063 bytes and archive digest `sha256:4e6df39c2914d1e3e1685c6e44cc4973aa1cec78301346c4fe5cd82f63c2b228`. It was not downloaded locally; per-file manifest hashes were not independently checked. This is an unsigned preview and no public release was published.
 
 ## Windows project-path alias fix and latest V2 preview — GitHub Actions run #46 (2026-12-19)
 
