@@ -59,7 +59,31 @@ jobs:
           if (Test-Path -LiteralPath $appDataRoot) { throw "Expected a clean runner app-data directory." }
           New-Item -ItemType Directory -Path $appDataRoot | Out-Null
           $marker = Join-Path $appDataRoot "installer-preservation-fixture.txt"
-          [System.IO.File]::WriteAllText($marker, "synthetic-install-data-v1", [System.Text.Encoding]::UTF8)
+          $profileId = [Guid]::NewGuid().ToString("D")
+          $profileHome = Join-Path (Join-Path $env:USERPROFILE ".codex-hub\homes") $profileId
+          $vscodeData = Join-Path (Join-Path $env:USERPROFILE ".codex-hub\vscode-data") $profileId
+          $fixtures = @(
+            @{ Path = $marker; Content = "synthetic-app-data-v1" },
+            @{ Path = (Join-Path $appDataRoot "settings.json"); Content = '{"fixture":"settings-v1"}' },
+            @{ Path = (Join-Path $appDataRoot "state.json"); Content = '{"fixture":"state-v1"}' },
+            @{ Path = (Join-Path $appDataRoot "studio.sqlite3"); Content = "synthetic-workspace-db-v1" },
+            @{ Path = (Join-Path $appDataRoot "logs\2026-12-19.jsonl"); Content = '{"fixture":"log-v1"}' },
+            @{ Path = (Join-Path $profileHome "auth.json"); Content = '{"fixture":"not-a-real-credential"}' },
+            @{ Path = (Join-Path $vscodeData "User\settings.json"); Content = '{"fixture":"vscode-settings-v1"}' },
+            @{ Path = (Join-Path $vscodeData "extensions\installer-preservation-fixture.txt"); Content = "synthetic-vscode-extension-data-v1" }
+          )
+          foreach ($fixture in $fixtures) {
+            $parent = Split-Path -Parent $fixture.Path
+            if (-not (Test-Path -LiteralPath $parent)) { New-Item -ItemType Directory -Path $parent -Force | Out-Null }
+            [System.IO.File]::WriteAllText($fixture.Path, $fixture.Content, [System.Text.Encoding]::UTF8)
+          }
+          function Assert-FixturesPreserved([object[]]$items) {
+            foreach ($fixture in $items) {
+              if (-not (Test-Path -LiteralPath $fixture.Path) -or [System.IO.File]::ReadAllText($fixture.Path) -ne $fixture.Content) {
+                throw "Installation or uninstall changed synthetic data fixture: $($fixture.Path)"
+              }
+            }
+          }
           $installed = $false
           try {
             $install = Start-Process -FilePath $setups[0].FullName -ArgumentList "/S" -Wait -PassThru
@@ -71,7 +95,7 @@ jobs:
             if ([string]::IsNullOrWhiteSpace($installLocation)) { throw "The registered install location was empty." }
             $installedExe = Join-Path $installLocation "codex-account-manager.exe"
             if (-not (Test-Path -LiteralPath $installedExe)) { throw "Installed executable was not found." }
-            if (-not (Test-Path -LiteralPath $marker) -or [System.IO.File]::ReadAllText($marker) -ne "synthetic-install-data-v1") { throw "Installation changed synthetic app data." }
+            Assert-FixturesPreserved $fixtures
 
             if ($entries[0].UninstallString -match '^\s*"([^"]+)"') { $uninstaller = $Matches[1] }
             elseif ($entries[0].UninstallString -match '^\s*([^\s]+\.exe)') { $uninstaller = $Matches[1] }
@@ -81,8 +105,8 @@ jobs:
             if ($remove.ExitCode -ne 0) { throw "NSIS uninstall failed with exit code $($remove.ExitCode)." }
             $installed = $false
             if (Test-Path -LiteralPath $installedExe) { throw "Uninstall left the installed executable behind." }
-            if (-not (Test-Path -LiteralPath $marker) -or [System.IO.File]::ReadAllText($marker) -ne "synthetic-install-data-v1") { throw "Uninstall changed synthetic app data." }
-            Write-Host "Per-user install and uninstall preserved the isolated app-data marker."
+            Assert-FixturesPreserved $fixtures
+            Write-Host "Per-user install and uninstall preserved synthetic app, profile, Codex-home, and VS Code data fixtures."
           }
           finally {
             if ($installed) {
@@ -92,7 +116,28 @@ jobs:
                 if (Test-Path -LiteralPath $cleanupUninstaller) { Start-Process -FilePath $cleanupUninstaller -ArgumentList "/S" -Wait | Out-Null }
               }
             }
-            if (Test-Path -LiteralPath $marker) { Remove-Item -LiteralPath $marker -Force }
+            foreach ($fixture in $fixtures) {
+              if (Test-Path -LiteralPath $fixture.Path) { Remove-Item -LiteralPath $fixture.Path -Force }
+            }
+            foreach ($candidate in @(
+              (Join-Path $env:USERPROFILE ".codex-hub\homes\$profileId"),
+              (Join-Path $env:USERPROFILE ".codex-hub\vscode-data\$profileId")
+            )) {
+              if (Test-Path -LiteralPath $candidate) { Remove-Item -LiteralPath $candidate -Recurse -Force }
+            }
+            foreach ($candidate in @(
+              (Join-Path $env:USERPROFILE ".codex-hub\homes"),
+              (Join-Path $env:USERPROFILE ".codex-hub\vscode-data"),
+              (Join-Path $env:USERPROFILE ".codex-hub")
+            )) {
+              if ((Test-Path -LiteralPath $candidate) -and @(Get-ChildItem -LiteralPath $candidate -Force).Count -eq 0) {
+                Remove-Item -LiteralPath $candidate -Force
+              }
+            }
+            $logsDirectory = Join-Path $appDataRoot "logs"
+            if ((Test-Path -LiteralPath $logsDirectory) -and @(Get-ChildItem -LiteralPath $logsDirectory -Force).Count -eq 0) {
+              Remove-Item -LiteralPath $logsDirectory -Force
+            }
             if ((Test-Path -LiteralPath $appDataRoot) -and @(Get-ChildItem -LiteralPath $appDataRoot -Force).Count -eq 0) { Remove-Item -LiteralPath $appDataRoot -Force }
           }
       - name: Create SHA-256 manifest
