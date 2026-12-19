@@ -633,6 +633,7 @@ fn run_server<T>(
     result
 }
 
+#[cfg(test)]
 fn verify_server(
     transport: &mut Transport<impl Write>,
     home: &Path,
