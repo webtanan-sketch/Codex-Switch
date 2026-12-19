@@ -48,6 +48,53 @@ jobs:
       - run: npm ci
       - run: npm run desktop:build
       - run: npm run extension:package
+      - name: Smoke-test install and uninstall data preservation
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $setups = @(Get-ChildItem "target/release/bundle/nsis/*-setup.exe")
+          if ($setups.Count -ne 1) { throw "Expected exactly one NSIS setup." }
+
+          $appDataRoot = Join-Path $env:APPDATA "CodexAccountManager"
+          if (Test-Path -LiteralPath $appDataRoot) { throw "Expected a clean runner app-data directory." }
+          New-Item -ItemType Directory -Path $appDataRoot | Out-Null
+          $marker = Join-Path $appDataRoot "installer-preservation-fixture.txt"
+          [System.IO.File]::WriteAllText($marker, "synthetic-install-data-v1", [System.Text.Encoding]::UTF8)
+          $installed = $false
+          try {
+            $install = Start-Process -FilePath $setups[0].FullName -ArgumentList "/S" -Wait -PassThru
+            if ($install.ExitCode -ne 0) { throw "NSIS installation failed with exit code $($install.ExitCode)." }
+            $installed = $true
+            $entries = @(Get-ChildItem "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall" | ForEach-Object { Get-ItemProperty $_.PSPath } | Where-Object { $_.DisplayName -eq "Codex Account Manager" })
+            if ($entries.Count -ne 1) { throw "Expected one per-user uninstall registration, found $($entries.Count)." }
+            $installLocation = ([string]$entries[0].InstallLocation).Trim('"')
+            if ([string]::IsNullOrWhiteSpace($installLocation)) { throw "The registered install location was empty." }
+            $installedExe = Join-Path $installLocation "codex-account-manager.exe"
+            if (-not (Test-Path -LiteralPath $installedExe)) { throw "Installed executable was not found." }
+            if (-not (Test-Path -LiteralPath $marker) -or [System.IO.File]::ReadAllText($marker) -ne "synthetic-install-data-v1") { throw "Installation changed synthetic app data." }
+
+            if ($entries[0].UninstallString -match '^\s*"([^"]+)"') { $uninstaller = $Matches[1] }
+            elseif ($entries[0].UninstallString -match '^\s*([^\s]+\.exe)') { $uninstaller = $Matches[1] }
+            else { throw "The registered uninstaller path was invalid." }
+            if (-not (Test-Path -LiteralPath $uninstaller)) { throw "The registered uninstaller was not found." }
+            $remove = Start-Process -FilePath $uninstaller -ArgumentList "/S" -Wait -PassThru
+            if ($remove.ExitCode -ne 0) { throw "NSIS uninstall failed with exit code $($remove.ExitCode)." }
+            $installed = $false
+            if (Test-Path -LiteralPath $installedExe) { throw "Uninstall left the installed executable behind." }
+            if (-not (Test-Path -LiteralPath $marker) -or [System.IO.File]::ReadAllText($marker) -ne "synthetic-install-data-v1") { throw "Uninstall changed synthetic app data." }
+            Write-Host "Per-user install and uninstall preserved the isolated app-data marker."
+          }
+          finally {
+            if ($installed) {
+              $entries = @(Get-ChildItem "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall" -ErrorAction SilentlyContinue | ForEach-Object { Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue } | Where-Object { $_.DisplayName -eq "Codex Account Manager" })
+              if ($entries.Count -eq 1 -and $entries[0].UninstallString -match '^\s*"([^"]+)"') {
+                $cleanupUninstaller = $Matches[1]
+                if (Test-Path -LiteralPath $cleanupUninstaller) { Start-Process -FilePath $cleanupUninstaller -ArgumentList "/S" -Wait | Out-Null }
+              }
+            }
+            if (Test-Path -LiteralPath $marker) { Remove-Item -LiteralPath $marker -Force }
+            if ((Test-Path -LiteralPath $appDataRoot) -and @(Get-ChildItem -LiteralPath $appDataRoot -Force).Count -eq 0) { Remove-Item -LiteralPath $appDataRoot -Force }
+          }
       - name: Create SHA-256 manifest
         shell: pwsh
         run: |
