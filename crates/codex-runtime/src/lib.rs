@@ -671,7 +671,11 @@ fn initialize_with_startup_timeout(
     let response: InitializeResponse = transport.request(
         "initialize",
         json!({
-            "clientInfo": {"name": "webtanan_codex_studio", "version": env!("CARGO_PKG_VERSION")}
+            "clientInfo": {
+                "name": "webtanan_codex_studio",
+                "title": "Webtanan Codex Studio",
+                "version": env!("CARGO_PKG_VERSION")
+            }
         }),
         startup_timeout,
     )?;

@@ -2,6 +2,13 @@
 
 Current gate-by-gate summaries: [English](V2-ACCEPTANCE-STATUS.md) · [فارسی](V2-ACCEPTANCE-STATUS.fa.md).
 
+## App Server handshake metadata review — 2026-12-20
+
+- The current stable Codex release checked is `0.179.0`; `0.180.0-alpha.8` is a prerelease and is not the acceptance baseline. The official `InitializeParams.clientInfo` schema supports `name`, optional `title`, and `version`: [stable protocol source](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/app-server-protocol/src/protocol/v1.rs#L722-L743). The runtime now sends all three fields, with the product title `Webtanan Codex Studio`, and the fake-server test asserts it.
+- The local global CLI reports `codex-cli 0.178.0`. It was not upgraded while Codex Desktop, VS Code, and related CLI processes were running. The App Server integration guide marks some client workflow integration experimental; stable protocol compatibility and end-to-end account acceptance remain separate checks: [official integration guide](https://github.com/openai/codex/blob/main/codex-rs/app-server/README.md#app-server-integration-experimental).
+- `cargo fmt --all -- --check` and `git diff --check` passed. The targeted local `cargo test -p codex-runtime --locked --offline` could not link because MSVC `link.exe` is unavailable in this shell; this is an environment limitation, not a test result. Windows CI for the handshake change is pending.
+- No live account or external inference turn was used for this change. The previous green baseline is [run 50585492540](https://github.com/webtanan-sketch/Codex-Switch/actions/runs/50585492540), before this handshake update.
+
 ## Daily command-log archive — CI run (2026-12-20)
 
 - Commit `e1dbfb3d9f2266f0580de9c2828a4456abe97fb4` groups retained command logs by the user's local calendar day and sorts each day's entries newest first. The log text remains paged and rendered as plain text; the archive remains opt-in, scope-bound, encrypted at rest, and limited by its existing retention policy.

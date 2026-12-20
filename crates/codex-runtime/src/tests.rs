@@ -263,6 +263,10 @@ fn fake_server_interleaves_notification_and_fragmented_utf8_reply() {
         input[0]["params"]["clientInfo"]["name"],
         "webtanan_codex_studio"
     );
+    assert_eq!(
+        input[0]["params"]["clientInfo"]["title"],
+        "Webtanan Codex Studio"
+    );
     assert_eq!(input[1], json!({"method":"initialized"}));
     assert_eq!(input.len(), 2);
 }
