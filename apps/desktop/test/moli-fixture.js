@@ -1,10 +1,11 @@
 // Synthetic metadata only. Passed to Moli at document start; never bundled.
 (() => {
   const scenario = new URL(location.href).searchParams.get('case');
-  const profile = (id, name) => ({id,name,disabled:false,identity:{email:null,plan:'TEST'},createdAt:1700000000,lastUsedAt:null,lastSyncedAt:1700000000});
-  const snapshot = {state:{profiles:[profile('a','Test A'),profile('b','Test B')],activeProfileId:'a',previousProfileId:null},
+  const profile = (id, name, disabled = false) => ({id,name,disabled,identity:{email:null,plan:'TEST'},createdAt:1700000000,lastUsedAt:null,lastSyncedAt:1700000000});
+  const disabledDefault = scenario === 'studio-disabled-default';
+  const snapshot = {state:{profiles:[profile('a','Test A',disabledDefault),profile('b','Test B')],activeProfileId:'a',previousProfileId:null},
     settings:{vscodePath:null,codexPath:null,notificationsEnabled:true,quotaAlertsEnabled:false,smsEnabled:false,smsFrom:null,smsRecipient:null,smsConfigured:false},ipcReady:true,
-    studioV2Enabled:scenario==='studio' || scenario==='studio-error',
+    studioV2Enabled:scenario==='studio' || scenario==='studio-error' || disabledDefault,
     diagnostics:{windows:true,home:'TEST_HOME',authPresent:true,configPresent:true,storage:'unspecified',vscodePath:'TEST_Code.exe',codexPath:'TEST_codex.exe',recoveryPending:false}};
   window.testCalls = [];
   window.testErrors = [];
@@ -18,6 +19,10 @@
   let projectPicks = 0;
   const projectScopes = new Set();
   const projectDefaults = new Map();
+  if (disabledDefault) {
+    projectScopes.add('project-a/a');
+    projectDefaults.set('project-a','a');
+  }
   const studioLogins = new Map();
   const drafts = new Map();
   const commandArchives = new Map();

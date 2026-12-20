@@ -626,3 +626,10 @@ The Windows CI run above caught and verified a fix for guarded file replacement:
 - `apps/vscode-extension/codex-account-manager-0.1.8.vsix` — اندازهٔ ۱۰٬۸۵۴ بایت؛ SHA-256 برابر `e4a668d8de35f994deaffb7044989156426b35a321d805f8eed30eb6c986d114`؛ فرادادهٔ افزونه نسخهٔ `0.1.8` و ناشر `webtanan` را نشان می‌دهد.
 - فایل `SHA256SUMS.txt` سه مدخل دارد و هش هر سه فایل پس از دانلود با `Get-FileHash -Algorithm SHA256` مستقل تطبیق داده شد. وضعیت Authenticode برای EXE و نصب‌کننده `NotSigned` است.
 - این سیستم Windows 10 Enterprise x64 با build `19045` است و نسخهٔ `0.1.8` برنامه از قبل روی آن نصب است؛ نصب یا مهاجرت روی پروفایل فعال انجام نشد. پذیرش نصب Windows 11، حساب مجاز واقعی، نگهداری داده هنگام ارتقا/حذف، امضای فایل، بازبینی مستقل امنیت و انتشار عمومی هنوز تأیید نشده‌اند.
+
+## Project account binding negative acceptance — 2026-12-20
+
+- Added the synthetic `studio-disabled-default` Moli case: project A retains an authorized default binding to disabled account A while account B remains enabled.
+- With Moli `1.1.30` (`moli serve --realtime --scrollbars`) and the local Vite preview, `node test/moli-ui.mjs` passed the full UI suite. The new assertion confirms the saved account is reported unavailable, the selector stays blank, and Studio sends no `studio_scope_status`, `authorize_studio_scope`, or `remember_studio_project_profile` command for another identity.
+- `npm.cmd test` passed 81/81. No live Codex turn or account was used. This is negative fixture evidence for A02, not C01 native Windows acceptance.
+- The run used `target/moli-v2-a02-profile` as its isolated Moli profile. Automatic approval review rejected its recursive removal and returned only “blocked by policy”; the profile directory remains. No alternate deletion method was attempted.

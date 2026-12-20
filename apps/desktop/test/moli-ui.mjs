@@ -56,7 +56,7 @@ async function click(label,scope='document') {
 }
 async function navigate(scenario='') {
   await call('Page.navigate',{url:`${base}/${scenario ? `?case=${scenario}` : ''}`});
-  if (scenario === 'studio' || scenario === 'studio-error') await waitFor("document.querySelector('.studio-projects')!==null");
+  if (['studio','studio-error','studio-disabled-default'].includes(scenario)) await waitFor("document.querySelector('.studio-projects')!==null");
   else await waitFor("document.querySelectorAll('.card').length===2");
 }
 async function noErrors() { assert.deepEqual(await evaluate('window.testErrors'),[]); }
@@ -785,4 +785,15 @@ try {
   await waitFor("document.querySelector('.studio-runtime-check [role=status]')?.textContent.trim().length>0&&!document.querySelector('.studio-runtime-check [role=status]').textContent.includes('Codex connected')");
   await noErrors();
   console.log('PASS: experimental workspace gating, explicit probe, loading, success and localized capability error');
+  await navigate('studio-disabled-default');
+  await waitFor("document.querySelectorAll('nav button').length===4");
+  await waitFor("document.querySelector('.studio-project-list')?.textContent.includes('پروژهٔ فارسی')");
+  await evaluate("document.querySelector('.studio-project-list button').click()");
+  const disabledScope = "document.querySelector('.studio-session-scope')";
+  await waitFor(`${disabledScope}.textContent.includes('The selected account is unavailable.') || ${disabledScope}.textContent.includes('حساب انتخاب‌شده در دسترس نیست.')`);
+  assert.equal(await evaluate(`${disabledScope}.querySelector('select')?.value`), '');
+  assert.deepEqual(await evaluate(`${disabledScope}.querySelector('select') ? [...${disabledScope}.querySelector('select').options].map(option=>option.value) : []`), ['', 'b']);
+  assert.equal(await evaluate("window.testCalls.some(call=>['studio_scope_status','authorize_studio_scope','remember_studio_project_profile'].includes(call.command))"), false);
+  await noErrors();
+  console.log('PASS: disabled project binding blocks Studio without selecting or authorizing another account');
 } finally { socket.close(); }
