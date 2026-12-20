@@ -6,8 +6,16 @@ Current gate-by-gate summaries: [English](V2-ACCEPTANCE-STATUS.md) · [فارس�
 
 - The current stable Codex release checked is `0.179.0`; `0.180.0-alpha.8` is a prerelease and is not the acceptance baseline. The official `InitializeParams.clientInfo` schema supports `name`, optional `title`, and `version`: [stable protocol source](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/app-server-protocol/src/protocol/v1.rs#L722-L743). The runtime now sends all three fields, with the product title `Webtanan Codex Studio`, and the fake-server test asserts it.
 - The local global CLI reports `codex-cli 0.178.0`. It was not upgraded while Codex Desktop, VS Code, and related CLI processes were running. The App Server integration guide marks some client workflow integration experimental; stable protocol compatibility and end-to-end account acceptance remain separate checks: [official integration guide](https://github.com/openai/codex/blob/main/codex-rs/app-server/README.md#app-server-integration-experimental).
-- `cargo fmt --all -- --check` and `git diff --check` passed. The targeted local `cargo test -p codex-runtime --locked --offline` could not link because MSVC `link.exe` is unavailable in this shell; this is an environment limitation, not a test result. Windows CI for the handshake change is pending.
-- No live account or external inference turn was used for this change. The previous green baseline is [run 50585492540](https://github.com/webtanan-sketch/Codex-Switch/actions/runs/50585492540), before this handshake update.
+- GitHub Actions [run 50587896088](https://github.com/webtanan-sketch/Codex-Switch/actions/runs/50587896088) passed frontend, Ubuntu and Windows core, Clippy, workspace tests, official stable App Server integration, Windows native build, VSIX packaging and the install/uninstall preservation smoke. GitHub Pages [run 50587894925](https://github.com/webtanan-sketch/Codex-Switch/actions/runs/50587894925) also succeeded.
+- The downloaded Windows preview is under `release-artifacts/run-2026-12-20-7a2fc45-v2-preview/`. Independent SHA-256 checks matched all entries in its manifest:
+
+| Artifact | Size | SHA-256 |
+| --- | ---: | --- |
+| Standalone EXE | 22,278,656 bytes | `25aec7e3a2085213cee9d8a8625b6567bdab5ee22f91c7953be4a16696d00333` |
+| x64 NSIS setup | 5,743,213 bytes | `197b758b9aa0db912d899b43de7aa47bcf44c408802c3f74b64724199345c874` |
+| VS Code extension | 10,854 bytes | `afb236f975701b96438f04ac38a2d7025887ab8d29d09eae6d8ebaf840daab7e` |
+
+- The EXE and installer are unsigned previews; no public release was published. No live account or external inference turn was used for this change. Local `cargo fmt --all -- --check` and `git diff --check` passed; local Rust linking remains unavailable because MSVC `link.exe` is missing.
 
 ## Daily command-log archive — CI run (2026-12-20)
 
