@@ -403,7 +403,10 @@ footer > span:last-child { margin-inline-start: auto; }
 .studio-test-results code { overflow-wrap: anywhere; }
 .studio-command-archive { border: 1px solid var(--line); padding: 8px; border-radius: 7px; }
 .studio-command-archive summary { cursor: pointer; }
-.studio-command-archive li time { margin-inline-start: 8px; }
+.studio-command-log-day { margin-block-start: 10px; }
+.studio-command-log-day h5 { margin: 8px 0 4px; color: var(--muted); }
+.studio-command-log-day ul { margin-block: 4px; }
+.studio-command-archive li time { margin-inline-start: 8px; color: var(--muted); font-size: .9em; }
 .studio-command-archive pre { max-block-size: 15rem; overflow: auto; }
 .studio-approval { border: 1px solid var(--line); border-radius: 7px; padding: 10px 12px; min-inline-size: 0; }
 .studio-approval h4, .studio-approval p { margin-block: 0 6px; }

@@ -84,9 +84,10 @@
     studioChat.snapshot.state = state;
     if (state === 'completed' && studioChat.retainCommandLogs) {
       const {id: intent, threadId} = studioChat.snapshot;
-      commandArchives.set(`${studioChat.projectId}/${studioChat.profileId}/${threadId}`, [{
-        intent,id:'archived-command',name:'Saved <b>command</b>',exitCode:7,partial:true,redacted:true,capturedAt:1700000000,
-      }]);
+      commandArchives.set(`${studioChat.projectId}/${studioChat.profileId}/${threadId}`, [
+        {intent,id:'archived-command',name:'Saved <b>command</b>',exitCode:7,partial:true,redacted:true,capturedAt:Date.parse('2026-12-19T13:00:00Z')/1000},
+        {intent:'1',id:'older-command',name:'Earlier day command',exitCode:0,partial:false,redacted:false,capturedAt:Date.parse('2026-12-18T13:00:00Z')/1000},
+      ]);
     }
     if (state !== 'running') studioChat.snapshot.approval = null;
     studioChat.snapshot.revision++;

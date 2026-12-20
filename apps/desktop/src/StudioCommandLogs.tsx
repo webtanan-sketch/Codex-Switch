@@ -1,6 +1,7 @@
 import {useEffect, useState} from "react";
 import {invoke} from "@tauri-apps/api/core";
 import type {StudioCommandLogPage, StudioStoredCommandLog} from "@codex-manager/shared-types";
+import {groupCommandLogsByLocalDay} from "./studio-command-log-groups";
 
 type Props = {
   projectId: string;
@@ -35,16 +36,19 @@ export function StudioCommandLogs({projectId, profileId, threadId, finishedTurn,
       {error && <p className="usage-error">{t("خواندن لاگ ذخیره‌شده انجام نشد.")}</p>}
       {logs?.length === 0 && <p>{t("برای این گفت‌وگو لاگی ذخیره نشده است.")}</p>}
     </div>
-    {logs && logs.length > 0 && <ul>
-      {logs.map(log => <li key={JSON.stringify([log.intent, log.id])}>
-        <button type="button" aria-pressed={selected === log} onClick={() => setSelected(log)}>
-          <bdi dir="auto">{log.name ?? t("فرمان")}</bdi>
-        </button>
-        <time dateTime={new Date(log.capturedAt * 1000).toISOString()}>
-          {new Date(log.capturedAt * 1000).toLocaleString()}
-        </time>
-      </li>)}
-    </ul>}
+    {logs && groupCommandLogsByLocalDay(logs).map(day => <section className="studio-command-log-day" key={day.key}>
+      <h5>{new Intl.DateTimeFormat(document.documentElement.lang || undefined, {dateStyle: "full"}).format(day.date)}</h5>
+      <ul>
+        {day.logs.map(log => <li key={JSON.stringify([log.intent, log.id])}>
+          <button type="button" aria-pressed={selected === log} onClick={() => setSelected(log)}>
+            <bdi dir="auto">{log.name ?? t("فرمان")}</bdi>
+          </button>
+          <time dateTime={new Date(log.capturedAt * 1000).toISOString()}>
+            {new Date(log.capturedAt * 1000).toLocaleTimeString(document.documentElement.lang || undefined)}
+          </time>
+        </li>)}
+      </ul>
+    </section>)}
     {selected && <CommandLogView key={JSON.stringify([selected.intent, selected.id])}
       {...{projectId, profileId, threadId, t}} log={selected}/>}
   </details>;

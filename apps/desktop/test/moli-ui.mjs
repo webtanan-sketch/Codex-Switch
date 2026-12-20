@@ -714,6 +714,8 @@ try {
   await waitFor(`${archive}.textContent.includes('Saved <b>command</b>')`);
   assert.deepEqual(await evaluate("window.testCalls.find(call=>call.command==='list_studio_command_logs').args"),
     {projectId:'project-a',profileId:'b',threadId:'fixture-thread'});
+  assert.equal(await evaluate(`${archive}.querySelectorAll('.studio-command-log-day').length`),2);
+  assert.equal(await evaluate(`${archive}.querySelectorAll('.studio-command-log-day')[0].querySelector('h5')?.textContent.length>0`),true);
   assert.equal(await evaluate(`${archive}.querySelector('b')===null`),true);
   await click('Saved <b>command</b>', archive);
   await waitFor(`${archive}.querySelector('pre')?.textContent==='First <b>safe</b> page'`);
