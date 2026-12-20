@@ -21,6 +21,9 @@ jobs:
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --exclude codex-account-manager --all-targets --locked -- -D warnings
       - run: cargo test --workspace --exclude codex-account-manager --locked
+      - name: Measure synthetic profile catalog reads at 50 and 100 entries
+        if: runner.os == 'Windows'
+        run: cargo test --locked -p account-core --test transactions synthetic_profile_catalog_scale_reports_p50_p95 -- --exact --nocapture
       - uses: actions/setup-node@v4
         if: runner.os == 'Windows'
         with:

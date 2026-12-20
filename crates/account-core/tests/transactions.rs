@@ -1,6 +1,11 @@
 use account_core::{redact, Error, Fault, Manager};
 use profile_vault::{Dpapi, Protector, VaultError};
-use std::{collections::HashMap, fs, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    fs,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 use zeroize::Zeroizing;
 // Non-Windows logic tests use a test-only reversible protector. Shipping code
 // never uses it; the same tests use real Windows DPAPI on Windows CI.
@@ -279,6 +284,70 @@ fn watcher_does_not_capture_a_different_user() {
     assert!(matches!(f.manager.switch(&b), Err(Error::UnknownActive)));
     f.write("TEST_A", 1);
     f.manager.switch(&a).unwrap();
+}
+
+#[test]
+fn synthetic_profile_catalog_scale_reports_p50_p95() {
+    fn add_profiles(f: &Fixture, start: usize, end: usize) {
+        for index in start..end {
+            f.write(&format!("SYNTHETIC_{index:03}"), index as u32);
+            f.manager
+                .import_current(&format!("Synthetic profile {index:03}"))
+                .unwrap();
+        }
+    }
+
+    fn measure_state_reads(manager: &Manager, expected: usize) -> (Duration, Duration) {
+        let mut samples = Vec::with_capacity(100);
+        for _ in 0..100 {
+            let started = Instant::now();
+            let state = manager.state().unwrap();
+            samples.push(started.elapsed());
+
+            assert_eq!(state.profiles.len(), expected);
+            let unique = state
+                .profiles
+                .iter()
+                .map(|profile| profile.id.as_str())
+                .collect::<HashSet<_>>();
+            assert_eq!(unique.len(), expected);
+        }
+        samples.sort_unstable();
+        let percentile = |value: usize| {
+            let index = (samples.len() * value).div_ceil(100).saturating_sub(1);
+            samples[index]
+        };
+        (percentile(50), percentile(95))
+    }
+
+    let f = Fixture::new();
+    add_profiles(&f, 0, 50);
+    let (p50_50, p95_50) = measure_state_reads(&f.manager, 50);
+    add_profiles(&f, 50, 100);
+    let (p50_100, p95_100) = measure_state_reads(&f.manager, 100);
+
+    let state = f.manager.state().unwrap();
+    let active = state.active_profile_id.clone().unwrap();
+    let auth_before = f.read();
+    let reordered = state.profiles[49].id.clone();
+    f.manager.move_profile(&reordered, true).unwrap();
+    f.manager.set_profile_disabled(&reordered, true).unwrap();
+    let updated = f.manager.state().unwrap();
+    assert_eq!(updated.profiles.len(), 100);
+    assert_eq!(updated.active_profile_id.as_deref(), Some(active.as_str()));
+    assert!(updated
+        .profiles
+        .iter()
+        .any(|profile| profile.id == reordered && profile.disabled));
+    assert_eq!(f.read(), auth_before);
+
+    eprintln!(
+        "synthetic profile catalog state() latency: 50 profiles p50={:.3}ms p95={:.3}ms; 100 profiles p50={:.3}ms p95={:.3}ms",
+        p50_50.as_secs_f64() * 1_000.0,
+        p95_50.as_secs_f64() * 1_000.0,
+        p50_100.as_secs_f64() * 1_000.0,
+        p95_100.as_secs_f64() * 1_000.0,
+    );
 }
 #[test]
 fn watcher_preserves_a_known_login_changed_outside_the_app() {
