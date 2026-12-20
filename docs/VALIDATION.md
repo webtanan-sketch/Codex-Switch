@@ -2,6 +2,24 @@
 
 Current gate-by-gate summaries: [English](V2-ACCEPTANCE-STATUS.md) · [فارسی](V2-ACCEPTANCE-STATUS.fa.md).
 
+Disk cleanup on 2026-12-20 removed older ignored per-run preview downloads after their recorded checksum checks. Historical paths below describe the state when each check ran; they are not current local files. The only retained per-run preview is the latest verified package recorded first below.
+
+## Scoped workspace-write mode — CI verified (2026-12-20)
+
+- Commit `bdc5b2d45fcb385dc087b7d6b5c7aed1a945c446` passed [GitHub Actions run 50658559993](https://github.com/webtanan-sketch/Codex-Switch/actions/runs/50658559993) and [GitHub Pages run 50658559265](https://github.com/webtanan-sketch/Codex-Switch/actions/runs/50658559265). CI passed the Windows and Ubuntu core jobs, frontend checks, and Windows preview packaging.
+- Workspace Write is an explicit opt-in, defaults off, and is mutually exclusive with read-only, file-review and Full Access modes. It scopes the official App Server `workspaceWrite` policy to the selected project, disables network access, keeps approval policy `on-request`, and rejects mismatched policies or additional writable roots. UI and runtime coverage passed without a live account.
+- The new Windows regression confirms Workspace Write is exclusive with read-only work in both admission directions. The CI Windows core job passed formatting, Clippy, workspace tests, synthetic profile scale checks and the official stable Codex App Server probe.
+- Local checks passed: desktop Node tests 81/81, VS Code extension tests 4/4, typecheck, desktop production build, full Moli 1.1.30 UI suite, `cargo fmt --all -- --check`, and `git diff --check`. The new native admission test could not link locally because MSVC `link.exe` is missing; the Windows CI job passed it.
+- Artifact `17379199014` is 13,911,042 bytes with archive digest `sha256:736fa62209957b461e7a0bba6978c8aae3b78f21d4eff7fdbfa119ed9e07fdcf`. Extracted files in `release-artifacts/run-50658559993-v2-workspace-admission/` independently match `SHA256SUMS.txt`:
+
+| Artifact | Size | SHA-256 |
+| --- | ---: | --- |
+| Standalone EXE | 22,227,968 bytes | `9e538ca734577a7bde78bb7ed7a1f942500e37fc1e0f93f8b6e970d0ed7288fc` |
+| x64 NSIS setup | 5,739,954 bytes | `53218e5eec20623541499839b560538457ac41a93655b8c605950f4484194841` |
+| VS Code extension | 10,854 bytes | `6e54ee2a874fb8d66ce51f1a9729d1e6e07e83730d7c00bde05127cc8b1adc8c` |
+
+- The EXE and installer are unsigned previews (`NotSigned`). The Windows job's preservation smoke used synthetic data; this does not establish a Windows 10/11 client install, in-place migration, or live-account acceptance.
+
 ## Synthetic account-catalog scale and current Windows preview — CI run #53 (2026-12-20)
 
 - Commit `370f905a3d9aa659297691422badb8dccffd6d25` passed [GitHub Actions run 50591924573](https://github.com/webtanan-sketch/Codex-Switch/actions/runs/50591924573) and [GitHub Pages run 50591923248](https://github.com/webtanan-sketch/Codex-Switch/actions/runs/50591923248). The Windows core job ran the catalog test on Microsoft Windows Server 2025 x64. The test created 100 synthetic profiles in a temporary account-manager root, measured 100 state reads at 50 and 100 entries, asserted unique profile IDs, then reordered and disabled a synthetic profile while checking that the active profile and current auth bytes did not change.

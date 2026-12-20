@@ -1,8 +1,19 @@
 # Codex Studio V2 acceptance status
 
-Snapshot: 2026-12-20 · main commit `72b4016` · CI Windows preview run `50648266048` · GitHub Pages deployment `50648264650` · application version `0.1.8`.
+Snapshot: 2026-12-20 · validated code commit `bdc5b2d` · CI Windows preview run `50658559993` · GitHub Pages deployment `50658559265` · application version `0.1.8`.
 
 This status maps the eight delivery gates in `engineering/v2/01-MASTER-ARCHITECTURE.md` to evidence currently available. It is an engineering record, not a release approval. A mock or fixture result never stands in for a live Codex account or a Windows installer acceptance.
+
+Older ignored per-run preview downloads were removed after checksum verification on 2026-12-20. Historical local paths below are retained as audit context; only the newest verified preview is present locally.
+
+## Scoped workspace-write mode — CI verified (2026-12-20)
+
+Workspace Write is an explicit opt-in and starts disabled. It is exclusive with read-only, file-review and Full Access modes. The runtime starts the official App Server with `workspaceWrite`, sends a turn policy limited to the selected project with network access disabled, and requires the returned policy to match. Mismatches and any extra writable root are rejected. The existing per-action approval UI remains required; no session-wide approval is added.
+
+- Local desktop tests passed 81/81, VS Code extension tests passed 4/4, and typecheck, production build, full Moli 1.1.30 UI suite, Rust formatting and `git diff --check` passed.
+- GitHub Actions [run 50658559993](https://github.com/webtanan-sketch/Codex-Switch/actions/runs/50658559993) passed Windows and Ubuntu core, frontend and Windows preview, including the new Windows admission regression for Workspace Write exclusivity. GitHub Pages [run 50658559265](https://github.com/webtanan-sketch/Codex-Switch/actions/runs/50658559265) passed.
+- The Windows preview built the standalone EXE, x64 NSIS installer and VSIX, generated a SHA-256 manifest and passed the synthetic install/uninstall preservation smoke. Downloaded files and independent hashes are recorded in `docs/VALIDATION.md`; the EXE and installer are unsigned.
+- C01 real-account acceptance, Windows 11 acceptance, real-profile migration and comparison with the owner's actual configuration remain open.
 
 ## Scoped command approval — CI verified (2026-12-20)
 
@@ -50,14 +61,14 @@ Commit `f63f593` is on `main`; GitHub Actions run [#47](https://github.com/webta
 | Gate | Current evidence | Status |
 | --- | --- | --- |
 | 0 — baseline | Account and DPAPI regressions remain in the suites. GitHub Actions [run 50587896088](https://github.com/webtanan-sketch/Codex-Switch/actions/runs/50587896088) passed Ubuntu core, Windows core, frontend, and Windows preview for `7a2fc45`. | Automated CI is green; independent security review remains open. |
-| 1 — runtime | Windows path checks canonicalize both absolute paths. All nine official CLI `0.179.0` App Server integration tests passed in run `50648266048`; command and file approval routes have protocol coverage. | Synthetic same-process reuse, native history/resume, one-time scoped command approval, and per-turn permission override passed; a live authorized turn, clean-profile confirmation, and Windows 11 acceptance remain open. |
-| 2 — workspace | Synthetic Edge and Moli UI suites cover project/chat navigation, drafts, attachments, changes, command/file approvals, stop/recovery and RTL/LTR. Moli also verifies disabled project bindings block without selecting another account, daily command-log grouping, long-transcript scrolling and safe Markdown. | Fixture coverage passed; real account, accessibility, native browser handoff and target-window acceptance remain open. |
+| 1 — runtime | Windows path checks canonicalize both absolute paths. All nine official CLI `0.179.0` App Server integration tests passed in run `50658559993`; workspace-write policy matching, network denial, extra-root rejection and turn policy payload have runtime coverage. | Synthetic same-process reuse, native history/resume, one-time scoped approval and per-turn permission override passed; a live authorized turn, clean-profile confirmation, and Windows 11 acceptance remain open. |
+| 2 — workspace | Synthetic Edge and Moli UI suites cover project/chat navigation, drafts, attachments, changes, command/file approvals, stop/recovery, RTL/LTR, workspace-write opt-in and mode exclusivity. Moli also verifies disabled project bindings block without selecting another account, daily command-log grouping, long-transcript scrolling and safe Markdown. | Fixture coverage passed; real account, accessibility, native browser handoff and target-window acceptance remain open. |
 | 3 — sessions/configuration | SQLite schema/migration and ownership tests pass. Both installed App Server versions also passed isolated synthetic configuration/Rules/MCP inventory and Skills discovery/invocation tests. | Existing-user install/migration and comparison with the owner's actual Skills, Rules, hooks and MCP setup remain open. |
 | 4 — measurement | Unit and fixture coverage for reported token events, quota, limits and model capability handling. The synthetic three-turn session also verified per-turn usage while switching chats and reusing a process. | Real-account usage capture and the comparable official IDE benchmark have not been run. |
 | 5 — local intelligence | Local search, Git diff review, safe excerpts and test-result presentation have automated and fixture coverage. | Disposable real-repository coding acceptance has not been run. |
 | 6 — resource/model | Admission, capacity, model/effort validation and no quota-based identity fallback are covered by tests. | Live model policy/budget acceptance and measured resource behavior remain open. |
 | 7 — concurrency | Scoped run registry, conflict rejection and manual workflow DAG/handoff/queue behavior have unit and fixture coverage. CI measured 50/100 synthetic profile catalog reads on Windows Server 2025. | The catalog read measurement passed; 1,000 queued jobs, worktree isolation/collisions, resource bounds, fairness and independent-job recovery acceptance remain open. |
-| 8 — release | Run `50648266048` rebuilt the standalone EXE, x64 NSIS setup, VSIX and SHA-256 manifest; all three downloaded files independently match the manifest. The same run passed the synthetic install/uninstall preservation smoke; see `docs/VALIDATION.md`. | Artifacts are unsigned. Real-profile migration and Windows 10/11 client acceptance, owner approval and public release remain open. |
+| 8 — release | Run `50658559993` rebuilt the standalone EXE, x64 NSIS setup, VSIX and SHA-256 manifest; all three downloaded files independently match the manifest. The same run passed the synthetic install/uninstall preservation smoke; see `docs/VALIDATION.md`. | Artifacts are unsigned. Real-profile migration and Windows 10/11 client acceptance, owner approval and public release remain open. |
 
 ## Build and automated evidence
 
