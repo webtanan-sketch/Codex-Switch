@@ -7,13 +7,16 @@ use std::path::Path;
 pub(super) enum Access {
     ReadOnly,
     Review,
+    WorkspaceWrite,
     Full,
 }
 
 impl Access {
-    pub(super) fn from_flags(review: bool, full: bool) -> Self {
+    pub(super) fn from_flags(review: bool, workspace_write: bool, full: bool) -> Self {
         if full {
             Self::Full
+        } else if workspace_write {
+            Self::WorkspaceWrite
         } else if review {
             Self::Review
         } else {

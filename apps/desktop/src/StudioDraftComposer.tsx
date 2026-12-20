@@ -40,12 +40,13 @@ function readFile(file: File): Promise<{name: string; data: string}> {
   });
 }
 
-export function StudioDraftComposer({projectId, profileId, threadId, disabled, sendDisabled = false, sendBlocked = false, stopControl, fullAccess, onFullAccessChange, onSend, onSteer, onDeferred, onBusyChange, t, renew,workflowTransfer,workflowDestination,onWorkflowImported}: {
+export function StudioDraftComposer({projectId, profileId, threadId, disabled, sendDisabled = false, sendBlocked = false, stopControl, fullAccess, onFullAccessChange, workspaceWrite, onWorkspaceWriteChange, onSend, onSteer, onDeferred, onBusyChange, t, renew,workflowTransfer,workflowDestination,onWorkflowImported}: {
   projectId: string; profileId: string; threadId: string | null; disabled: boolean;
   sendDisabled?: boolean; sendBlocked?: boolean; stopControl?: ReactNode;
   onSteer?: (revision: number) => Promise<void>;
   onDeferred: () => void;
   fullAccess: boolean; onFullAccessChange: (enabled: boolean) => void;
+  workspaceWrite: boolean; onWorkspaceWriteChange: (enabled: boolean) => void;
   onSend: (prompt: string, options: StudioSubmissionOptions) => Promise<boolean>;
   onBusyChange: (busy: boolean) => void; t: (message: string) => string; renew?: () => void;
   workflowTransfer:WorkflowTransfer|null;workflowDestination:string;onWorkflowImported:(value:WorkflowTransfer)=>void;
@@ -88,7 +89,7 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, s
   const badBudget = tokenBudget !== null && (!/^\d+$/.test(budgetValue) || !Number.isSafeInteger(tokenBudget) || tokenBudget < 1);
   const locked = !loaded || busy || disabled;
   const preset = modelPolicy === "auto"
-    ? classifyDraft(prompt, files.length > 0 || skills.length > 0 || fullAccess || reviewChanges)
+    ? classifyDraft(prompt, files.length > 0 || skills.length > 0 || fullAccess || workspaceWrite || reviewChanges)
     : modelPolicy === "manual" ? null : modelPolicy;
   const effectiveModelChoice = preset
     ? recommendRoute(modelCatalog, modelChoice?.model ?? null, preset, files.some(file => file.kind === "image"))
@@ -280,7 +281,8 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, s
           setReloadDraft(value => value + 1);
         }
       } else {
-        const accepted = await onSend(prompt, {attachmentIds: files.map(file => file.id), shareExternal: consent, reviewChanges: !fullAccess && reviewChanges,
+        const accepted = await onSend(prompt, {attachmentIds: files.map(file => file.id), shareExternal: consent, reviewChanges: !fullAccess && !workspaceWrite && reviewChanges,
+          ...(workspaceWrite ? {workspaceWrite:true} : {}),
           ...(fullAccess ? {fullAccess:true} : {}),
           skillIds: skills.map(skill => skill.id), shareExternalSkills, tokenBudget, retainCommandLogs,
           ...(effectiveModelChoice ? {modelChoice:effectiveModelChoice} : {})});
@@ -363,9 +365,22 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, s
         {t("دستورالعمل مهارت‌های انتخاب‌شدهٔ بیرون از پروژه همراه پیام برای Codex ارسال شود.")}
       </label>}
       <label className="studio-attachment-consent">
-        <input id="studio-review-changes" type="checkbox" checked={!fullAccess && reviewChanges} disabled={locked || fullAccess} onChange={event => setReviewChanges(event.target.checked)}/>
+        <input id="studio-review-changes" type="checkbox" checked={!fullAccess && !workspaceWrite && reviewChanges} disabled={locked || fullAccess || workspaceWrite}
+          onChange={event => { if (event.target.checked) onWorkspaceWriteChange(false); setReviewChanges(event.target.checked); }}/>
         {t("تغییرات پیشنهادی فایل‌ها را در این پیام برای تأیید نشان بده")}
       </label>
+      <label className="studio-attachment-consent">
+        <input id="studio-workspace-write" type="checkbox" checked={workspaceWrite} disabled={locked || fullAccess}
+          aria-describedby="studio-workspace-write-help"
+          onChange={event => {
+            if (event.target.checked) setReviewChanges(false);
+            onWorkspaceWriteChange(event.target.checked);
+          }}/>
+        {t("اجازهٔ نوشتن در پوشهٔ همین پروژه")}
+      </label>
+      <p id="studio-workspace-write-help" className={workspaceWrite ? "studio-access-warning" : "hint"}>
+        {t("Codex در پوشهٔ پروژه می‌نویسد. درخواست‌های تأیید فرمان یا تغییر فایل را در Studio جداگانه بررسی کنید. فقط پروژه‌ای را انتخاب کنید که به آن اعتماد دارید.")}
+      </p>
       <label className="studio-attachment-consent">
         <input id="studio-retain-command-logs" type="checkbox" checked={retainCommandLogs} disabled={locked}
           onChange={event => setRetainCommandLogs(event.target.checked)}/>
@@ -392,6 +407,7 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, s
           aria-describedby="studio-access-warning"
           onChange={event => {
             if (event.target.checked) setReviewChanges(false);
+            if (event.target.checked) onWorkspaceWriteChange(false);
             onFullAccessChange(event.target.checked);
           }}/>
         {t("دسترسی کامل (Full Access)")}
@@ -424,7 +440,7 @@ export function StudioDraftComposer({projectId, profileId, threadId, disabled, s
         <button className="studio-defer-action" type="button" disabled={locked || tooLong || !prompt.trim() || files.length > 0 || skills.length > 0}
           title={t("فقط ثبت پیش‌نویس متنی؛ بدون ارسال خودکار")} onClick={() => void defer()}>{t("افزودن به صف")}</button>
         {!sendDisabled && <button className="studio-defer-action studio-run-deferred" type="button"
-          disabled={!canSubmit || fullAccess || reviewChanges || !prompt.trim() || files.length>0 || skills.length>0}
+          disabled={!canSubmit || fullAccess || workspaceWrite || reviewChanges || !prompt.trim() || files.length>0 || skills.length>0}
           title={t("فقط اجرای صریح نسخهٔ ثبت‌شده در صف با دسترسی فقط‌خواندنی")}
           onClick={() => void runDeferred()}>{t("اجرای پیش‌نویس صف")}</button>}
         {stopControl}

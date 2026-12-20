@@ -65,6 +65,7 @@ pub(super) struct ChatSnapshot {
     commands_limited: bool,
     command_log_problem: bool,
     review_changes: bool,
+    workspace_write: bool,
     full_access: bool,
     approval: Option<ApprovalPrompt>,
     truncated: bool,
@@ -143,7 +144,11 @@ impl ChatJobs {
                 scope: &job.scope.id,
                 folder: &job.scope.project_folder,
                 home: &job.scope.home,
-                access: Access::from_flags(snapshot.review_changes, snapshot.full_access),
+                access: Access::from_flags(
+                    snapshot.review_changes,
+                    snapshot.workspace_write,
+                    snapshot.full_access,
+                ),
             });
         }
         let requested = Claim {
@@ -361,6 +366,7 @@ pub(super) async fn start_studio_chat(
             attachment_ids,
             share_external,
             review_changes,
+            workspace_write,
             full_access,
             skill_ids,
             share_external_skills,
@@ -373,6 +379,7 @@ pub(super) async fn start_studio_chat(
         // Never inherit a queued access or skill grant.
         if deferred_id.is_some()
             && (full_access
+                || workspace_write
                 || review_changes
                 || share_external
                 || share_external_skills
@@ -381,7 +388,7 @@ pub(super) async fn start_studio_chat(
         {
             return Err("queue-invalid");
         }
-        if full_access && review_changes {
+        if (full_access as u8 + workspace_write as u8 + review_changes as u8) > 1 {
             return Err("policy");
         }
         if (prompt.trim().is_empty() && attachment_ids.is_empty())
@@ -403,7 +410,7 @@ pub(super) async fn start_studio_chat(
         jobs.admit(
             &project_id,
             &scope,
-            Access::from_flags(review_changes, full_access),
+            Access::from_flags(review_changes, workspace_write, full_access),
         )?;
         let executable = executable(&app)?;
         let catalog = catalog(&app);
@@ -448,6 +455,7 @@ pub(super) async fn start_studio_chat(
                     submission.revision(),
                     &prompt,
                     !full_access
+                        && !workspace_write
                         && !review_changes
                         && !share_external
                         && !share_external_skills
@@ -488,13 +496,14 @@ pub(super) async fn start_studio_chat(
             commands_limited: false,
             command_log_problem: false,
             review_changes,
+            workspace_write,
             full_access,
             approval: None,
             truncated: false,
             state: "starting",
             problem: None,
         };
-        let (review, decisions) = if review_changes {
+        let (review, decisions) = if review_changes || workspace_write {
             let (sender, receiver) = mpsc::sync_channel(1);
             (Some(sender), Some(receiver))
         } else {
@@ -551,21 +560,17 @@ pub(super) async fn start_studio_chat(
                 let app = worker_handle.state::<App>();
                 ensure_unchanged(&app, &job.project, &job.identity, scope)
                     .map_err(|_| ProbeError::Scope)?;
-                let mut control = decisions
-                    .as_ref()
-                    .map_or_else(
-                        || {
-                            if full_access {
-                                TurnControl::full_access(&job.stop)
-                            } else {
-                                TurnControl::from(&job.stop)
-                            }
-                        },
-                        |receiver| TurnControl::reviewed(&job.stop, receiver),
-                    )
-                    .with_token_budget(token_budget)
-                    .with_model_choice(model_choice.as_ref())
-                    .with_steering(&steering_requests);
+                let mut control = match decisions.as_ref() {
+                    Some(receiver) if workspace_write => {
+                        TurnControl::workspace_write(&job.stop, receiver)
+                    }
+                    Some(receiver) => TurnControl::reviewed(&job.stop, receiver),
+                    None if full_access => TurnControl::full_access(&job.stop),
+                    None => TurnControl::from(&job.stop),
+                }
+                .with_token_budget(token_budget)
+                .with_model_choice(model_choice.as_ref())
+                .with_steering(&steering_requests);
                 if retain_command_logs {
                     control = control.with_command_logs(&mut captured_logs);
                 }
@@ -808,6 +813,7 @@ pub(super) struct StudioSubmissionOptions {
     attachment_ids: Vec<String>,
     share_external: bool,
     review_changes: bool,
+    workspace_write: bool,
     full_access: bool,
     skill_ids: Vec<String>,
     share_external_skills: bool,

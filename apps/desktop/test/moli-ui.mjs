@@ -54,6 +54,9 @@ async function click(label,scope='document') {
   // Dispatch functional DOM clicks. Coordinate and native-window acceptance is separate.
   await evaluate(`(()=>{const root=${scope};const button=[...root.querySelectorAll('button')].find(b=>b.textContent.trim()===${JSON.stringify(label)});if(!button)throw new Error('Button not found');if(button.disabled)throw new Error('Button disabled');button.click();})()`);
 }
+async function clickAny(labels,scope='document') {
+  await evaluate(`(()=>{const root=${scope};const labels=${JSON.stringify(labels)};const button=[...root.querySelectorAll('button')].find(b=>labels.includes(b.textContent.trim()));if(!button)throw new Error('Button not found: '+labels.join(' / '));if(button.disabled)throw new Error('Button disabled');button.click();})()`);
+}
 async function navigate(scenario='') {
   await call('Page.navigate',{url:`${base}/${scenario ? `?case=${scenario}` : ''}`});
   if (['studio','studio-error','studio-disabled-default'].includes(scenario)) await waitFor("document.querySelector('.studio-projects')!==null");
@@ -756,6 +759,27 @@ try {
   assert.equal(await evaluate("document.querySelector('#studio-retain-command-logs').checked"),true);
   assert.equal(await evaluate("document.querySelector('.studio-chat .studio-chat-transcript')===null"),true);
   console.log('PASS: rejected dispatch preserves draft and selected message options');
+  assert.equal(await evaluate("document.querySelector('#studio-workspace-write').checked"),false);
+  await evaluate("document.querySelector('#studio-workspace-write').click()");
+  await waitFor("document.querySelector('#studio-workspace-write').checked && document.querySelector('#studio-review-changes').disabled");
+  assert.equal(await evaluate("document.querySelector('#studio-full-access').checked"),false);
+  await click('Start a new conversation', "document.querySelector('.studio-chat')");
+  await waitFor("document.querySelector('.studio-chat .studio-chat-transcript')?.textContent.includes('Keep this draft after rejected dispatch')");
+  const workspaceRequest = await evaluate("window.testCalls.filter(call=>call.command==='start_studio_chat').at(-1).args.options");
+  assert.equal(workspaceRequest.workspaceWrite,true);
+  assert.equal(workspaceRequest.reviewChanges,false);
+  assert.equal(workspaceRequest.fullAccess,undefined);
+  await waitFor("document.querySelector('.studio-chat-toolbar').textContent.includes('Workspace write in the selected project')");
+  await evaluate("window.streamStudioChat('Workspace write fixture completed','completed')");
+  await waitFor("document.querySelector('.studio-chat-status')?.textContent.includes('Response complete.')");
+  await waitFor("document.querySelector('.studio-account-select select')?.disabled===false");
+  console.log('PASS: workspace-write is explicit, project-scoped and mutually exclusive with review/full access');
+  await evaluate("document.querySelector('#studio-workspace-write').click()");
+  await waitFor("!document.querySelector('#studio-workspace-write').checked");
+  await click('New conversation', studioScope);
+  await waitFor("document.querySelector('.studio-chat .studio-chat-transcript')===null && document.querySelector('#studio-prompt')?.disabled===false");
+  await evaluate("(()=>{const input=document.querySelector('#studio-prompt');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,'Full access fixture prompt');input.dispatchEvent(new Event('input',{bubbles:true}));})()");
+  await waitFor("document.querySelector('.studio-composer button[type=submit]')?.disabled===false");
   assert.equal(await evaluate("document.querySelector('#studio-full-access').checked"),false);
   await evaluate("document.querySelector('#studio-full-access').click()");
   await waitFor("document.querySelector('.studio-access-control.is-full-access')!==null");
@@ -765,8 +789,8 @@ try {
   await waitFor("document.querySelector('.studio-model-controls select')?.options.length===2");
   await evaluate("(()=>{const s=document.querySelector('#studio-model-policy');s.value='auto';s.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('.studio-composer-options').open=false;})()");
   await waitFor("document.querySelector('.studio-next-model')?.textContent.includes('fixture-model · medium')");
-  await click('Start a new conversation', "document.querySelector('.studio-chat')");
-  await waitFor("document.querySelector('.studio-chat .studio-chat-transcript')?.textContent.includes('Keep this draft after rejected dispatch')");
+  await clickAny(['Start a new conversation','Send in this session'], "document.querySelector('.studio-chat')");
+  await waitFor("document.querySelector('.studio-chat .studio-chat-transcript')?.textContent.includes('Full access fixture prompt')");
   assert.equal(await evaluate("window.testCalls.filter(call=>call.command==='start_studio_chat').at(-1).args.options.fullAccess"),true);
   assert.deepEqual(await evaluate("window.testCalls.filter(call=>call.command==='start_studio_chat').at(-1).args.options.modelChoice"),{model:'fixture-model',effort:'medium'});
   assert.equal(await evaluate("window.testCalls.filter(call=>call.command==='start_studio_chat').at(-1).args.options.reviewChanges"),false);

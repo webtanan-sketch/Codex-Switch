@@ -147,6 +147,7 @@ export interface StudioSubmissionOptions {
   attachmentIds: string[];
   shareExternal: boolean;
   reviewChanges: boolean;
+  workspaceWrite?: boolean;
   fullAccess?: boolean;
   skillIds: string[];
   shareExternalSkills: boolean;
@@ -233,6 +234,7 @@ export interface StudioChatSnapshot {
   commandsLimited: boolean;
   commandLogProblem: boolean;
   reviewChanges: boolean;
+  workspaceWrite?: boolean;
   fullAccess?: boolean;
   approval: StudioApprovalPrompt | null;
   truncated: boolean;

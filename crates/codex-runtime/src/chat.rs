@@ -63,6 +63,7 @@ pub struct TurnControl<'a> {
     stop: &'a AtomicBool,
     review: Option<&'a mpsc::Receiver<ReviewDecision>>,
     full_access: bool,
+    workspace_write: bool,
     steering: Option<&'a mpsc::Receiver<SteerRequest>>,
     token_budget: Option<u64>,
     command_logs: Option<&'a mut Vec<CapturedCommandLog>>,
@@ -75,6 +76,7 @@ impl<'a> TurnControl<'a> {
             stop,
             review: Some(decisions),
             full_access: false,
+            workspace_write: false,
             steering: None,
             token_budget: None,
             command_logs: None,
@@ -87,6 +89,19 @@ impl<'a> TurnControl<'a> {
     pub fn full_access(stop: &'a AtomicBool) -> Self {
         Self {
             full_access: true,
+            ..Self::from(stop)
+        }
+    }
+
+    /// Explicit opt-in for writes inside the selected project. Server requests
+    /// that require approval still pass through the per-action review channel.
+    pub fn workspace_write(
+        stop: &'a AtomicBool,
+        decisions: &'a mpsc::Receiver<ReviewDecision>,
+    ) -> Self {
+        Self {
+            review: Some(decisions),
+            workspace_write: true,
             ..Self::from(stop)
         }
     }
@@ -120,6 +135,7 @@ impl<'a> From<&'a AtomicBool> for TurnControl<'a> {
             stop,
             review: None,
             full_access: false,
+            workspace_write: false,
             steering: None,
             token_budget: None,
             command_logs: None,
@@ -259,6 +275,8 @@ struct Sandbox {
     kind: String,
     #[serde(default)]
     network_access: bool,
+    #[serde(default)]
+    writable_roots: Vec<PathBuf>,
 }
 
 #[derive(Deserialize)]
@@ -423,6 +441,7 @@ fn run_initialized_turn(
         thread_id,
         approval_policy(control.review.is_some()),
         control.full_access,
+        control.workspace_write,
         control.model_choice.map(|choice| choice.model.as_str()),
     )?;
     event(TextEvent::Thread {
@@ -461,13 +480,18 @@ fn open_thread(
     thread_id: Option<&str>,
     policy: &str,
     full_access: bool,
+    workspace_write: bool,
     requested_model: Option<&str>,
 ) -> Result<ThreadStart, ProbeError> {
-    if full_access && policy != "never" {
+    if full_access && (policy != "never" || workspace_write)
+        || workspace_write && policy != "on-request"
+    {
         return Err(ProbeError::Policy);
     }
     let sandbox = if full_access {
         "danger-full-access"
+    } else if workspace_write {
+        "workspace-write"
     } else {
         "read-only"
     };
@@ -538,7 +562,7 @@ fn open_thread(
             && (result.approval_policy != policy
                 || (policy == "on-request"
                     && result.approvals_reviewer.as_deref() != Some("user"))
-                || !sandbox_matches(&result.sandbox, full_access)))
+                || !sandbox_matches(&result.sandbox, full_access, workspace_write, project)))
     {
         return Err(ProbeError::Policy);
     }
@@ -551,9 +575,21 @@ fn open_thread(
     Ok(result)
 }
 
-fn sandbox_matches(sandbox: &Sandbox, full_access: bool) -> bool {
+fn sandbox_matches(
+    sandbox: &Sandbox,
+    full_access: bool,
+    workspace_write: bool,
+    project: &Path,
+) -> bool {
     if full_access {
         sandbox.kind == "dangerFullAccess"
+    } else if workspace_write {
+        sandbox.kind == "workspaceWrite"
+            && !sandbox.network_access
+            && sandbox
+                .writable_roots
+                .iter()
+                .all(|root| same_project(root, project))
     } else {
         sandbox.kind == "readOnly" && !sandbox.network_access
     }
@@ -572,16 +608,19 @@ fn run_turn(
         stop,
         review,
         full_access,
+        workspace_write,
         steering,
         command_logs,
         model_choice,
         ..
     } = control;
-    if full_access && review.is_some() {
+    if full_access && (review.is_some() || workspace_write) || workspace_write && review.is_none() {
         return Err(ProbeError::Policy);
     }
     let sandbox = if full_access {
         json!({"type": "dangerFullAccess"})
+    } else if workspace_write {
+        json!({"type": "workspaceWrite", "writableRoots": [project], "networkAccess": false})
     } else {
         json!({"type": "readOnly", "networkAccess": false})
     };
@@ -1147,7 +1186,7 @@ mod tests {
                 "model":"fixture","modelProvider":"openai","approvalPolicy":"never","sandbox":{"type":"readOnly"}}}),
             ],
         );
-        let opened = open_thread(&mut transport, &root, None, "never", false, None).unwrap();
+        let opened = open_thread(&mut transport, &root, None, "never", false, false, None).unwrap();
         assert_eq!(opened.mcp_startup.len(), 1);
         assert_eq!(opened.mcp_startup[0].name, "configured-mcp");
         assert_eq!(opened.mcp_startup[0].state, crate::McpStartupState::Ready);
@@ -1174,6 +1213,7 @@ mod tests {
                 &root,
                 None,
                 "never",
+                false,
                 false,
                 Some("selected-model")
             ),
@@ -1235,7 +1275,7 @@ mod tests {
                     "modelProvider":"openai","approvalPolicy":"never","sandbox":{"type":returned}
                 }})],
             );
-            let opened = open_thread(&mut transport, &root, None, "never", requested, None);
+            let opened = open_thread(&mut transport, &root, None, "never", requested, false, None);
             assert_eq!(opened.is_ok(), accepted);
             if !accepted {
                 assert!(matches!(opened, Err(ProbeError::Policy)));
@@ -1285,6 +1325,107 @@ mod tests {
             json!({"type":"dangerFullAccess"})
         );
         assert!(request["params"].get("approvalsReviewer").is_none());
+    }
+
+    #[test]
+    fn workspace_write_requires_the_matching_native_policy_without_fallback() {
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path().canonicalize().unwrap();
+        for (requested, returned, accepted) in [
+            (true, "workspaceWrite", true),
+            (true, "readOnly", false),
+            (false, "workspaceWrite", false),
+        ] {
+            let mut input = Vec::new();
+            let mut transport = frames(
+                &mut input,
+                &[json!({"id":1,"result":{
+                    "thread":{"id":"fixture-thread","cwd":root},"cwd":root,"model":"fixture",
+                    "modelProvider":"openai","approvalPolicy":"on-request","approvalsReviewer":"user",
+                    "sandbox":{"type":returned,"networkAccess":false}
+                }})],
+            );
+            let opened = open_thread(
+                &mut transport,
+                &root,
+                None,
+                "on-request",
+                false,
+                requested,
+                None,
+            );
+            assert_eq!(opened.is_ok(), accepted);
+            if !accepted {
+                assert!(matches!(opened, Err(ProbeError::Policy)));
+            }
+            drop(transport);
+            let request: Value = serde_json::from_slice(&input).unwrap();
+            assert_eq!(request["params"]["approvalPolicy"], "on-request");
+            assert_eq!(request["params"]["approvalsReviewer"], "user");
+            assert_eq!(
+                request["params"]["sandbox"],
+                if requested {
+                    "workspace-write"
+                } else {
+                    "read-only"
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn workspace_write_rejects_extra_native_writable_roots() {
+        let project = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let root = project.path().canonicalize().unwrap();
+        let outside = outside.path().canonicalize().unwrap();
+        let mut input = Vec::new();
+        let mut transport = frames(
+            &mut input,
+            &[json!({"id":1,"result":{
+                "thread":{"id":"fixture-thread","cwd":root},"cwd":root,"model":"fixture",
+                "modelProvider":"openai","approvalPolicy":"on-request","approvalsReviewer":"user",
+                "sandbox":{"type":"workspaceWrite","networkAccess":false,"writableRoots":[outside]}
+            }})],
+        );
+        assert!(matches!(
+            open_thread(&mut transport, &root, None, "on-request", false, true, None),
+            Err(ProbeError::Policy)
+        ));
+    }
+
+    #[test]
+    fn workspace_write_turn_uses_native_sandbox_and_user_approvals() {
+        let mut input = Vec::new();
+        let mut connection = frames(
+            &mut input,
+            &[
+                turn_reply("inProgress"),
+                completed("completed", Value::Null),
+            ],
+        );
+        let (_sender, receiver) = mpsc::sync_channel(1);
+        assert_eq!(
+            run_turn(
+                &mut connection,
+                "fixture-thread",
+                Path::new("."),
+                json!([]),
+                TurnControl::workspace_write(&AtomicBool::new(false), &receiver),
+                UsageTracker::new(false, None, None),
+                &mut |_| Ok(()),
+            )
+            .unwrap(),
+            TextTurnOutcome::Completed
+        );
+        drop(connection);
+        let request: Value = serde_json::from_slice(&input).unwrap();
+        assert_eq!(request["params"]["approvalPolicy"], "on-request");
+        assert_eq!(request["params"]["approvalsReviewer"], "user");
+        assert_eq!(
+            request["params"]["sandboxPolicy"],
+            json!({"type":"workspaceWrite","writableRoots":["."],"networkAccess":false})
+        );
     }
 
     #[test]
@@ -1707,7 +1848,7 @@ mod tests {
         command.args(["-c", "features.hooks=false"]);
         run_server(command, |transport| {
             initialize(transport, &home)?;
-            let started = open_thread(transport, &project, None, "never", false, None)?;
+            let started = open_thread(transport, &project, None, "never", false, false, None)?;
             assert!(!started.model.is_empty());
             Ok(())
         })

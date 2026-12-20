@@ -86,6 +86,7 @@ export function StudioChat({projectId, profileId, selectedThread, disabled, onBu
   // Deliberately not persisted. A new/remounted conversation is read-only
   // until the user explicitly opts in again. Never inherit a prior run's grant.
   const [fullAccess, setFullAccess] = useState(false);
+  const [workspaceWrite, setWorkspaceWrite] = useState(false);
   const [error, setError] = useState("");
   const [history, setHistory] = useState<StudioThreadHistory>();
   const [historyError, setHistoryError] = useState("");
@@ -356,8 +357,9 @@ export function StudioChat({projectId, profileId, selectedThread, disabled, onBu
   return <section className="studio-chat" aria-labelledby="studio-chat-title">
     <h3 id="studio-chat-title">{t("گفت‌وگو با Codex")}</h3>
     <div className="studio-chat-toolbar">
-      <p className="hint">{t(running ? (snapshot.fullAccess ? (snapshot.turnId ? "دسترسی کامل (بدون Sandbox)" : "درخواست دسترسی کامل") : snapshot.reviewChanges ? "تغییر فایل با تأیید موردی" : "دسترسی فقط‌خواندنی")
-        : fullAccess ? "دسترسی کامل برای پیام بعدی" : "دسترسی فقط‌خواندنی")}
+      <p className="hint">{t(running ? (snapshot.fullAccess ? (snapshot.turnId ? "دسترسی کامل (بدون Sandbox)" : "درخواست دسترسی کامل")
+        : snapshot.workspaceWrite ? "نوشتن محدود در پروژهٔ انتخاب‌شده" : snapshot.reviewChanges ? "تغییر فایل با تأیید موردی" : "دسترسی فقط‌خواندنی")
+        : fullAccess ? "دسترسی کامل برای پیام بعدی" : workspaceWrite ? "نوشتن محدود در پروژه برای پیام بعدی" : "دسترسی فقط‌خواندنی")}
         {snapshot?.model && <> · <bdi>{snapshot.model}</bdi></>}
         {snapshot?.requestedReasoningEffort && <> · {t("استدلال درخواستی")}: <bdi>{snapshot.requestedReasoningEffort}</bdi></>}
       </p>
@@ -514,6 +516,7 @@ export function StudioChat({projectId, profileId, selectedThread, disabled, onBu
       sendDisabled={Boolean(running)} sendBlocked={steeringBlocked || steeringSending}
       onSteer={canSteer ? steer : undefined} onDeferred={onDeferred}
       fullAccess={fullAccess} onFullAccessChange={setFullAccess}
+      workspaceWrite={workspaceWrite} onWorkspaceWriteChange={setWorkspaceWrite}
       stopControl={running ? <button className="studio-stop-action" ref={stopButton} type="button" disabled={busy || snapshot.state === "stopping"} onClick={() => void stop()}>
         <StudioIcon name="stop"/>{t("توقف پاسخ")}
       </button> : undefined}
