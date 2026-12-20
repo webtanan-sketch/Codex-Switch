@@ -488,18 +488,23 @@ export function StudioChat({projectId, profileId, selectedThread, disabled, onBu
       </>}
     </section>}
     {running && approval && <section className="studio-approval" aria-labelledby="studio-approval-title">
-      <h4 id="studio-approval-title">{t("تأیید تغییر فایل‌ها")}</h4>
+      <h4 id="studio-approval-title">{t(approval.kind === "command" ? "تأیید اجرای فرمان" : "تأیید تغییر فایل‌ها")}</h4>
       <p className="hint">{t("اگر تا ۹۰ ثانیه تصمیم نگیرید، درخواست رد می‌شود.")}</p>
-      <ul>
+      {approval.kind === "command" ? <div className="studio-approval-command">
+        {approval.cwd && <p>{t("پوشهٔ اجرا")} · <bdi dir="ltr">{approval.cwd}</bdi></p>}
+        {approval.reason && <p>{t("علت")} · {approval.reason}</p>}
+        <pre dir="ltr">{approval.command}</pre>
+        <p className="hint">{t("این مجوز فقط برای همین اجرای فرمان است.")}</p>
+      </div> : <ul>
         {approval.files.map((file, index) => <li key={index}>
           <strong>{t(file.moveTo ? "جابه‌جایی" : operations[file.operation])} · <bdi dir="ltr">{file.path}</bdi></strong>
           {file.moveTo && <p>{t("مسیر مقصد")} · <bdi dir="ltr">{file.moveTo}</bdi></p>}
           <StudioDiffView source={file.diff} label={t("پیش‌نمایش تغییرات فایل")} t={t}/>
         </li>)}
-      </ul>
+      </ul>}
       <div className="studio-project-tabs">
-        <button type="button" disabled={busy} onClick={() => void decide(false)}>{t("رد درخواست")}</button>
-        <button className="primary" type="button" disabled={busy} onClick={() => void decide(true)}>{t("تأیید همین تغییرات")}</button>
+        <button type="button" disabled={busy} onClick={() => void decide(false)}>{t(approval.kind === "command" ? "رد فرمان" : "رد درخواست")}</button>
+        <button className="primary" type="button" disabled={busy} onClick={() => void decide(true)}>{t(approval.kind === "command" ? "اجازهٔ اجرای فرمان یک‌بار" : "تأیید همین تغییرات")}</button>
       </div>
     </section>}
     <StudioDraftComposer key={JSON.stringify([threadId, acknowledgedTurn])}

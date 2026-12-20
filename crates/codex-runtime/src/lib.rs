@@ -13,7 +13,7 @@ mod steer;
 mod test_output;
 mod transport;
 mod usage;
-pub use approval::{ApprovalFile, ApprovalPrompt, ReviewDecision};
+pub use approval::{ApprovalFile, ApprovalKind, ApprovalPrompt, ReviewDecision};
 pub use chat::{
     run_text_turn, TextEvent, TextTurnOutcome, TurnAttachment, TurnControl, TurnInput,
     MAX_PROMPT_BYTES,

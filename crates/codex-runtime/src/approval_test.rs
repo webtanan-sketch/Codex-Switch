@@ -13,6 +13,13 @@ fn request(id: &Value, method: &str, grant_root: Value) -> Value {
         "itemId":"fixture-patch","grantRoot":grant_root}})
 }
 
+fn command_request(id: &Value, command: &str, cwd: &Path) -> Value {
+    json!({"id":id,"method":"item/commandExecution/requestApproval","params":{
+        "threadId":"fixture-thread","turnId":"fixture-turn","itemId":"fixture-command",
+        "kind":"command","command":command,"cwd":cwd.to_string_lossy(),"reason":"Run the requested test"
+    }})
+}
+
 const FILE_APPROVAL: &str = "item/fileChange/requestApproval";
 
 fn sent(input: &[u8]) -> Vec<Value> {
@@ -21,6 +28,146 @@ fn sent(input: &[u8]) -> Vec<Value> {
         .lines()
         .map(|line| serde_json::from_str(line).unwrap())
         .collect()
+}
+
+#[test]
+fn command_approval_shows_scoped_command_and_accepts_only_the_explicit_one_time_choice() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("project");
+    let source = root.join("src");
+    fs::create_dir_all(&source).unwrap();
+    let root = root.canonicalize().unwrap();
+    let source = source.canonicalize().unwrap();
+
+    for (wire, accept) in [(json!(11), true), (json!("12"), false)] {
+        let mut input = Vec::new();
+        let mut connection = frames(
+            &mut input,
+            &[
+                turn_reply("inProgress"),
+                command_request(&wire, "python -m pytest", &source),
+                completed("completed", Value::Null),
+            ],
+        );
+        let (sender, receiver) = mpsc::channel();
+        run_turn(
+            &mut connection,
+            "fixture-thread",
+            &root,
+            json!([]),
+            TurnControl::reviewed(&AtomicBool::new(false), &receiver),
+            UsageTracker::new(false, None, None),
+            &mut |event| {
+                if let TextEvent::Approval(Some(prompt)) = event {
+                    let value = serde_json::to_value(&prompt).unwrap();
+                    assert_eq!(value["kind"], "command");
+                    assert_eq!(value["command"], "python -m pytest");
+                    assert_eq!(value["cwd"], "src");
+                    assert_eq!(value["reason"], "Run the requested test");
+                    assert!(value["files"].as_array().unwrap().is_empty());
+                    sender
+                        .send(ReviewDecision {
+                            prompt: prompt.id,
+                            accept,
+                        })
+                        .unwrap();
+                }
+                Ok(())
+            },
+        )
+        .unwrap();
+        drop(connection);
+        let output = sent(&input);
+        assert_eq!(
+            output[1],
+            json!({"id":wire,"result":{"decision":if accept {"accept"} else {"decline"}}})
+        );
+    }
+}
+
+#[test]
+fn unsafe_or_out_of_scope_command_approvals_are_declined_without_a_prompt() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("project");
+    fs::create_dir(&root).unwrap();
+    let root = root.canonicalize().unwrap();
+    let outside = temp.path().canonicalize().unwrap();
+    let escaped = root.join("..").join("outside");
+    fs::create_dir(temp.path().join("outside")).unwrap();
+
+    for request in [
+        command_request(&json!(21), "python -m pytest", &outside),
+        command_request(&json!(22), "python -m pytest", &escaped),
+        command_request(&json!(23), "echo access_token=concealed-value", &root),
+    ] {
+        let mut input = Vec::new();
+        let mut connection = frames(
+            &mut input,
+            &[
+                turn_reply("inProgress"),
+                request,
+                completed("completed", Value::Null),
+            ],
+        );
+        run_turn(
+            &mut connection,
+            "fixture-thread",
+            &root,
+            json!([]),
+            TurnControl::reviewed(&AtomicBool::new(false), &mpsc::channel().1),
+            UsageTracker::new(false, None, None),
+            &mut |event| {
+                assert!(!matches!(event, TextEvent::Approval(Some(_))));
+                Ok(())
+            },
+        )
+        .unwrap();
+        drop(connection);
+        assert_eq!(sent(&input)[1]["result"]["decision"], "decline");
+    }
+}
+
+#[test]
+fn command_working_directory_is_rechecked_before_approving() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("project");
+    let source = root.join("src");
+    fs::create_dir_all(&source).unwrap();
+    let root = root.canonicalize().unwrap();
+    let source = source.canonicalize().unwrap();
+    let mut input = Vec::new();
+    let mut connection = frames(
+        &mut input,
+        &[
+            turn_reply("inProgress"),
+            command_request(&json!(31), "python -m pytest", &source),
+            completed("completed", Value::Null),
+        ],
+    );
+    let (sender, receiver) = mpsc::channel();
+    run_turn(
+        &mut connection,
+        "fixture-thread",
+        &root,
+        json!([]),
+        TurnControl::reviewed(&AtomicBool::new(false), &receiver),
+        UsageTracker::new(false, None, None),
+        &mut |event| {
+            if let TextEvent::Approval(Some(prompt)) = event {
+                fs::remove_dir(&source).unwrap();
+                sender
+                    .send(ReviewDecision {
+                        prompt: prompt.id,
+                        accept: true,
+                    })
+                    .unwrap();
+            }
+            Ok(())
+        },
+    )
+    .unwrap();
+    drop(connection);
+    assert_eq!(sent(&input)[1]["result"]["decision"], "decline");
 }
 
 #[test]

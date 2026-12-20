@@ -11,13 +11,25 @@ use std::{
 const MAX_ITEMS: usize = 32;
 const MAX_FILES: usize = 8;
 const MAX_PREVIEW_BYTES: usize = 32 * 1024;
+const MAX_COMMAND_BYTES: usize = 8 * 1024;
 const REVIEW_TIME: Duration = Duration::from_secs(90);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ApprovalKind {
+    FileChange,
+    Command,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ApprovalPrompt {
     pub id: u32,
+    pub kind: ApprovalKind,
     pub files: Vec<ApprovalFile>,
+    pub command: Option<String>,
+    pub cwd: Option<String>,
+    pub reason: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -40,6 +52,7 @@ struct Pending {
     item: String,
     opened: Instant,
     prompt: ApprovalPrompt,
+    command_cwd: Option<String>,
 }
 
 pub(super) struct Reviews<'a> {
@@ -88,8 +101,10 @@ impl<'a> Reviews<'a> {
             return Err(ProbeError::Protocol);
         }
         self.seen_requests.push(id.clone());
+        if method == "item/commandExecution/requestApproval" {
+            return self.command_request(id, params);
+        }
         match method {
-            "item/commandExecution/requestApproval" => return Ok(None),
             "item/fileChange/requestApproval" => (),
             _ => return Err(ProbeError::ServerRequest),
         }
@@ -106,13 +121,70 @@ impl<'a> Reviews<'a> {
         }
         let prompt = ApprovalPrompt {
             id: self.seen_requests.len() as u32,
+            kind: ApprovalKind::FileChange,
             files,
+            command: None,
+            cwd: None,
+            reason: None,
         };
         self.pending = Some(Pending {
             wire: id,
             item,
             opened: Instant::now(),
             prompt: prompt.clone(),
+            command_cwd: None,
+        });
+        Ok(Some(prompt))
+    }
+
+    fn command_request(
+        &mut self,
+        wire: Value,
+        params: &Value,
+    ) -> Result<Option<ApprovalPrompt>, ProbeError> {
+        // This UI grants one command once. Human-entered terminal input,
+        // stdin callbacks, unknown kinds, and incomplete requests stay denied.
+        if !params["kind"].is_null() && params["kind"] != "command" {
+            return Ok(None);
+        }
+        let Some(item) = params["itemId"].as_str().filter(|id| valid_id(id)) else {
+            return Ok(None);
+        };
+        let Some(command) = params["command"]
+            .as_str()
+            .filter(|command| !command.trim().is_empty() && command.len() <= MAX_COMMAND_BYTES)
+            .filter(|command| safe_display(command))
+        else {
+            return Ok(None);
+        };
+        let Some(cwd) = params["cwd"]
+            .as_str()
+            .and_then(|cwd| relative_directory(self.root, cwd))
+        else {
+            return Ok(None);
+        };
+        let reason = match params["reason"].as_str() {
+            Some(reason) if reason.len() <= 1024 && safe_display(reason) => Some(reason.to_owned()),
+            Some(_) => return Ok(None),
+            None => None,
+        };
+        if self.pending.is_some() {
+            return Ok(None);
+        }
+        let prompt = ApprovalPrompt {
+            id: self.seen_requests.len() as u32,
+            kind: ApprovalKind::Command,
+            files: Vec::new(),
+            command: Some(command.to_owned()),
+            cwd: Some(cwd.clone()),
+            reason,
+        };
+        self.pending = Some(Pending {
+            wire,
+            item: item.to_owned(),
+            opened: Instant::now(),
+            prompt: prompt.clone(),
+            command_cwd: Some(cwd),
         });
         Ok(Some(prompt))
     }
@@ -159,15 +231,18 @@ impl<'a> Reviews<'a> {
         } else if let Some(decision) =
             decision.filter(|decision| decision.prompt == pending.prompt.id)
         {
-            if decision.accept
-                && pending.prompt.files.iter().all(|file| {
-                    validate_path(self.root, &file.path)
-                        && file
-                            .move_to
-                            .as_ref()
-                            .is_none_or(|path| validate_path(self.root, path))
-                })
-            {
+            let files_valid = pending.prompt.files.iter().all(|file| {
+                validate_path(self.root, &file.path)
+                    && file
+                        .move_to
+                        .as_ref()
+                        .is_none_or(|path| validate_path(self.root, path))
+            });
+            let cwd_valid = pending
+                .command_cwd
+                .as_deref()
+                .is_none_or(|cwd| validate_review_directory(self.root, cwd));
+            if decision.accept && files_valid && cwd_valid {
                 "accept"
             } else {
                 "decline"
@@ -235,6 +310,47 @@ fn relative_file(root: &Path, path: &str) -> Option<String> {
         .ok()?
         .to_str()?;
     validate_path(root, relative).then(|| relative.to_owned())
+}
+
+fn relative_directory(root: &Path, path: &str) -> Option<String> {
+    let root = native_path(root.to_str()?);
+    let path = native_path(path);
+    if same_project(path, root) {
+        return Some(".".to_owned());
+    }
+    let relative = path.strip_prefix(root).ok()?.to_str()?;
+    validate_directory(root, relative).then(|| relative.to_owned())
+}
+
+fn validate_review_directory(root: &Path, relative: &str) -> bool {
+    if relative == "." {
+        fs::canonicalize(root).is_ok_and(|path| same_project(&path, root))
+    } else {
+        validate_directory(root, relative)
+    }
+}
+
+fn validate_directory(root: &Path, relative: &str) -> bool {
+    if relative.is_empty() || !fs::canonicalize(root).is_ok_and(|path| same_project(&path, root)) {
+        return false;
+    }
+    let mut current = root.to_path_buf();
+    for component in Path::new(relative).components() {
+        let Component::Normal(part) = component else {
+            return false;
+        };
+        let Some(name) = part.to_str().filter(|name| safe_component(name)) else {
+            return false;
+        };
+        current.push(name);
+        let Ok(info) = fs::symlink_metadata(&current) else {
+            return false;
+        };
+        if linked(&info) || !info.is_dir() {
+            return false;
+        }
+    }
+    true
 }
 
 fn validate_path(root: &Path, relative: &str) -> bool {

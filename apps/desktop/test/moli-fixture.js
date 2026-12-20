@@ -74,7 +74,12 @@
   };
   window.requestStudioApproval = id => {
     if (!studioChat.snapshot.reviewChanges || studioChat.snapshot.state !== 'running') throw Error('Review must be active');
-    studioChat.snapshot.approval = {id,files:[{path:'docs/fixture.md',operation:'update',moveTo:null,diff:'-old\n+<b>safe</b>'}]};
+    studioChat.snapshot.approval = {id,kind:'file-change',files:[{path:'docs/fixture.md',operation:'update',moveTo:null,diff:'-old\n+<b>safe</b>'}],command:null,cwd:null,reason:null};
+    studioChat.snapshot.revision++;
+  };
+  window.requestStudioCommandApproval = id => {
+    if (!studioChat.snapshot.reviewChanges || studioChat.snapshot.state !== 'running') throw Error('Review must be active');
+    studioChat.snapshot.approval = {id,kind:'command',files:[],command:'python -m pytest',cwd:'src',reason:'Run the requested tests'};
     studioChat.snapshot.revision++;
   };
   window.streamStudioChat = (text, state = 'running') => {

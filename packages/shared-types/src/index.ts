@@ -234,12 +234,18 @@ export interface StudioChatSnapshot {
   commandLogProblem: boolean;
   reviewChanges: boolean;
   fullAccess?: boolean;
-  approval: {id: number; files: {
-    path: string; operation: "add" | "update" | "delete"; moveTo: string | null; diff: string;
-  }[]} | null;
+  approval: StudioApprovalPrompt | null;
   truncated: boolean;
   state: "starting" | "running" | "stopping" | "completed" | "interrupted" | "failed" | "quota" | "sign-in-required" | "review-required";
   problem: string | null;
+}
+export interface StudioApprovalPrompt {
+  id: number;
+  kind: "file-change" | "command";
+  files: {path: string; operation: "add" | "update" | "delete"; moveTo: string | null; diff: string}[];
+  command: string | null;
+  cwd: string | null;
+  reason: string | null;
 }
 export interface UsageWindow { kind: "primary" | "secondary"; usedPercent: number; durationMins: number | null; resetsAt: number | null }
 export interface UsageBucket { id: string; name: string; windows: UsageWindow[] }

@@ -695,6 +695,20 @@ try {
     [{projectId:'project-a',profileId:'b',id:'2',approvalId:7,accept:false},
       {projectId:'project-a',profileId:'b',id:'2',approvalId:8,accept:true}]);
   console.log('PASS: opt-in file review, safe diff rendering, and job-scoped one-time decisions');
+  await evaluate("window.requestStudioCommandApproval(9)");
+  await waitFor("document.querySelector('.studio-approval')?.textContent.includes('Run the requested tests')");
+  assert.equal(await evaluate("document.querySelector('.studio-approval pre')?.textContent"), 'python -m pytest');
+  assert.equal(await evaluate("document.querySelector('.studio-approval').textContent.includes('src')"), true);
+  await click('Deny command', "document.querySelector('.studio-approval')");
+  await waitFor("!document.querySelector('.studio-approval')");
+  await evaluate("window.requestStudioCommandApproval(10)");
+  await waitFor("document.querySelector('.studio-approval pre')?.textContent==='python -m pytest'");
+  await click('Allow command once', "document.querySelector('.studio-approval')");
+  await waitFor("!document.querySelector('.studio-approval')");
+  assert.deepEqual(await evaluate("window.testCalls.filter(call=>call.command==='resolve_studio_approval').slice(-2).map(call=>call.args)"),
+    [{projectId:'project-a',profileId:'b',id:'2',approvalId:9,accept:false},
+      {projectId:'project-a',profileId:'b',id:'2',approvalId:10,accept:true}]);
+  console.log('PASS: scoped command approval shows command and working directory with one-time allow or deny');
   await evaluate("window.streamStudioTokens(125,221)");
   await waitFor("document.querySelector('.studio-token-usage')?.textContent.includes('Reported usage reached the token limit')");
   assert.equal(await evaluate("document.querySelector('.studio-token-usage dt').textContent"), 'Turn tokens');
