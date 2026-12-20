@@ -1,6 +1,6 @@
 # Codex Studio V2 acceptance status
 
-Snapshot: 2026-12-20 · main commit `7a2fc45` · CI Windows preview run `50587896088` · GitHub Pages deployment `50587894925` · application version `0.1.8`.
+Snapshot: 2026-12-20 · main commit `370f905` · CI Windows preview run `50591924573` · GitHub Pages deployment `50591923248` · application version `0.1.8`.
 
 This status maps the eight delivery gates in `engineering/v2/01-MASTER-ARCHITECTURE.md` to evidence currently available. It is an engineering record, not a release approval. A mock or fixture result never stands in for a live Codex account or a Windows installer acceptance.
 
@@ -19,6 +19,13 @@ The Moli fixture now opens a project whose saved default points to a disabled ac
 - `npm.cmd test`: 81/81 passed. The full Moli 1.1.30 UI suite passed, including the new disabled-default scenario and the existing explicit authorization/reopen flow.
 - CI [run 50587896088](https://github.com/webtanan-sketch/Codex-Switch/actions/runs/50587896088) passed frontend, Ubuntu/Windows core, the official stable App Server integration, and Windows preview. The unsigned EXE, x64 NSIS installer and VSIX were downloaded and all three hashes matched the CI manifest; see `docs/VALIDATION.md` for sizes and hashes.
 - C01 real-account scratch-project acceptance, Windows 11 acceptance, real-profile migration, and account/configuration comparison remain open.
+
+## Synthetic profile-catalog scale — CI verified (2026-12-20)
+
+Commit `370f905` added a Windows CI measurement for 50 and 100 synthetic account profiles. On the Windows Server 2025 x64 runner, 100 reads of the local state catalog measured p50/p95 of `0.295/0.338 ms` at 50 profiles and `0.587/0.644 ms` at 100. The test also verified unique profile IDs, persisted reorder/disable behavior, and preservation of the active identity and current auth bytes. The test ran against a temporary synthetic account store; it did not inspect or change the installed user's profiles.
+
+- CI [run 50591924573](https://github.com/webtanan-sketch/Codex-Switch/actions/runs/50591924573) passed the full matrix and Windows preview; Pages [run 50591923248](https://github.com/webtanan-sketch/Codex-Switch/actions/runs/50591923248) passed. Artifact files and independent SHA-256 results are listed in `docs/VALIDATION.md`.
+- This result covers profile-catalog read latency only. It does not close 1,000 queued mock jobs, worktree isolation/collision, bounded-memory, resource-use, fairness, or Windows 10/11 client acceptance.
 
 ## Safe chat Markdown — CI verified (2026-12-19)
 
@@ -40,8 +47,8 @@ Commit `f63f593` is on `main`; GitHub Actions run [#47](https://github.com/webta
 | 4 — measurement | Unit and fixture coverage for reported token events, quota, limits and model capability handling. The synthetic three-turn session also verified per-turn usage while switching chats and reusing a process. | Real-account usage capture and the comparable official IDE benchmark have not been run. |
 | 5 — local intelligence | Local search, Git diff review, safe excerpts and test-result presentation have automated and fixture coverage. | Disposable real-repository coding acceptance has not been run. |
 | 6 — resource/model | Admission, capacity, model/effort validation and no quota-based identity fallback are covered by tests. | Live model policy/budget acceptance and measured resource behavior remain open. |
-| 7 — concurrency | Scoped run registry, conflict rejection and manual workflow DAG/handoff/queue behavior have unit and fixture coverage. | Concurrent execution is intentionally limited; 50/100-profile scale, worktree isolation and independent-job recovery acceptance remain open. |
-| 8 — release | Run `50587896088` rebuilt the standalone EXE, x64 NSIS setup, VSIX and SHA-256 manifest; its per-user install/uninstall smoke preserved synthetic app, profile, Codex-home and VS Code fixtures. All three downloaded files match the manifest; see `docs/VALIDATION.md`. | Artifacts are unsigned. Real-profile migration and Windows 10/11 client acceptance, owner approval and public release remain open. |
+| 7 — concurrency | Scoped run registry, conflict rejection and manual workflow DAG/handoff/queue behavior have unit and fixture coverage. CI measured 50/100 synthetic profile catalog reads on Windows Server 2025. | The catalog read measurement passed; 1,000 queued jobs, worktree isolation/collisions, resource bounds, fairness and independent-job recovery acceptance remain open. |
+| 8 — release | Run `50591924573` rebuilt the standalone EXE, x64 NSIS setup, VSIX and SHA-256 manifest; all three downloaded files match the manifest. Earlier CI passed the synthetic install/uninstall preservation smoke; see `docs/VALIDATION.md`. | Artifacts are unsigned. Real-profile migration and Windows 10/11 client acceptance, owner approval and public release remain open. |
 
 ## Build and automated evidence
 

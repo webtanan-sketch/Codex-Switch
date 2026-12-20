@@ -2,6 +2,20 @@
 
 Current gate-by-gate summaries: [English](V2-ACCEPTANCE-STATUS.md) · [فارسی](V2-ACCEPTANCE-STATUS.fa.md).
 
+## Synthetic account-catalog scale and current Windows preview — CI run #53 (2026-12-20)
+
+- Commit `370f905a3d9aa659297691422badb8dccffd6d25` passed [GitHub Actions run 50591924573](https://github.com/webtanan-sketch/Codex-Switch/actions/runs/50591924573) and [GitHub Pages run 50591923248](https://github.com/webtanan-sketch/Codex-Switch/actions/runs/50591923248). The Windows core job ran the catalog test on Microsoft Windows Server 2025 x64. The test created 100 synthetic profiles in a temporary account-manager root, measured 100 state reads at 50 and 100 entries, asserted unique profile IDs, then reordered and disabled a synthetic profile while checking that the active profile and current auth bytes did not change.
+- Measured Windows `Manager::state()` latency: 50 profiles p50 `0.295 ms`, p95 `0.338 ms`; 100 profiles p50 `0.587 ms`, p95 `0.644 ms`. This measures local JSON catalog reads only; it is not an end-to-end UI SLO or the remaining 1,000-job/worktree/resource scale acceptance.
+- The run built artifact `17352406651`, 13,920,083 bytes, archive SHA-256 `606515fd8e1b505b3e4dc642c93470ddf3c1434fa8762c81a21f3bc6ea7e3304`. Downloaded files are retained in `release-artifacts/run-2026-12-20-370f905-v2-preview/`; independent hashes matched the embedded manifest:
+
+| Artifact | Size | SHA-256 |
+| --- | ---: | --- |
+| Standalone EXE | 22,278,656 bytes | `8063a7042f35567435c9bbc2dd82bc6d01c4363e5e65412759624020841f0701` |
+| x64 NSIS setup | 5,742,096 bytes | `c3e0e8824591f1708dfea6262133a609a617f0b1125b55b42f54ae7ec4035e6d` |
+| VS Code extension | 10,854 bytes | `98fff9f894d94ddebd0e0bceb19eb1eac9eb0d71eeeb1eb458d2c3d8206f0aa0` |
+
+- The EXE and installer report `NotSigned`. These are preview artifacts, not a public release. This CI runner is Windows Server 2025, not a Windows 10/11 client install or migration acceptance.
+
 ## App Server handshake metadata review — 2026-12-20
 
 - The current stable Codex release checked is `0.179.0`; `0.180.0-alpha.8` is a prerelease and is not the acceptance baseline. The official `InitializeParams.clientInfo` schema supports `name`, optional `title`, and `version`: [stable protocol source](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/app-server-protocol/src/protocol/v1.rs#L722-L743). The runtime now sends all three fields, with the product title `Webtanan Codex Studio`, and the fake-server test asserts it.
