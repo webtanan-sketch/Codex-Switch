@@ -2,6 +2,19 @@
 
 Current gate-by-gate summaries: [English](V2-ACCEPTANCE-STATUS.md) · [فارسی](V2-ACCEPTANCE-STATUS.fa.md).
 
+## Daily command-log archive — CI run (2026-12-20)
+
+- Commit `e1dbfb3d9f2266f0580de9c2828a4456abe97fb4` groups retained command logs by the user's local calendar day and sorts each day's entries newest first. The log text remains paged and rendered as plain text; the archive remains opt-in, scope-bound, encrypted at rest, and limited by its existing retention policy.
+- Local checks on Windows: `npm.cmd test` passed 81/81; `npm.cmd run build` passed with TypeScript and Vite 6.4.6; the full Moli 1.1.30 UI suite passed with a two-day archive fixture; `git diff --check` passed; `npm.cmd run check:secrets` passed for 213 source paths. Node.js was 26.13.0. The Moli and Vite test servers were stopped after verification.
+- GitHub Actions [run 50581914289](https://github.com/webtanan-sketch/Codex-Switch/actions/runs/50581914289) passed frontend, Ubuntu core, Windows core, the official stable Codex App Server checks, and the Windows preview job. The Windows job built the standalone EXE, NSIS installer and VSIX, generated `SHA256SUMS.txt`, and passed the synthetic install/uninstall preservation smoke. GitHub Pages deployment [run 50581912930](https://github.com/webtanan-sketch/Codex-Switch/actions/runs/50581912930) also succeeded.
+- GitHub's artifact metadata request timed out before its artifact ID or archive digest could be recorded. The downloaded files were checked against all three entries in `SHA256SUMS.txt` with `Get-FileHash -Algorithm SHA256`; every file matched. The files are retained under `release-artifacts/run-48-v2-preview-2026-12-20/`. They remain unsigned; no public release was published and no in-place installation touched the active user profile.
+
+| Artifact | Size | SHA-256 | Local path |
+| --- | ---: | --- | --- |
+| Standalone EXE | 22,277,632 bytes | `3b655145b5d6c231177a40029577c35895c8c452f90cd6e80ba84266ccc05a11` | `release-artifacts/run-48-v2-preview-2026-12-20/target/release/codex-account-manager.exe` |
+| x64 NSIS setup | 5,740,919 bytes | `e0ce8b154dacb072f8fd4a5e699535101e55da879e8d9c36a7f53680d0b2692a` | `release-artifacts/run-48-v2-preview-2026-12-20/target/release/bundle/nsis/Codex Account Manager_0.1.8_x64-setup.exe` |
+| VS Code extension | 10,854 bytes | `e833a01a2d94131032a809f2afdb1727ec85beb618fa924c988c3b6144fe8458` | `release-artifacts/run-48-v2-preview-2026-12-20/apps/vscode-extension/codex-account-manager-0.1.8.vsix` |
+
 ## Safe chat Markdown and current Windows preview — CI run #47 (2026-12-19)
 
 - Source commit `f63f5932f0d2ca4df9610382a731dcc49ed33166` passed GitHub Actions [run #47](https://github.com/webtanan-sketch/Codex-Switch/actions/runs/50518472076) and GitHub Pages [run #98](https://github.com/webtanan-sketch/Codex-Switch/actions/runs/50518471585). The native Windows EXE/NSIS build compiled `tauri-plugin-opener 2.7.3`, VSIX packaging succeeded, and the synthetic per-user install/uninstall preservation smoke passed.
