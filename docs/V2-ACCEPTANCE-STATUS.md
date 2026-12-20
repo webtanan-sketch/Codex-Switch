@@ -1,6 +1,6 @@
 # Codex Studio V2 acceptance status
 
-Snapshot: 2026-12-20 · latest code commit verified by CI `e1dbfb3` (run `50581914289`) · Windows preview run `50581914289` · GitHub Pages deployment `50581912930` · application version `0.1.8`.
+Snapshot: 2026-12-20 · latest main commit `30aee74` (application code unchanged since `e1dbfb3`) · CI Windows preview run `50585492540` · GitHub Pages deployment `50585491832` · application version `0.1.8`.
 
 This status maps the eight delivery gates in `engineering/v2/01-MASTER-ARCHITECTURE.md` to evidence currently available. It is an engineering record, not a release approval. A mock or fixture result never stands in for a live Codex account or a Windows installer acceptance.
 
@@ -17,6 +17,7 @@ Commit `e1dbfb3` groups retained command logs by the user's local calendar day a
 The Moli fixture now opens a project whose saved default points to a disabled account while another account remains enabled. The Workspace reports the saved account as unavailable, leaves the selector blank, and makes no scope-status, authorization, or default-binding request for the other account. This verifies that a disabled binding blocks Studio instead of silently changing identity. The fixture uses synthetic accounts and does not establish live-account acceptance.
 
 - `npm.cmd test`: 81/81 passed. The full Moli 1.1.30 UI suite passed, including the new disabled-default scenario and the existing explicit authorization/reopen flow.
+- CI [run 50585492540](https://github.com/webtanan-sketch/Codex-Switch/actions/runs/50585492540) passed frontend, Ubuntu/Windows core and Windows preview. The unsigned EXE, x64 NSIS installer and VSIX were downloaded and all three hashes matched the CI manifest; artifact `17349842036`, archive size 13,919,980 bytes, digest `sha256:81d22c0f40bcac589822bb2a61cd6aa351a461b38057058a36ef00de8a79e5d6`.
 - C01 real-account scratch-project acceptance, Windows 11 acceptance, real-profile migration, and account/configuration comparison remain open.
 
 ## Safe chat Markdown — CI verified (2026-12-19)
@@ -32,7 +33,7 @@ Commit `f63f593` is on `main`; GitHub Actions run [#47](https://github.com/webta
 
 | Gate | Current evidence | Status |
 | --- | --- | --- |
-| 0 — baseline | Account and DPAPI regressions remain in the suites. GitHub Actions [run 50581914289](https://github.com/webtanan-sketch/Codex-Switch/actions/runs/50581914289) passed Ubuntu core, Windows core, frontend, and Windows preview for source commit `e1dbfb3`. | Automated CI gates are green for the current source; independent security review remains open. |
+| 0 — baseline | Account and DPAPI regressions remain in the suites. GitHub Actions [run 50585492540](https://github.com/webtanan-sketch/Codex-Switch/actions/runs/50585492540) passed Ubuntu core, Windows core, frontend, and Windows preview for `30aee74`. | Automated CI gates are green for the current source; independent security review remains open. |
 | 1 — runtime | Windows path checks now canonicalize both absolute paths, covering Codex returning a long path when the caller supplied its 8.3 alias. A Windows regression test and all nine official CLI `0.179.0` App Server integration tests passed in runs #45 and #46. | Synthetic same-process reuse, native history/resume, and per-turn permission override passed; a live authorized turn, clean-profile confirmation, and Windows 11 acceptance remain open. |
 | 2 — workspace | Synthetic Edge UI suite covers project/chat navigation, drafts, attachments, changes, approvals, stop/recovery and RTL/LTR. Moli also verifies disabled project bindings block without selecting or authorizing another account, alongside daily command-log grouping, long-transcript scrolling and safe Markdown. | Fixture coverage passed in Edge and Moli; real account, accessibility, native browser handoff and target-window acceptance remain open. |
 | 3 — sessions/configuration | SQLite schema/migration and ownership tests pass. Both installed App Server versions also passed isolated synthetic configuration/Rules/MCP inventory and Skills discovery/invocation tests. | Existing-user install/migration and comparison with the owner's actual Skills, Rules, hooks and MCP setup remain open. |
@@ -40,7 +41,7 @@ Commit `f63f593` is on `main`; GitHub Actions run [#47](https://github.com/webta
 | 5 — local intelligence | Local search, Git diff review, safe excerpts and test-result presentation have automated and fixture coverage. | Disposable real-repository coding acceptance has not been run. |
 | 6 — resource/model | Admission, capacity, model/effort validation and no quota-based identity fallback are covered by tests. | Live model policy/budget acceptance and measured resource behavior remain open. |
 | 7 — concurrency | Scoped run registry, conflict rejection and manual workflow DAG/handoff/queue behavior have unit and fixture coverage. | Concurrent execution is intentionally limited; 50/100-profile scale, worktree isolation and independent-job recovery acceptance remain open. |
-| 8 — release | Run `50581914289` rebuilt the standalone EXE, x64 NSIS setup, VSIX and SHA-256 manifest; its per-user install/uninstall smoke preserved synthetic app, profile, Codex-home and VS Code fixtures. All three local files match the embedded manifest; see `docs/VALIDATION.md`. | Artifacts are unsigned. Real-profile migration and Windows 10/11 client acceptance, owner approval and public release remain open. |
+| 8 — release | Run `50585492540` rebuilt the standalone EXE, x64 NSIS setup, VSIX and SHA-256 manifest; its per-user install/uninstall smoke preserved synthetic app, profile, Codex-home and VS Code fixtures. All three downloaded files match the manifest; see `docs/VALIDATION.md`. | Artifacts are unsigned. Real-profile migration and Windows 10/11 client acceptance, owner approval and public release remain open. |
 
 ## Build and automated evidence
 
