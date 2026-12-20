@@ -215,7 +215,7 @@ mod tests {
             f.path("homes/a"),
             f.path("homes/b"),
         );
-        for access in [Access::Review, Access::Full] {
+        for access in [Access::Review, Access::WorkspaceWrite, Access::Full] {
             let first = Claim {
                 project: "a",
                 scope: "a",
